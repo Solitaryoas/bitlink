@@ -128,3 +128,15 @@ OK (skipped=1)
 - 真实 `codex exec` 端到端仍未进自动化：本轮用真实 codex 手工验证了 AC0（README 卡从 `ready` 到 `done`）与 AC2（两张依赖卡依次以依赖卡提交为基线），但凭据、网络、模型不确定性使其不适合做回归用例。
 - `serve --host 0.0.0.0` 的鉴权缺失只有代码层结论，无用例：当前设计定位是本机服务。
 - 浏览器真实刷新（AC8）仍停在「响应含 5 秒 meta refresh」的渲染层。
+
+### 增量验收标准 AC11–AC16 的用例映射
+
+| 验收标准 | 用例 | 结果 |
+| --- | --- | --- |
+| AC11 可测性 lint 只告警、退出码仍 0 | `test_cli.test_add_warns_about_unverifiable_acceptance`、`test_add_json_includes_acceptance_warnings`、`unit.test_cards.AcceptanceLintTest`（6 条） | passed |
+| AC12 reject 必须带归因、缺失落 `unknown`、非 reject 为空 | `unit.test_review`（reject 传播 / 缺失→unknown / 拼错→unknown / pass 清空 / 输出缺失→unknown）、`test_daemon.test_reject_records_category_on_attempt`、`unit.test_repository.test_update_attempt_records_review_category`、`test_migration_from_v2_adds_review_category` | passed |
+| AC13 证据对象化与可复核判据 | `unit.test_report_parsing.ObjectEvidenceTest`（4 条）、`VerifiableEvidenceTest`（5 条）、`test_review.test_prompt_flags_unverifiable_evidence`、`test_prompt_marks_verifiable_evidence`、`test_missing_report_is_reported_as_unverifiable` | passed |
+| AC14 中枢服务接口契约 | `unit.test_server.ServerTest`（`/health`、`/projects`、`/say` 202 与校验、404、`test_unexpected_store_error_returns_500_json`、`test_worker_survives_claim_error`） | passed |
+| AC15 只认领自己那条、超时退出码 4 | `unit.test_cli_say.test_waits_for_its_own_message`、`test_times_out_when_another_worker_claimed`、`test_cli.test_say_no_wait_writes_message_without_running` | passed |
+| AC16 中间态回收 | `unit.test_hub.test_reclaims_only_stale_middle_states`、`test_fresh_middle_state_is_kept`、`test_hub.test_claims_only_the_named_message` | passed |
+| 只读不改盘（AC13 的副作用面） | `unit.test_report_parsing.test_persist_false_does_not_touch_the_file`、`test_persist_normalizes_atomically` | passed |

@@ -144,3 +144,19 @@ git --version
 3. daemon 崩溃与重复启动（T8）。文件锁随进程死亡释放，启动时 `recover_running` 把 running 收敛为 interrupted 再入队，受最大尝试次数约束，最坏情况是任务转 blocked，不会双跑。
 
 回滚整体顺序：停 daemon → 确认无子进程 → 删除数据目录（`%LOCALAPPDATA%\BitLink\<哈希>`）→ `git worktree prune` → 删除 `bitlink/*` 分支 → 移除 `bitlink/`、`bitlink.cmd`、`tests/`。数据库无历史包袱，`schema_version` 仅在 1，迁移失败时删库重建即可；正式数据只有任务与日志，删除前如需留存可整目录打包。
+
+## 增量计划（2026-11-29）
+
+上一轮 T1–T11 已全部完成并交付。本轮按「契约升级 → 对话层 → 复审修复 → 产物对齐」的顺序增量推进，不重排原计划。
+
+| 编号 | 内容 | 依赖 | 产出 |
+| --- | --- | --- | --- |
+| I1 | 验收可测性 lint（`cards.lint_acceptance` + 三入口接线） | — | `bitlink/cards.py`、`bitlink/cli.py`、`bitlink/planner.py` |
+| I2 | review 归因 `category`（schema + 归一化 + 落库 + 迁移 v3） | I1 | `bitlink/review.py`、`bitlink/db.py`、`bitlink/daemon.py`、`bitlink/dashboard.py` |
+| I3 | 证据对象化（schema + 规范化 + 可复核判据 + prompt） | I2 | `bitlink/report.py`、`bitlink/schemas/report.schema.json`、`bitlink/executors/codex.py` |
+| I4 | 对话层并入主干（hub / router / server + `serve` / `say`） | — | `bitlink/hub.py`、`bitlink/router.py`、`bitlink/server.py`、`bitlink/cli.py` |
+| I5 | 真实 codex 端到端（AC0 单卡 + AC2 依赖链） | I1–I4 | 证据写进 `03-code/change-report.md` |
+| I6 | 独立复审六条 P1 修复 | I4 | `bitlink/hub.py`、`bitlink/server.py`、`bitlink/report.py`、`bitlink/review.py`、`bitlink/cli.py` |
+| I7 | 流程产物对齐（03/04/05、api-docs、summary、workflow-state） | I1–I6 | `artifacts/bitlink/*` |
+
+与上一轮的差异：本轮没有新增验收标准（沿用 AC1–AC10），I1–I3 属于把「可测、可归因、可复核」三条隐式契约显式化；I4 是范围扩张，已在设计文档的增量小节说明取舍；I6 来自复审而不是原计划。

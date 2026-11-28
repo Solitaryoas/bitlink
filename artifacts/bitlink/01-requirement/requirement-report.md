@@ -88,3 +88,16 @@ BitLink 是本地单人使用的任务编排器，把这条链路拆成「聊天
 - 看板用标准库 `http.server` 还是 FastAPI，DESIGN 阶段定。
 - 崩溃恢复策略：标记 interrupted 后重新入队一次，还是直接转 blocked 交人，DESIGN 阶段定（倾向重新入队一次）。
 - review 是否换模型：当前只有一个 CLI，倾向同模型不同会话，模型名做成配置项。
+
+## 增量验收标准（2026-11-29）
+
+原 AC1–AC10 不变。上一轮交付后补做两件事：三条契约升级（可测、可归因、可复核）与对话层并入主干。为免「实现了但没有验收口径」，把它们的验收标准补在这里，编号顺延。
+
+- AC11 验收可测性：`bitlink add` 遇到无法机检的 acceptance 时在 stderr 打「警告：」，`--json` 时放进 `warnings`，退出码仍为 0（只告警不拒绝）。
+- AC12 review 归因：reject 必须带 `category`（`parse` / `execute` / `criteria`）；缺失或非法值落 `unknown`，非 reject 恒为空；归因落库到 `attempts.review_category`（schema v3，旧库可迁移），`show` 与看板可见。
+- AC13 证据可复核：`report.json` 的 `evidence` 为对象数组 `{command, exit_code, output_digest}`；字符串证据被包装（兼容旧产物）并判为不可复核；review 提示显式给出「本次报告的可复核证据：有/无」，并要求「无」时必须 reject。
+- AC14 中枢服务：`bitlink serve` 默认绑定 `127.0.0.1:8788`；`POST /say` 落库即返回 202；后台串行处理；未知路径 404；非预期异常回 500 `{"error":"internal"}`；worker 单次认领异常不退出。
+- AC15 投递语义：`bitlink say --no-wait` 只入队不执行；同步 `bitlink say` 只认领自己那条消息（不替队列里更早的消息执行），超时与执行失败退出码 4；router 回传的 lint 警告要打印。
+- AC16 中间态回收：进程崩在 `classifying`/`executing` 的消息，在 `serve` 下次启动时被 `reclaim_stale(3600)` 放回 `pending` 并记录原因；阈值内的中间态不动。
+
+AC11–AC16 的用例映射见 `04-test/test-report.md` 的「增量轮次」一节。

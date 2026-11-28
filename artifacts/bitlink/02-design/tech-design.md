@@ -277,3 +277,44 @@ review 换不换模型：结论是**不强制换，模型名做成配置**。本
 真实 codex 的端到端不在自动化范围内：需要登录、网络与费用，且模型输出不稳定，不适合当回归测试。改为在 IMPLEMENT 阶段执行一次手工冒烟（建一张只做 `git status` 的卡，观察 worktree、events.jsonl、report.json、review.json 落盘），命令与观察结果记进 `03-code/change-report.md`。AC5 的「不同进程、只读沙箱」用可验证证据代替模型行为：断言 review 命令行含 `-s read-only`、`review_session_id` 与 `exec_session_id` 不同、两份 JSONL 都存在于不同路径。
 
 高风险项对应的层级：状态机并发（单元 + 集成）、崩溃恢复（集成，构造 running 行后重启 daemon）、超时终止（集成，`FakeExecutor` 睡 2 秒配 1 秒超时）、依赖门控（集成）、看板只读与转义（单元 + 集成）。
+
+## 增量设计：对话层与契约升级（2026-11-29）
+
+上一轮交付后新增两块内容：把「一句话交给 agent 去做」的对话层并入主干，以及三条契约级升级（验收可测性 lint、review 归因、结构化证据）。本节记录设计取舍，实现细节见 `03-code/change-report.md`。
+
+### 对话层的定位与边界
+
+结论：做成「本机中枢 + 串行 worker」，不做多用户服务、不做权限体系。理由：第一个真实用户就是作者本人，一条消息进来先判定再执行，串行已经够用；引入鉴权、并发与多租户会把一个自用工具变成半个平台，成本远高于收益。
+
+| 边界 | 取值 | 理由 |
+| --- | --- | --- |
+| 监听地址 | 默认 `127.0.0.1:8788` | 本机服务；`--host 0.0.0.0` 保留但无鉴权，属已知风险 |
+| 并发 | 单线程 worker，每 0.5 秒认领一条 | 一条消息可能改整个仓库，串行才不会互相打断 |
+| 存储 | `<BitLink 根>/hub.sqlite`（`BITLINK_HOME` 可覆盖） | 与任务库（`<data-dir>/bitlink.db`）分开：中枢记录「谁说了什么」，任务库记录「做得怎么样」 |
+| 失败处理 | 落库为 failed + 原因，不自动重试 | 重试会把一次错误变成三次；人工看原因再决定重发 |
+
+### 消息生命周期
+
+`pending → classifying → executing → done | failed`，每一步都是条件更新（CAS），`Router` 负责判定与执行，失败也写回 `messages.error` 与 `decisions`。
+
+关键设计：**认领必须按 id**。`claim_next_message()` 摘的是队列最早一条，`bitlink say` 若复用它，就会替队列里更早的消息跑掉执行，甚至改到别的项目。因此新增 `claim_message(id)`；两个入口并存——`serve` 的 worker 用「最早一条」，`say` 用「指定 id」。
+
+关键设计：**中间态必须有回收者**。进程崩在 `classifying/executing`（含 Ctrl+C）后消息不会再被认领，所以 `serve` 启动时调 `reclaim_stale(3600)`，把逾龄消息放回 `pending` 并写 `error="reclaimed: ..."`。用时间阈值而非 pid 判活，因为中枢库可能被另一个进程的 `serve` 共用，pid 归属不可靠。阈值内仍可人工改回 `pending`。
+
+### 契约升级的三处取舍
+
+1. **验收可测性 lint 只告警不拒绝**。正则判不全（「README 里写明端口」是可测的，但没法用关键词穷举），硬拒的代价（合法卡被挡）高于漏警的代价（review 时判 reject 并归因 `criteria`）。三条入口都接：`add`、`plan`、`say` 的任务模式。
+2. **`category` 只在 reject 上强制**，缺失或非法落 `unknown`。语义是「谁该为这次打回负责」：`parse` 卡本身有问题、`execute` 实现偏离、`criteria` 验收标准本身无法验证。pass 也带 category 时清空，避免统计口径混入噪声。
+3. **证据对象化，但兼容旧字符串**。`{command, exit_code, output_digest}` 让 review 能二次校验而不是复述；磁盘上的历史报告只能读不能改，所以字符串证据被包装成「有摘要、无命令」的形态，显示为「不可复核」，而不是报错。判据是「至少一条同时具备命令与退出码」（`has_verifiable_evidence`），只写在 prompt 里不够——review 提示必须显式告知可复核性，并要求「无」时 reject。
+
+### 风险与对策（本节新增）
+
+- 中：`bitlink say` 的判定与执行零重试，codex 抽风一次就得人工重发。对策：接受；`messages.error` 与 `decisions` 记录了原因，重发成本是一行命令。
+- 中：`reclaim_stale` 的 1 小时阈值对超长任务可能误判。对策：正被执行的 worker 每次状态变化都会刷新 `updated_at`（`classifying → executing` 即一次更新）；真正跑满 1 小时的单条消息会被回收，属可接受的极端情况，人工可再发一次。
+- 低：`serve --host 0.0.0.0` 无鉴权。对策：文档标注为已知边界，默认回环；需要远程访问时由使用者自己在前面加代理。
+- 低：`say` 与 `serve` 同时跑会争抢队列（`say` 只认自己那条，不会偷；但两条消息可能各自被执行）。对策：`say` 只认领自己那条后，其余消息仍归 `serve`；这本来就是设计意图（两台「消费者」各取所需）。
+
+### 验证策略（本节新增）
+
+- 自动化：新增 14 条用例，覆盖「按 id 认领」「陈旧回收」「只读不改盘」「原子写」「500 JSON」「worker 存活」「可复核性进 prompt」，全部走真实 SQLite 与真实 HTTP，不用 mock 数据库。
+- 手工（真实 codex，不进回归）：AC0 单卡从 `ready` 到 `done`；AC2 两张依赖卡依次以依赖卡提交为基线叠加。这一步此前只有假执行器证据，本轮补上真实链路。
