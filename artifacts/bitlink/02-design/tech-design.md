@@ -318,3 +318,15 @@ review 换不换模型：结论是**不强制换，模型名做成配置**。本
 
 - 自动化：新增 14 条用例，覆盖「按 id 认领」「陈旧回收」「只读不改盘」「原子写」「500 JSON」「worker 存活」「可复核性进 prompt」，全部走真实 SQLite 与真实 HTTP，不用 mock 数据库。
 - 手工（真实 codex，不进回归）：AC0 单卡从 `ready` 到 `done`；AC2 两张依赖卡依次以依赖卡提交为基线叠加。这一步此前只有假执行器证据，本轮补上真实链路。
+
+### 增量修正：根目录只有一处解析
+
+`BITLINK_HOME` 是唯一的根目录覆盖点，同时决定中枢库 `hub.sqlite` 与各项目数据目录的位置。
+
+| 位置 | 解析者 | 说明 |
+| --- | --- | --- |
+| 中枢库 | `bitlink/hub.py:home_dir` → `config.home_dir` | 只转发，不自己读环境变量 |
+| 项目数据目录 | `bitlink/config.py:default_data_dir` | `<home>/<sha1(项目路径)[:12]>` |
+| 中枢扫项目 | `bitlink/hub.py:scan_projects` | 扫 `<home>` 下每个含 `bitlink.db` 且 `meta.project_root` 非空的目录 |
+
+取舍：显式 `--data-dir` 仍然优先于默认路径（测试与多实例场景需要），但默认路径只在 `config.home_dir` 里算一次。

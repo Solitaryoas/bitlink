@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from helpers.temp_repo import temp_repo
-from bitlink import db, hub
+from bitlink import config, db, hub
 
 
 class HubTestBase(unittest.TestCase):
@@ -164,3 +164,27 @@ class ReclaimStaleTest(HubTestBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class HomeOverrideTest(HubTestBase):
+    """`BITLINK_HOME` 必须同时搬走项目数据目录，否则中枢看不见项目。"""
+
+    def test_default_data_dir_lives_under_bitlink_home(self):
+        with temp_repo() as repo_path:
+            data_dir = config.default_data_dir(repo_path)
+            self.assertTrue(os.path.abspath(data_dir).startswith(os.path.abspath(self.home)))
+            self.assertEqual(os.path.dirname(data_dir), os.path.abspath(self.home))
+
+    def test_project_created_via_default_data_dir_is_scanned(self):
+        with temp_repo() as repo_path:
+            data_dir = config.default_data_dir(repo_path)
+            os.makedirs(data_dir, exist_ok=True)
+            repo = db.Repository(db.connect(data_dir))
+            try:
+                db.migrate(repo.conn)
+                repo.set_meta("project_root", repo_path)
+                repo.set_meta("base_ref", "deadbeef")
+            finally:
+                repo.close()
+            found = hub.scan_projects()
+            self.assertEqual([item["path"] for item in found], [repo_path])
+

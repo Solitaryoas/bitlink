@@ -140,3 +140,8 @@ OK (skipped=1)
 | AC15 只认领自己那条、超时退出码 4 | `unit.test_cli_say.test_waits_for_its_own_message`、`test_times_out_when_another_worker_claimed`、`test_cli.test_say_no_wait_writes_message_without_running` | passed |
 | AC16 中间态回收 | `unit.test_hub.test_reclaims_only_stale_middle_states`、`test_fresh_middle_state_is_kept`、`test_hub.test_claims_only_the_named_message` | passed |
 | 只读不改盘（AC13 的副作用面） | `unit.test_report_parsing.test_persist_false_does_not_touch_the_file`、`test_persist_normalizes_atomically` | passed |
+
+### 冒烟修正后的回归
+
+- 全量：`Ran 251 tests in 146.020s`，`OK (skipped=1)`（比上一轮多 2 条，来自 `unit.test_hub.HomeOverrideTest`）。
+- 冒烟链路（临时 home + 临时仓库，不动真实数据）：`init` → `add`（模糊验收打警告、退出码 0）→ `say --no-wait` 返回 `pending` → `serve --port 8790` 的 `GET /projects` 列出该项目、`GET /health` 200、未知路径 404、`POST /say` 缺 text 400、正常 202。

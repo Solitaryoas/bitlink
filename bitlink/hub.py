@@ -17,7 +17,7 @@ from bitlink import config as config_module
 from bitlink import db
 
 HUB_DB_FILENAME = "hub.sqlite"
-HOME_ENV = "BITLINK_HOME"
+HOME_ENV = config_module.HOME_ENV
 
 MESSAGE_PENDING = "pending"
 MESSAGE_CLASSIFYING = "classifying"
@@ -70,10 +70,8 @@ CREATE INDEX IF NOT EXISTS idx_conversations_project ON conversations(project_pa
 
 
 def home_dir():
-    override = os.environ.get(HOME_ENV)
-    if override:
-        return os.path.abspath(override)
-    return os.path.join(config_module.local_appdata(), "BitLink")
+    """根目录解析只有一处实现（`config.home_dir`），这里只做转发。"""
+    return config_module.home_dir()
 
 
 def hub_db_path(home=None):

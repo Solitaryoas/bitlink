@@ -314,3 +314,16 @@ OK (skipped=1)
 ```
 
 真实端到端（真实 `codex exec`，非假执行器）：README 卡 `66f9148…` 从 `ready` 走到 `done`，执行会话 `01a222d3…` 与 review 会话 `01a222d4…` 不同；随后追加的两张依赖卡 `readme-faq`、`readme-changelog` 依次以依赖卡提交为基线分支叠加成功（`527c64e` → `6f3de73` → `ae48605`）。这正是 AC0/AC2 的首次真实验证。
+
+### 增量修正：`BITLINK_HOME` 没有搬走项目数据目录
+
+用临时 home 做冒烟时发现：`bitlink say --no-wait` 写进的消息，被 serve 的 worker 判成 `failed`，错误是「没有任何已初始化的项目，先对目标仓库执行 bitlink init」——可是同一轮已经 `init` 过了。
+
+原因：根目录被解析了两次。`bitlink/hub.py` 的 `home_dir()` 认 `BITLINK_HOME`，而项目数据目录来自 `bitlink/config.py` 的 `default_data_dir()`，它只认 `LOCALAPPDATA`。于是 `init` 写进 `%LOCALAPPDATA%\BitLink\<hash>`，中枢却在 `BITLINK_HOME` 下扫项目，两边永远对不上。
+
+修法是把根目录收敛到一处：
+
+- `bitlink/config.py` 新增 `HOME_ENV = "BITLINK_HOME"` 与 `home_dir()`（有覆盖就用覆盖，否则 `<LOCALAPPDATA>/BitLink`），`default_data_dir()` 改为拼在 `home_dir()` 下。
+- `bitlink/hub.py` 的 `home_dir()` 改成转发 `config.home_dir()`，`HOME_ENV` 也指向 config，避免两份实现再次漂移。
+
+验证：临时 home + 临时仓库里 `init` 后，`serve` 的 `GET /projects` 直接列出该项目（`data_dir` 在 home 内）；`tests/unit/test_hub.py` 新增 `HomeOverrideTest` 两条（数据目录落在 home 下、按默认路径建出的项目能被 `scan_projects` 找到）。

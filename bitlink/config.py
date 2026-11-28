@@ -63,14 +63,29 @@ def git_head(project_root):
     return completed.stdout.strip()
 
 
+HOME_ENV = "BITLINK_HOME"
+
+
 def local_appdata():
     return os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+
+
+def home_dir():
+    """BitLink 根目录，中枢库与各项目数据目录都放在它下面。
+
+    `BITLINK_HOME` 一旦设置就同时搬走中枢库（hub.sqlite）和项目数据目录；
+    只搬其中一个会让 `scan_projects` 找不到用同一个 home 初始化出来的项目。
+    """
+    override = os.environ.get(HOME_ENV)
+    if override:
+        return os.path.abspath(override)
+    return os.path.join(local_appdata(), "BitLink")
 
 
 def default_data_dir(project_root):
     normalized = os.path.abspath(project_root)
     digest = hashlib.sha1(normalized.encode("utf-8")).hexdigest()[:12]
-    return os.path.join(local_appdata(), "BitLink", digest)
+    return os.path.join(home_dir(), digest)
 
 
 def _deep_merge(base, overlay):

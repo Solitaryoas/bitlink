@@ -233,3 +233,11 @@ lint 三个入口齐全（add / plan / say）；`category` 语义自洽且与 at
 
 - 全量测试 249 条通过（1 条 POSIX 专有用例在 Windows 跳过）。
 - 关键路径探针：`bitlink show` 前后比对 `report.json` 字节不变；`claim_message` 的第二次调用返回 `None`；`reclaim_stale` 只动逾龄条目；mock 掉 `list_messages` 后 `GET /messages` 回 500 JSON 而非断连。
+
+### 第五轮（冒烟）：一条新缺陷
+
+| 编号 | 位置 | 问题 | 修法 | 固化用例 |
+| --- | --- | --- | --- | --- |
+| N1 | `bitlink/config.py:default_data_dir` | 只认 `LOCALAPPDATA`，`BITLINK_HOME` 不生效，导致中枢扫不到用同一 home 初始化出来的项目（`say` 202 后异步失败） | 新增 `config.home_dir()` 单点解析，`default_data_dir` 与 `hub.home_dir` 都走它 | `unit.test_hub.HomeOverrideTest`（2 条） |
+
+发现方式：用临时 home 起 serve 冒烟，`GET /messages` 里看到 `failed + 没有任何已初始化的项目`。全量单测当时是绿的——项目数据目录在测试里都是显式传入的。
