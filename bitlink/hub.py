@@ -1,0 +1,303 @@
+"""全局调度中枢：项目发现、消息/判定/会话三张表与串行工作队列。
+
+和项目内的 `bitlink.db` 不同，中枢库放在 `<BitLink 根目录>/hub.sqlite`，
+跨项目共用。所有外部消息先写 `messages`，模型判定写 `decisions`，再执行；
+执行结果回写同一行，任何时候重启都能看出每条消息走到了哪一步。
+"""
+
+import json
+import os
+import sqlite3
+import threading
+import uuid
+from contextlib import contextmanager
+
+from bitlink import config as config_module
+from bitlink import db
+
+HUB_DB_FILENAME = "hub.sqlite"
+HOME_ENV = "BITLINK_HOME"
+
+MESSAGE_PENDING = "pending"
+MESSAGE_CLASSIFYING = "classifying"
+MESSAGE_EXECUTING = "executing"
+MESSAGE_DONE = "done"
+MESSAGE_FAILED = "failed"
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    text TEXT NOT NULL,
+    project_hint TEXT,
+    status TEXT NOT NULL,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS decisions (
+    id TEXT PRIMARY KEY,
+    message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    project_path TEXT,
+    mode TEXT,
+    session_id TEXT,
+    reason TEXT,
+    request TEXT,
+    status TEXT NOT NULL,
+    result TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS conversations (
+    session_id TEXT PRIMARY KEY,
+    project_path TEXT NOT NULL,
+    last_cwd TEXT,
+    label TEXT,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_messages_status ON messages(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_conversations_project ON conversations(project_path);
+"""
+
+
+def home_dir():
+    override = os.environ.get(HOME_ENV)
+    if override:
+        return os.path.abspath(override)
+    return os.path.join(config_module.local_appdata(), "BitLink")
+
+
+def hub_db_path(home=None):
+    return os.path.join(home or home_dir(), HUB_DB_FILENAME)
+
+
+def _connect(path):
+    conn = sqlite3.connect(path, timeout=5, isolation_level=None, check_same_thread=False)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=5000")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(_SCHEMA)
+    return conn
+
+
+def scan_projects(home=None):
+    """扫描 BitLink 根目录下的项目数据目录，返回已初始化项目的路径清单。
+
+    唯一事实来源是各项目库里的 `meta.project_root`；不额外维护注册表，
+    所以 `bitlink init` 之后不需要再登记一次。
+    """
+    base = home or home_dir()
+    if not os.path.isdir(base):
+        return []
+    found = {}
+    for entry in os.scandir(base):
+        if not entry.is_dir():
+            continue
+        database = os.path.join(entry.path, db.DB_FILENAME)
+        if not os.path.isfile(database):
+            continue
+        root = _read_project_root(entry.path)
+        if not root:
+            continue
+        found[root] = {
+            "path": root,
+            "name": os.path.basename(root.rstrip("\\/")),
+            "data_dir": entry.path,
+        }
+    return sorted(found.values(), key=lambda item: item["path"].lower())
+
+
+def _read_project_root(data_dir):
+    try:
+        conn = db.connect(data_dir, readonly=True)
+    except sqlite3.Error:
+        return None
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE key = 'project_root'").fetchone()
+    except sqlite3.Error:
+        return None
+    finally:
+        conn.close()
+    if row is None:
+        return None
+    root = row["value"]
+    if not root or not os.path.isdir(root):
+        return None
+    return root
+
+
+class HubStore:
+    """中枢库的读写入口；一个实例持有一个连接。"""
+
+    def __init__(self, conn):
+        self.conn = conn
+        self._lock = threading.Lock()
+
+    @classmethod
+    def open(cls, home=None):
+        path = hub_db_path(home)
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        return cls(_connect(path))
+
+    def close(self):
+        with self._lock:
+            self.conn.close()
+
+    @contextmanager
+    def transaction(self):
+        with self._lock:
+            self.conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield self.conn
+            except Exception:
+                self.conn.execute("ROLLBACK")
+                raise
+            else:
+                self.conn.execute("COMMIT")
+
+    # --- messages -------------------------------------------------------
+
+    def add_message(self, text, project_hint=None):
+        text = (text or "").strip()
+        if not text:
+            raise ValueError("消息内容不能为空")
+        message_id = uuid.uuid4().hex
+        timestamp = db.now_iso()
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO messages(id, text, project_hint, status, created_at, updated_at) "
+                "VALUES(?, ?, ?, ?, ?, ?)",
+                (message_id, text, project_hint, MESSAGE_PENDING, timestamp, timestamp),
+            )
+        return message_id
+
+    def claim_next_message(self):
+        """取最早的一条待处理消息并置为 classifying；空队列返回 None。"""
+        timestamp = db.now_iso()
+        with self.transaction() as conn:
+            row = conn.execute(
+                "SELECT * FROM messages WHERE status = ? ORDER BY created_at, id LIMIT 1",
+                (MESSAGE_PENDING,),
+            ).fetchone()
+            if row is None:
+                return None
+            cursor = conn.execute(
+                "UPDATE messages SET status = ?, updated_at = ? WHERE id = ? AND status = ?",
+                (MESSAGE_CLASSIFYING, timestamp, row["id"], MESSAGE_PENDING),
+            )
+            if cursor.rowcount != 1:
+                return None
+            return dict(row) | {"status": MESSAGE_CLASSIFYING, "updated_at": timestamp}
+
+    def set_message(self, message_id, status, error=None):
+        with self._lock:
+            self.conn.execute(
+                "UPDATE messages SET status = ?, error = ?, updated_at = ? WHERE id = ?",
+                (status, error, db.now_iso(), message_id),
+            )
+
+    def get_message(self, message_id):
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM messages WHERE id = ?", (message_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_messages(self, limit=20):
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT * FROM messages ORDER BY created_at DESC, id DESC LIMIT ?",
+                (max(1, int(limit)),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    # --- decisions ------------------------------------------------------
+
+    def add_decision(self, message_id, project_path, mode, session_id, reason, request):
+        decision_id = uuid.uuid4().hex
+        timestamp = db.now_iso()
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO decisions(id, message_id, project_path, mode, session_id, reason, "
+                "request, status, created_at, updated_at) "
+                "VALUES(?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?)",
+                (
+                    decision_id,
+                    message_id,
+                    project_path,
+                    mode,
+                    session_id,
+                    reason,
+                    request,
+                    timestamp,
+                    timestamp,
+                ),
+            )
+        return decision_id
+
+    def finish_decision(self, decision_id, status, result=None):
+        with self._lock:
+            self.conn.execute(
+                "UPDATE decisions SET status = ?, result = ?, updated_at = ? WHERE id = ?",
+                (
+                    status,
+                    json.dumps(result, ensure_ascii=False) if result is not None else None,
+                    db.now_iso(),
+                    decision_id,
+                ),
+            )
+
+    def get_decision(self, message_id):
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM decisions WHERE message_id = ? ORDER BY created_at DESC LIMIT 1",
+                (message_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        payload = dict(row)
+        if payload.get("result"):
+            try:
+                payload["result"] = json.loads(payload["result"])
+            except json.JSONDecodeError:
+                pass
+        return payload
+
+    # --- conversations --------------------------------------------------
+
+    def upsert_conversation(self, session_id, project_path, last_cwd, label):
+        timestamp = db.now_iso()
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO conversations(session_id, project_path, last_cwd, label, "
+                "created_at, last_used_at) VALUES(?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(session_id) DO UPDATE SET last_cwd = excluded.last_cwd, "
+                "last_used_at = excluded.last_used_at, label = COALESCE(conversations.label, excluded.label)",
+                (session_id, project_path, last_cwd, label, timestamp, timestamp),
+            )
+
+    def get_conversation(self, session_id):
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM conversations WHERE session_id = ?", (session_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_conversations(self, project_path=None, limit=50):
+        with self._lock:
+            if project_path:
+                rows = self.conn.execute(
+                    "SELECT * FROM conversations WHERE project_path = ? "
+                    "ORDER BY last_used_at DESC LIMIT ?",
+                    (project_path, max(1, int(limit))),
+                ).fetchall()
+            else:
+                rows = self.conn.execute(
+                    "SELECT * FROM conversations ORDER BY last_used_at DESC LIMIT ?",
+                    (max(1, int(limit)),),
+                ).fetchall()
+        return [dict(row) for row in rows]

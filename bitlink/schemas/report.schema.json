@@ -12,7 +12,25 @@
     },
     "evidence": {
       "type": "array",
-      "items": { "type": "string" }
+      "items": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "实际执行的命令；没有跑命令时留空字符串"
+          },
+          "exit_code": {
+            "type": ["integer", "null"],
+            "description": "命令退出码；没有跑命令时为 null"
+          },
+          "output_digest": {
+            "type": "string",
+            "description": "关键输出摘要，不要抄整段日志"
+          }
+        },
+        "required": ["output_digest"],
+        "additionalProperties": false
+      }
     },
     "files_changed": {
       "type": "array",

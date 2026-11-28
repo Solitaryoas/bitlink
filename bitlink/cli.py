@@ -1,4 +1,4 @@
-"""命令行入口：init/add/list/show/cancel/retry/approve/reject/daemon/dashboard。
+"""命令行入口：init/add/plan/list/show/cancel/retry/approve/reject/daemon/dashboard/serve/say。
 
 退出码统一为：0 成功、2 输入非法、3 不存在或环境不满足、4 状态不允许当前操作。
 """
@@ -13,7 +13,11 @@ import time
 from bitlink import cards as cards_module
 from bitlink import config as config_module
 from bitlink import db
+from bitlink import hub as hub_module
 from bitlink import planner as planner_module
+from bitlink import report as report_module
+from bitlink import router as router_module
+from bitlink import server as server_module
 
 EXIT_OK = 0
 EXIT_INPUT = 2
@@ -32,6 +36,8 @@ COMMANDS = (
     "reject",
     "daemon",
     "dashboard",
+    "serve",
+    "say",
 )
 
 CANCELLABLE = [
@@ -103,6 +109,18 @@ def build_parser():
         if name == "dashboard":
             sub.add_argument("--host", default=None)
             sub.add_argument("--port", type=int, default=None)
+        if name == "serve":
+            sub.add_argument("--host", default="127.0.0.1", help="监听地址，默认只本机")
+            sub.add_argument("--port", type=int, default=8788)
+        if name == "say":
+            sub.add_argument("text", nargs="?", default=None, help="消息内容")
+            sub.add_argument("--file", default=None, help="从文件读取消息内容")
+            sub.add_argument(
+                "--no-wait", action="store_true", help="只入队，不等执行结果"
+            )
+            sub.add_argument(
+                "--timeout", type=int, default=1800, help="等待执行结果的秒数"
+            )
     return parser
 
 
@@ -171,12 +189,19 @@ def cmd_add(args):
     try:
         existing = {task["id"] for task in repo.list_tasks()}
         parsed = cards_module.load_cards_file(args.file, existing_ids=existing)
+        warnings = [
+            f"第 {index} 张卡（{card['title']}）：{warning}"
+            for index, card in enumerate(parsed, start=1)
+            for warning in cards_module.lint_acceptance(card["acceptance"])
+        ]
         ids = repo.create_cards(parsed)
     finally:
         repo.close()
     if _is_json(args):
-        _print_json({"ids": ids})
+        _print_json({"ids": ids, "warnings": warnings})
     else:
+        for warning in warnings:
+            print(f"警告：{warning}", file=sys.stderr)
         for task_id in ids:
             print(task_id)
     return EXIT_OK
@@ -334,7 +359,25 @@ def cmd_show(args):
         print(f"    report.json={attempt['report_path']}")
         print(f"    review.jsonl={attempt['review_jsonl_path']}")
         print(f"    review_verdict={attempt['review_verdict']} review_reason={attempt['review_reason']}")
+        print(f"    review_category={attempt['review_category'] or ''}")
+        evidence_note = _evidence_note(attempt["report_path"])
+        if evidence_note:
+            print(f"    {evidence_note}")
     return EXIT_OK
+
+
+def _evidence_note(report_path):
+    """报告证据的可复核性摘要；报告缺失或不合规时返回空串。"""
+    if not report_path:
+        return ""
+    payload, error = report_module.load_report(report_path)
+    if error is not None:
+        return ""
+    if not payload["evidence"]:
+        return "evidence=0 条（按契约应判失败）"
+    if report_module.has_verifiable_evidence(payload):
+        return f"evidence={len(payload['evidence'])} 条，可复核"
+    return f"evidence={len(payload['evidence'])} 条，不可复核（缺命令或退出码）"
 
 
 def _manual_transition(args, expect, to, event_type, payload=None, **fields):
@@ -422,6 +465,97 @@ def cmd_dashboard(args):
     return EXIT_OK
 
 
+def cmd_serve(args):
+    """启动中枢服务：HTTP 收消息，后台串行判定与执行。"""
+    store = hub_module.HubStore.open()
+    router = router_module.Router(store, codex=_codex_command())
+    print(f"中枢服务已启动：http://{args.host}:{args.port}", flush=True)
+    try:
+        server_module.serve(store, router, host=args.host, port=args.port)
+    except OSError as exc:
+        raise CliError(EXIT_ENV, f"中枢服务启动失败：{exc}") from exc
+    finally:
+        store.close()
+    return EXIT_OK
+
+
+def cmd_say(args):
+    """投递一条消息；默认等执行结束，把判定与结果一起打出来。"""
+    text = args.text
+    if args.file:
+        try:
+            with open(args.file, "r", encoding="utf-8-sig") as handle:
+                text = handle.read()
+        except OSError as exc:
+            raise CliError(EXIT_ENV, f"无法读取消息文件：{args.file}（{exc}）") from exc
+    if not text or not text.strip():
+        raise CliError(EXIT_INPUT, "缺少消息内容：用位置参数或 --file 提供")
+
+    store = hub_module.HubStore.open()
+    try:
+        message_id = store.add_message(text, args.project)
+        router = router_module.Router(store, codex=_codex_command())
+        if args.no_wait:
+            payload = {"message_id": message_id, "status": hub_module.MESSAGE_PENDING}
+        else:
+            worker = server_module.Worker(store, router)
+            deadline = time.monotonic() + max(1, args.timeout)
+            finished = (hub_module.MESSAGE_DONE, hub_module.MESSAGE_FAILED)
+            message = store.get_message(message_id)
+            while message["status"] not in finished:
+                if time.monotonic() > deadline:
+                    raise CliError(
+                        EXIT_ENV,
+                        f"等待执行结果超时（{args.timeout} 秒），消息仍在队列：{message_id}",
+                    )
+                worker.run_once()
+                message = store.get_message(message_id)
+                if message["status"] in finished:
+                    break
+                time.sleep(0.5)
+            payload = {"message": message, "decision": store.get_decision(message_id)}
+    finally:
+        store.close()
+
+    if _is_json(args):
+        _print_json(payload)
+    else:
+        _print_say_result(payload)
+    if payload.get("status") == hub_module.MESSAGE_FAILED or (
+        isinstance(payload.get("message"), dict)
+        and payload["message"].get("status") == hub_module.MESSAGE_FAILED
+    ):
+        return EXIT_ENV
+    return EXIT_OK
+
+
+def _print_say_result(payload):
+    if "message" not in payload:
+        print(f"已入队：{payload['message_id']}（状态 {payload['status']}）")
+        return
+    message = payload["message"]
+    decision = payload.get("decision") or {}
+    print(f"消息：{message['id']}  状态：{message['status']}")
+    if message.get("error"):
+        print(f"错误：{message['error']}")
+        return
+    result = decision.get("result") or {}
+    if decision.get("project_path"):
+        print(f"项目：{decision['project_path']}")
+    if decision.get("mode"):
+        print(f"模式：{decision['mode']}")
+    if decision.get("reason"):
+        print(f"判定：{decision['reason']}")
+    if decision.get("session_id"):
+        print(f"会话：{decision['session_id']}")
+    if result.get("reply"):
+        print(f"\n{result['reply']}")
+    if result.get("cards"):
+        print("任务卡：" + " ".join(result["cards"]))
+    if result.get("note"):
+        print(result["note"])
+
+
 HANDLERS = {
     "init": cmd_init,
     "add": cmd_add,
@@ -434,6 +568,8 @@ HANDLERS = {
     "reject": cmd_reject,
     "daemon": cmd_daemon,
     "dashboard": cmd_dashboard,
+    "serve": cmd_serve,
+    "say": cmd_say,
 }
 
 
@@ -452,6 +588,9 @@ def main(argv=None):
         print(f"错误：{exc}", file=sys.stderr)
         return EXIT_INPUT
     except planner_module.PlanError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return EXIT_INPUT
+    except router_module.RouteError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return EXIT_INPUT
     except KeyboardInterrupt:

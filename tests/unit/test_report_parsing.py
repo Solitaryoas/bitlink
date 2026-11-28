@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 
+from bitlink import report as report_module
 from bitlink.daemon import load_report
 
 
@@ -96,6 +97,84 @@ class LoadReportTest(unittest.TestCase):
         payload, error = load_report(self.path)
         self.assertIsNone(payload)
         self.assertEqual(error, "report_missing")
+
+
+class ObjectEvidenceTest(unittest.TestCase):
+    """P0-3：evidence 从字符串升级为可复核的对象数组。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self._tmp.name, "report.json")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def load(self, evidence):
+        report = dict(REPORT)
+        report["evidence"] = evidence
+        with open(self.path, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(report))
+        return load_report(self.path)
+
+    def test_object_evidence_is_kept_and_rewritten(self):
+        evidence = [{"command": "pytest -q", "exit_code": 0, "output_digest": "42 passed"}]
+        payload, error = self.load(evidence)
+        self.assertIsNone(error)
+        self.assertEqual(payload["evidence"], evidence)
+
+        with open(self.path, "r", encoding="utf-8") as handle:
+            on_disk = json.load(handle)
+        self.assertEqual(on_disk["evidence"], evidence)
+
+    def test_string_evidence_is_wrapped_not_dropped(self):
+        payload, error = self.load(["tests: 3 passed"])
+        self.assertIsNone(error)
+        self.assertEqual(
+            payload["evidence"],
+            [{"command": "", "exit_code": None, "output_digest": "tests: 3 passed"}],
+        )
+
+    def test_evidence_aliases_and_string_exit_code(self):
+        payload, error = self.load([{"cmd": "pytest", "exit": "0", "output": "ok"}])
+        self.assertIsNone(error)
+        self.assertEqual(
+            payload["evidence"], [{"command": "pytest", "exit_code": 0, "output_digest": "ok"}]
+        )
+
+    def test_evidence_item_without_command_or_digest_is_dropped(self):
+        payload, error = self.load([{"command": "", "output_digest": "  "}, ""])
+        self.assertIsNone(error)
+        self.assertEqual(payload["evidence"], [])
+
+
+class VerifiableEvidenceTest(unittest.TestCase):
+    """只有带命令与退出码的证据才可能被 review 复核。"""
+
+    def test_command_and_exit_code_are_verifiable(self):
+        payload = {
+            "evidence": [{"command": "pytest -q", "exit_code": 0, "output_digest": "ok"}]
+        }
+        self.assertTrue(report_module.has_verifiable_evidence(payload))
+
+    def test_digest_only_is_not_verifiable(self):
+        payload = {"evidence": [{"command": "", "exit_code": None, "output_digest": "ok"}]}
+        self.assertFalse(report_module.has_verifiable_evidence(payload))
+
+    def test_command_without_exit_code_is_not_verifiable(self):
+        payload = {"evidence": [{"command": "pytest -q", "exit_code": None, "output_digest": "ok"}]}
+        self.assertFalse(report_module.has_verifiable_evidence(payload))
+
+    def test_one_verifiable_item_is_enough(self):
+        payload = {
+            "evidence": [
+                {"command": "", "exit_code": None, "output_digest": "手写的摘要"},
+                {"command": "git status --short", "exit_code": 0, "output_digest": "干净"},
+            ]
+        }
+        self.assertTrue(report_module.has_verifiable_evidence(payload))
+
+    def test_empty_evidence_is_not_verifiable(self):
+        self.assertFalse(report_module.has_verifiable_evidence({"evidence": []}))
 
 
 if __name__ == "__main__":

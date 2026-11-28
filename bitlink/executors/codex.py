@@ -50,11 +50,13 @@ def build_prompt(task, worktree_path, project_root, report_path):
         json.dumps(card, ensure_ascii=False, indent=2),
         "完成后必须做两件事：",
         "1. 生成一个 JSON 对象，字段固定为 status（completed/failed/blocked）、summary、"
-        "evidence（字符串数组）、files_changed（字符串数组）、blockers（字符串数组）。",
+        "evidence（对象数组）、files_changed（字符串数组）、blockers（字符串数组）。",
         "2. 把同一个 JSON 写到工作区根目录的 "
         f"{FALLBACK_REPORT_NAME}（BitLink 读取后会删除它）。",
-        "evidence 必须是可复核的磁盘事实（执行的命令与输出、改动的文件路径）；"
-        "没有证据就留空数组，不要编造，也不要把整个文件内容抄进来。",
+        'evidence 每条形如 {"command": "pytest -q", "exit_code": 0, "output_digest": "42 passed"}；'
+        "command 写实际执行的命令，exit_code 写退出码（没跑命令填 null），"
+        "output_digest 只写关键结论，不要抄整段日志。"
+        "没有证据就留空数组，不要编造。",
         "最后一条消息只输出这个 JSON 对象本身，不要 markdown 围栏，不要额外解释。",
     ]
     return "\n".join(lines)

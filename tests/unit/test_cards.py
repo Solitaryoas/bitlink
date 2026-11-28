@@ -136,5 +136,34 @@ class CardsTest(unittest.TestCase):
         self.assertEqual(parsed[0]["title"], "t")
 
 
+class AcceptanceLintTest(unittest.TestCase):
+    """P0-1：验收标准至少要有可机检特征，否则 review 判不了。"""
+
+    def test_command_acceptance_passes(self):
+        self.assertEqual(cards.lint_acceptance("pytest -q tests/unit 全部通过"), [])
+
+    def test_file_path_acceptance_passes(self):
+        self.assertEqual(cards.lint_acceptance("README.md 出现端口说明"), [])
+
+    def test_http_status_acceptance_passes(self):
+        self.assertEqual(cards.lint_acceptance("POST / 返回 405"), [])
+
+    def test_vague_acceptance_is_flagged(self):
+        warnings = cards.lint_acceptance("功能正常，体验顺滑")
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("review", warnings[0])
+
+    def test_empty_acceptance_is_flagged(self):
+        warnings = cards.lint_acceptance("   ")
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("为空", warnings[0])
+
+    def test_lint_only_warns_never_blocks_parsing(self):
+        parsed = cards.parse_cards(
+            [{"title": "t", "description": "d", "acceptance": "功能正常"}]
+        )
+        self.assertEqual(len(parsed), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

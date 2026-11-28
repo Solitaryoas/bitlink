@@ -16,9 +16,8 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from bitlink import config as config_module
 from bitlink import db, procs, running, worktree
 from bitlink.executors.codex import CodexExecutor
-from bitlink.jsonout import find_json_object
-from bitlink.report import normalize_report
-from bitlink.review import CodexReviewer
+from bitlink.report import load_report
+from bitlink.review import VALID_CATEGORIES, CodexReviewer
 BLOCKING_DEP_STATUSES = {db.STATUS_CANCELLED, db.STATUS_FAILED, db.STATUS_BLOCKED}
 MONITOR_INTERVAL_SECONDS = 0.5
 
@@ -69,32 +68,6 @@ class DaemonLock:
         finally:
             self._handle.close()
             self._handle = None
-
-
-def load_report(path):
-    """校验 report.json；返回 (report, error)。error 为 None 表示合法。
-
-    最终消息可能是「说明文字 + JSON」或带 markdown 围栏，也可能先回显任务卡，
-    因此扫描所有 JSON 对象，取第一个真正符合报告契约的；校验通过后把
-    规范化结果写回同一路径，保证磁盘产物符合契约。
-    """
-    if not os.path.isfile(path):
-        return None, "report_missing"
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            text = handle.read()
-    except OSError:
-        return None, "report_invalid"
-    payload = find_json_object(text, lambda item: normalize_report(item) is not None)
-    payload = normalize_report(payload) if payload is not None else None
-    if payload is None:
-        return None, "report_invalid"
-    try:
-        with open(path, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, ensure_ascii=False, indent=2)
-    except OSError:
-        pass
-    return payload, None
 
 
 class Daemon:
@@ -485,7 +458,7 @@ class Daemon:
                 )
             return
 
-        self._apply_rejection(task_id, attempt_no, review_result.reason)
+        self._apply_rejection(task_id, attempt_no, review_result.reason, review_result.category)
 
     # --- helpers --------------------------------------------------------
 
@@ -532,12 +505,14 @@ class Daemon:
             task_id, "daemon", "failed", {"reason": reason, "detail": detail}
         )
 
-    def _apply_rejection(self, task_id, attempt_no, reason):
+    def _apply_rejection(self, task_id, attempt_no, reason, category="unknown"):
         """review 打回（含 review 异常兜底）：按尝试预算回 ready 或 blocked。
 
         attempt 终态与任务状态迁移同一事务提交，避免进程在中间被杀后留下
         「attempt 已 rejected 但 task 回 ready 再跑一遍」的错位。
         """
+        if category not in VALID_CATEGORIES:
+            category = "unknown"
         cancelled = False
         with self.repo.transaction():
             self.repo.update_attempt(
@@ -546,6 +521,7 @@ class Daemon:
                 phase="rejected",
                 review_verdict="reject",
                 review_reason=reason,
+                review_category=category,
                 ended_at=db.now_iso(),
             )
             current = self.repo.get_task(task_id)
@@ -559,7 +535,7 @@ class Daemon:
                         task_id,
                         "daemon",
                         "rejected",
-                        {"attempt_no": attempt_no, "reason": reason},
+                        {"attempt_no": attempt_no, "reason": reason, "category": category},
                     )
                     return
             else:

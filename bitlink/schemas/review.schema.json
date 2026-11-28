@@ -7,6 +7,11 @@
       "type": "string",
       "enum": ["pass", "reject"]
     },
+    "category": {
+      "type": "string",
+      "enum": ["parse", "execute", "criteria"],
+      "description": "reject 时的失败归因：parse 任务卡本身有问题，execute 实现偏离或遗漏，criteria 验收标准本身有问题"
+    },
     "reason": {
       "type": "string"
     },

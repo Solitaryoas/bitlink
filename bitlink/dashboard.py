@@ -42,6 +42,11 @@ def _open_readonly(data_dir):
     return db.connect(data_dir, readonly=True)
 
 
+def _attempt_value(attempt, key):
+    """只读连接不会跑迁移，旧库可能没有新列，取不到时按空值处理。"""
+    return attempt[key] if key in attempt.keys() else ""
+
+
 def list_tasks(conn, status=None):
     rows = conn.execute(_LIST_SQL, {"status": status}).fetchall()
     return [dict(row) for row in rows]
@@ -142,6 +147,7 @@ def render_detail_html(task):
             f"<td>{html.escape(str(attempt['exec_exit_code'] or ''))}</td>"
             f"<td>{html.escape(str(attempt['report_summary'] or ''))}</td>"
             f"<td>{html.escape(str(attempt['review_verdict'] or ''))}</td>"
+            f"<td>{html.escape(str(_attempt_value(attempt, 'review_category') or ''))}</td>"
             f"<td>{html.escape(str(attempt['review_reason'] or ''))}</td>"
             f"<td><code>{html.escape(str(attempt['exec_jsonl_path'] or ''))}</code></td>"
             f"<td><code>{html.escape(str(attempt['review_jsonl_path'] or ''))}</code></td>"
@@ -150,7 +156,7 @@ def render_detail_html(task):
         )
         attempts_table = (
             "<table><tr><th>#</th><th>phase</th><th>exit</th><th>报告摘要</th>"
-            "<th>review verdict</th><th>review 理由</th><th>events.jsonl</th>"
+            "<th>review verdict</th><th>归因</th><th>review 理由</th><th>events.jsonl</th>"
             f"<th>review.jsonl</th></tr>{attempt_rows}</table>"
         )
     else:

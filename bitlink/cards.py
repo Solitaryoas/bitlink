@@ -21,6 +21,34 @@ ALLOWED_FIELDS = {
 }
 DEFAULT_MAX_ATTEMPTS = 3
 
+# 可机检特征：测试命令、常用 CLI、HTTP 状态码、断言、具体文件路径。
+_MECHANICAL_PATTERN = re.compile(
+    r"(?:pytest|unittest|npm\s+test|go\s+test|cargo\s+test|"
+    r"python3?\b|node\b|bash\b|make\b|git\b|curl\b|"
+    r"exit\s*code|退出码|\(\s*\d{3}\s*\)|HTTP\s*\d{3}|返回\s*[1-5]\d{2}|"
+    r"assert|断言|==|!=|>=|<=|"
+    r"[\w./-]+\.(?:py|js|jsx|ts|tsx|md|json|ya?ml|toml|txt|sql|sh|java|kt))",
+    re.I,
+)
+
+
+def lint_acceptance(text):
+    """验收标准的可测性检查，返回警告列表；空列表表示看起来可机检。
+
+    只给警告不拒绝，因为验收标准的可测性无法用正则完全判定；
+    但完全没有可机检特征的卡，review 大概率判不了。
+    """
+    value = (text or "").strip()
+    if not value:
+        return ["acceptance 为空，review 无从判定"]
+    if _MECHANICAL_PATTERN.search(value):
+        return []
+    return [
+        "acceptance 没有命令、断言或可观察输出（如测试命令、HTTP 状态码、文件路径），"
+        "review 很可能判不了"
+    ]
+
+
 _CARD_TEMPLATE = {"title", "description", "acceptance"}
 
 

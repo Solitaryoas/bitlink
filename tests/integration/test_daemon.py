@@ -275,6 +275,41 @@ class DaemonTest(unittest.TestCase):
         self.assertEqual(attempts[-1]["review_reason"], "缺少测试证据")
         self.assertEqual(len(set(a["review_session_id"] for a in attempts)), 1)
 
+    def test_reject_records_category_on_attempt(self):
+        """P0-2：打回归因要落在 attempt 上，才能按 parse/execute/criteria 统计。"""
+        self.repo.create_cards([card("T")])
+        reviewer = FakeReviewer(verdicts=["reject"], reason="实现偏离验收标准", category="execute")
+
+        self.make_daemon(FakeExecutor(), reviewer, max_iterations=1).run()
+
+        attempt = self.repo.list_attempts("T")[0]
+        self.assertEqual(attempt["review_verdict"], "reject")
+        self.assertEqual(attempt["review_category"], "execute")
+
+    def test_object_evidence_is_accepted_and_normalized(self):
+        """P0-3：对象证据（command/exit_code/output_digest）要通过契约并规范落盘。"""
+        report = {
+            "status": "completed",
+            "summary": "写了 README",
+            "evidence": [
+                {"command": "pytest -q", "exit_code": 0, "output_digest": "10 passed"},
+                {"cmd": "git status --short", "exit": "0", "output": "干净"},
+            ],
+            "files_changed": ["README.md"],
+            "blockers": [],
+        }
+        self.repo.create_cards([card("T")])
+
+        self.make_daemon(FakeExecutor(report=report), FakeReviewer(), max_iterations=1).run()
+
+        self.assertEqual(self.repo.get_task("T")["status"], "done")
+        attempt = self.repo.list_attempts("T")[0]
+        with open(attempt["report_path"], "r", encoding="utf-8") as handle:
+            on_disk = json.load(handle)
+        self.assertEqual(on_disk["evidence"][0]["exit_code"], 0)
+        self.assertEqual(on_disk["evidence"][1]["command"], "git status --short")
+        self.assertEqual(on_disk["evidence"][1]["exit_code"], 0)
+
     def test_ac7_restart_recovers_running_task_without_double_execution(self):
         self.repo.create_cards([card("T")])
         claimed = self.repo.claim_ready(1)

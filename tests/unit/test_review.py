@@ -172,5 +172,48 @@ class reviewTest(unittest.TestCase):
         self.assertEqual(result.verdict, "pass")
 
 
+    def test_reject_category_is_propagated(self):
+        """P0-2：打回要能按 parse / execute / criteria 归因。"""
+        reviewer = self.make_reviewer(
+            FAKE_REVIEW_JSON=json.dumps(
+                {"verdict": "reject", "category": "parse", "reason": "验收标准不可测", "findings": []}
+            )
+        )
+        result = self.run_review(reviewer)
+        self.assertEqual(result.verdict, "reject")
+        self.assertEqual(result.category, "parse")
+
+    def test_missing_category_becomes_unknown(self):
+        reviewer = self.make_reviewer(
+            FAKE_REVIEW_JSON=json.dumps({"verdict": "reject", "reason": "不行", "findings": []})
+        )
+        result = self.run_review(reviewer)
+        self.assertEqual(result.category, "unknown")
+
+    def test_misspelled_category_becomes_unknown(self):
+        reviewer = self.make_reviewer(
+            FAKE_REVIEW_JSON=json.dumps(
+                {"verdict": "reject", "category": "infra", "reason": "不行", "findings": []}
+            )
+        )
+        result = self.run_review(reviewer)
+        self.assertEqual(result.category, "unknown")
+
+    def test_pass_carries_no_category(self):
+        reviewer = self.make_reviewer(
+            FAKE_REVIEW_JSON=json.dumps(
+                {"verdict": "pass", "category": "execute", "reason": "ok", "findings": []}
+            )
+        )
+        result = self.run_review(reviewer)
+        self.assertEqual(result.verdict, "pass")
+        self.assertEqual(result.category, "")
+
+    def test_missing_output_reject_has_unknown_category(self):
+        reviewer = self.make_reviewer()
+        result = self.run_review(reviewer)
+        self.assertEqual(result.category, "unknown")
+
+
 if __name__ == "__main__":
     unittest.main()

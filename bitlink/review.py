@@ -12,6 +12,9 @@ SCHEMA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schemas")
 REVIEW_SCHEMA_PATH = os.path.join(SCHEMA_DIR, "review.schema.json")
 
 VALID_VERDICTS = ("pass", "reject")
+# 打回时的失败归因；三类对应三种完全不同的修法，统计时直接按它分组
+VALID_CATEGORIES = ("parse", "execute", "criteria")
+CATEGORY_UNKNOWN = "unknown"
 DIFF_INLINE_LIMIT = 60000
 REPORT_INLINE_LIMIT = 8000
 
@@ -21,6 +24,7 @@ class ReviewResult:
     verdict: str
     reason: str
     findings: list = field(default_factory=list)
+    category: str = ""
     session_id: object = None
     jsonl_path: str = ""
     report_path: str = ""
@@ -57,7 +61,14 @@ def build_review_prompt(task, worktree_path, diff_path, report_path):
         report_text,
         "逐条核对验收标准，必须基于补丁和报告里的磁盘事实判断；找不到证据就 reject。",
         "如果补丁显示「不可读」或含「内容过长已截断」，说明你看不到完整改动，必须 reject 并在 reason 里说明原因。",
-        '最后一条消息只输出一个 JSON 对象：{"verdict":"pass|reject","reason":"...","findings":[{"severity":"P1","message":"..."}]}。',
+        "报告里的 evidence 每条是对象：command（执行的命令）、exit_code（退出码）、output_digest（输出摘要）。",
+        "命令为空或退出码缺失的证据不可复核，不能仅凭它判 pass。",
+        "判定 reject 时必须给出 category，三选一：",
+        "parse —— 任务卡本身有问题（验收标准不可测、缺项，或与仓库现状矛盾），照卡做也做不对；",
+        "execute —— 任务卡没问题，但实现偏离、遗漏或应有的检查没通过；",
+        "criteria —— 验收标准本身写错或不可能满足，做对了也判不过。",
+        '最后一条消息只输出一个 JSON 对象：{"verdict":"pass|reject","category":"parse|execute|criteria","reason":"...","findings":[{"severity":"P1","message":"..."}]}。',
+        'pass 时 category 可以省略。',
         '注意：reason 是 JSON 字符串，里面不能直接写双引号；要引用代码或字段时用单引号或反引号，'
         '确实需要双引号就写成 \\"。',
         "不要 markdown 围栏，不要额外解释。",
@@ -80,16 +91,25 @@ def _lenient_review(text):
     return verdict, reason
 
 
+def _normalize_category(value, verdict):
+    """归因只在 reject 时有意义；缺失或拼错归为 unknown，方便统计时单独看待。"""
+    if verdict != "reject":
+        return ""
+    text = str(value or "").strip().lower()
+    return text if text in VALID_CATEGORIES else CATEGORY_UNKNOWN
+
+
 def _parse_review(review_path, outcome):
+    """返回 (verdict, category, reason, findings)。"""
     if outcome.timed_out:
-        return "reject", "review_timeout", []
+        return "reject", CATEGORY_UNKNOWN, "review_timeout", []
     if not os.path.isfile(review_path):
-        return "reject", "review_output_missing", []
+        return "reject", CATEGORY_UNKNOWN, "review_output_missing", []
     try:
         with open(review_path, "r", encoding="utf-8", errors="replace") as handle:
             text = handle.read()
     except OSError as exc:
-        return "reject", f"review_output_invalid: {exc}", []
+        return "reject", CATEGORY_UNKNOWN, f"review_output_invalid: {exc}", []
 
     def is_review(item):
         return str(item.get("verdict") or "").strip().lower() in VALID_VERDICTS
@@ -100,14 +120,15 @@ def _parse_review(review_path, outcome):
         findings = payload.get("findings")
         if not isinstance(findings, list):
             findings = []
-        return verdict, str(payload.get("reason") or ""), findings
+        category = _normalize_category(payload.get("category"), verdict)
+        return verdict, category, str(payload.get("reason") or ""), findings
 
     lenient = _lenient_review(text)
     if lenient is not None:
         verdict, reason = lenient
         note = "review_output_repaired: " + reason if reason else "review_output_repaired"
-        return verdict, note[:1000], []
-    return "reject", "review_output_invalid: 找不到含 verdict 的 JSON 对象", []
+        return verdict, _normalize_category("", verdict), note[:1000], []
+    return "reject", CATEGORY_UNKNOWN, "review_output_invalid: 找不到含 verdict 的 JSON 对象", []
 
 
 class CodexReviewer:
@@ -183,11 +204,12 @@ class CodexReviewer:
             marker_dir=self.data_dir,
             marker_task_id=task.get("id") if self.data_dir else None,
         )
-        verdict, reason, findings = _parse_review(review_json_path, outcome)
+        verdict, category, reason, findings = _parse_review(review_json_path, outcome)
         return ReviewResult(
             verdict=verdict,
             reason=reason,
             findings=findings,
+            category=category,
             session_id=first_session_id(review_jsonl_path),
             jsonl_path=review_jsonl_path,
             report_path=review_json_path,

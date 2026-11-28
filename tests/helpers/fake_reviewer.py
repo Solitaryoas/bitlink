@@ -7,10 +7,17 @@ from bitlink.review import ReviewResult
 
 
 class FakeReviewer:
-    def __init__(self, verdicts=("pass",), reason="fake review ok", session_id="review-session-1"):
+    def __init__(
+        self,
+        verdicts=("pass",),
+        reason="fake review ok",
+        session_id="review-session-1",
+        category="",
+    ):
         self.verdicts = list(verdicts) or ["pass"]
         self.reason = reason
         self.session_id = session_id
+        self.category = category
         self.calls = []
 
     def review(self, task, worktree_path, attempt_dir, diff_path, report_path, timeout_seconds):
@@ -26,7 +33,12 @@ class FakeReviewer:
         result_path = os.path.join(attempt_dir, "review.json")
         with open(result_path, "w", encoding="utf-8") as handle:
             json.dump(
-                {"verdict": verdict, "reason": self.reason, "findings": []},
+                {
+                    "verdict": verdict,
+                    "category": self.category,
+                    "reason": self.reason,
+                    "findings": [],
+                },
                 handle,
                 ensure_ascii=False,
             )
@@ -35,6 +47,7 @@ class FakeReviewer:
             verdict=verdict,
             reason=self.reason,
             findings=[],
+            category=self.category,
             session_id=self.session_id,
             jsonl_path=jsonl_path,
             report_path=result_path,

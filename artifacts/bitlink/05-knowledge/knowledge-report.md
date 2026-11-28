@@ -160,3 +160,31 @@ with self.repo.transaction():          # BEGIN IMMEDIATE
 - 代码：`bitlink/db.py:131-151`（只读连接）、`bitlink/db.py:183-194`（transaction）、`bitlink/running.py:24-112`（pid 标记与判活）、`bitlink/worktree.py:32-76`（复用判定）、`bitlink/procs.py:15-149`（registry、终止、标记）、`bitlink/daemon.py:204-243`（tick 与 `_drain_futures`）、`bitlink/daemon.py:379-402`（pass 事务）、`bitlink/daemon.py:419-460`（`_fail` 与 `_apply_rejection`）、`bitlink/dashboard.py:36-41`（只读入口）
 - 测试证据：`tests/unit/test_repository.py:86`（并发抢占）、`:206`（事务回滚）、`tests/integration/test_dashboard.py:157-175`（只读写失败）、`tests/integration/test_worktree.py:94-146`（存活/陈旧标记）、`tests/integration/test_daemon.py:372-422`（落空事件与中断错位）、`:465`（子进程 pid 写入标记）
 - 流程证据：`artifacts/bitlink/workflow-state.json`（`stage_failed` 两次、`failure_limit_overridden` 一次）
+
+## P0 三项（2026-11-29）
+
+针对「验收标准可测性 / 打回归因 / 证据可复核」三条 P0：全是契约级改动，不碰调度主流程。
+
+### 做了什么
+
+1. 验收标准 lint（`bitlink/cards.py:lint_acceptance`）：按可机检特征给警告——测试命令、常用 CLI、HTTP 状态码、「返回 4xx」、断言符、具体文件路径。`bitlink add` 打到 stderr，`--json` 时放进 `warnings`；`bitlink plan` 的草稿 warnings 一起带上。
+2. review 归因（`bitlink/review.py`、`bitlink/schemas/review.schema.json`）：新增 `category` 枚举 `parse / execute / criteria`，只在 reject 时要求；缺失或拼错归一为 `unknown`。落库到 `attempts.review_category`（`SCHEMA_VERSION=3`，`db.migrate` 幂等 `ALTER TABLE`），`show` 与看板都显示。
+3. 结构化证据（`bitlink/report.py`、`bitlink/schemas/report.schema.json`）：`evidence` 从 `string[]` 改成 `{command, exit_code, output_digest}` 对象数组。`normalize_report` 负责别名（cmd/exit/output/digest）、字符串退出码转 int、空条目丢弃；校验通过后把规范化结果写回 `report.json`。review prompt 明确「命令为空或退出码缺失的证据不可复核，不能仅凭它判 pass」。
+4. `load_report` 从 `bitlink/daemon.py` 移到 `bitlink/report.py`（契约模块），daemon 只 re-export；`bitlink show` 新增 `review_category` 行与证据摘要（`evidence=N 条，可复核 / 不可复核（缺命令或退出码）`）。
+
+### 决策
+
+- lint 只警告不拒绝：正则可测性判不全，硬拒会把「README 里写明端口」这类合法卡挡在门外。
+- `category` 只在 reject 上强制；pass 即使模型给了 category 也清空，避免统计口径混入噪声。
+- 字符串证据保留兼容层：磁盘上已有的历史报告不至于打不开，代价是它们只能显示为「不可复核」。
+
+### 验证
+
+- 全量回归 `PYTHONUTF8=1 PYTHONPATH=tests python3 -m unittest discover -s tests -t .` → 235 条通过（1 条 POSIX 专有用例跳过）；改动前基线 208 条。
+- 新增 27 条：`tests/unit/test_cards.py` 6（lint 判定）、`tests/unit/test_report_parsing.py` 9（对象证据 + 可复核判定）、`tests/unit/test_review.py` 5（category 归因）、`tests/unit/test_repository.py` 2（落库 + v2→v3 迁移）、`tests/integration/test_daemon.py` 2（归因落库、对象证据端到端）、`tests/integration/test_cli.py` 3（add 警告、`--json` warnings、show 显示）。
+- 真实样例：AC0 那次真跑出的 `report.json` 是 4 条字符串证据，`bitlink show` 现在显示 `evidence=4 条，不可复核（缺命令或退出码）`——这正是 P0-3 要消除的形态。
+
+### 经验
+
+- 契约字段收紧前先问「旧产物还能不能读」：报告是磁盘上的历史文件，只能读取时兼容，不能指望重跑。
+- 归因字段必须带兜底值（`unknown`），否则一次拼写错误就在统计里留空槽，还会被误读成代码 bug。

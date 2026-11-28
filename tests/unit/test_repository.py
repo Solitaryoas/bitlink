@@ -276,5 +276,46 @@ class RepositoryTest(unittest.TestCase):
         self.assertEqual(self.repo.get_meta("k2"), "v2")
 
 
+    def test_update_attempt_records_review_category(self):
+        """P0-2：打回归因要落库，否则失败分布统计不出来。"""
+        self.repo.create_cards([card("t1")])
+        self.repo.claim_ready(1)
+        self.repo.update_attempt(
+            "t1", 1, phase="rejected", review_verdict="reject", review_category="execute"
+        )
+        attempt = self.repo.list_attempts("t1")[0]
+        self.assertEqual(attempt["review_verdict"], "reject")
+        self.assertEqual(attempt["review_category"], "execute")
+
+    def test_migration_from_v2_adds_review_category(self):
+        conn = db.connect(self.data_dir)
+        try:
+            conn.executescript(
+                "CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+                "DELETE FROM meta WHERE key = 'schema_version';"
+                "INSERT INTO meta(key, value) VALUES('schema_version', '2');"
+            )
+            conn.execute("DROP TABLE attempts")
+            conn.execute(
+                "CREATE TABLE attempts ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                "task_id TEXT NOT NULL, attempt_no INTEGER NOT NULL,"
+                "phase TEXT NOT NULL, reason TEXT,"
+                "started_at TEXT NOT NULL, ended_at TEXT,"
+                "UNIQUE(task_id, attempt_no))"
+            )
+            db.migrate(conn)
+            columns = {
+                row["name"] for row in conn.execute("PRAGMA table_info(attempts)").fetchall()
+            }
+            version = conn.execute(
+                "SELECT value FROM meta WHERE key = 'schema_version'"
+            ).fetchone()["value"]
+        finally:
+            conn.close()
+        self.assertIn("review_category", columns)
+        self.assertEqual(version, str(db.SCHEMA_VERSION))
+
+
 if __name__ == "__main__":
     unittest.main()

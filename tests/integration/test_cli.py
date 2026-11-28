@@ -14,6 +14,9 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_
 def run_cli(args, project_path, data_dir, timeout=None, extra_env=None):
     env = os.environ.copy()
     env["PYTHONPATH"] = PROJECT_ROOT + os.pathsep + env.get("PYTHONPATH", "")
+    # 这里按 UTF-8 解码子进程输出，所以子进程也必须用 UTF-8 写；
+    # 否则在 GBK 控制台下（如 cp936 locale）中文会变成替换字符。
+    env["PYTHONUTF8"] = "1"
     if extra_env:
         env.update(extra_env)
     command = [
@@ -115,6 +118,64 @@ class CliTest(unittest.TestCase):
         self.assertIn("acceptance", result.stdout)
         self.assertIn("README 有说明", result.stdout)
         self.assertIn("attempts", result.stdout)
+
+    def test_add_warns_about_unverifiable_acceptance(self):
+        """P0-1：验收标准没有命令/断言时只警告，不阻断入队。"""
+        path = self.write_cards(
+            [{"title": "体验优化", "description": "d", "acceptance": "功能正常，体验顺滑"}]
+        )
+        result = run_cli(["add", "--file", path], self.repo_path, self.data_dir)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("警告", result.stderr)
+        self.assertIn("第 1 张卡", result.stderr)
+
+    def test_add_json_includes_acceptance_warnings(self):
+        path = self.write_cards(
+            [{"title": "体验优化", "description": "d", "acceptance": "功能正常"}]
+        )
+        result = run_cli(["add", "--file", path, "--json"], self.repo_path, self.data_dir)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(json.loads(result.stdout)["warnings"]), 1)
+
+    def test_show_prints_review_category_and_evidence_summary(self):
+        """P0-2/P0-3：show 要能看到打回归因与证据可复核性。"""
+        card_id = self.add_card()
+        attempt_dir = os.path.join(self.data_dir, "attempts", card_id, "1")
+        os.makedirs(attempt_dir, exist_ok=True)
+        report_path = os.path.join(attempt_dir, "report.json")
+        with open(report_path, "w", encoding="utf-8") as handle:
+            json.dump(
+                {
+                    "status": "completed",
+                    "summary": "改了 README",
+                    "evidence": [
+                        {"command": "pytest -q", "exit_code": 0, "output_digest": "3 passed"}
+                    ],
+                    "files_changed": ["README.md"],
+                    "blockers": [],
+                },
+                handle,
+                ensure_ascii=False,
+            )
+        repo = self.repository()
+        try:
+            repo.claim_ready(1)
+            repo.update_attempt(
+                card_id,
+                1,
+                phase="rejected",
+                review_verdict="reject",
+                review_reason="实现偏离",
+                review_category="execute",
+                report_path=report_path,
+            )
+        finally:
+            repo.close()
+
+        result = run_cli(["show", card_id], self.repo_path, self.data_dir)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("review_category=execute", result.stdout)
+        self.assertIn("evidence=1 条，可复核", result.stdout)
 
     def test_commands_before_init_return_3(self):
         with tempfile.TemporaryDirectory() as fresh_dir:

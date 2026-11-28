@@ -160,6 +160,9 @@ def normalize_plan(payload, existing_ids=()):
             if field in item:
                 item[field] = _flatten_text(item[field], sep)
 
+        for warning in cards_module.lint_acceptance(item.get("acceptance")):
+            warnings.append(f"第 {index} 张卡：{warning}")
+
         dependencies = raw.get("blocked_by") or []
         if not isinstance(dependencies, list):
             raise PlanError(f"第 {index} 张卡的 blocked_by 必须是数组")
