@@ -89,3 +89,42 @@ python3 -m unittest discover -s tests -v
 - 不同用户/权限导致只读连接打开失败：只有 mock 覆盖 500 路径，未用真实权限变化实测。
 - 审查报告新 P2-2（占位 pid 到子进程 pid 的毫秒级覆盖窗口）未构造用例，按代码路径推得。
 - `_fail` 的两段写入（审查报告新 P2-3）未被用例固化，代码中断后可能出现「attempt 已 failed 但任务又 ready」的错位；本次未新增用例，因为修复该类问题属于改实现，超出测试阶段边界。
+
+## 增量轮次：P0 契约与对话层（2026-11-29）
+
+上一轮交付后又在同一天做了两批改动（三条 P0 契约升级 + 对话层实验代码并入主干 + 独立复审的六条 P1 修复），本节记录这轮的测试结论。
+
+### 结果
+
+```text
+PYTHONUTF8=1 PYTHONPATH=tests python3 -m unittest discover -s tests -t .
+Ran 249 tests in 143.590s
+OK (skipped=1)
+```
+
+改动前基线 235 条，本轮净增 14 条，失败 0、阻断 0。跳过的一条仍是 Windows 上不适用的大小写敏感路径用例。
+
+### 新增用例
+
+| 文件 | 用例 | 防的回归 |
+| --- | --- | --- |
+| `tests/unit/test_hub.py` | `test_claims_only_the_named_message`、`test_unknown_message_returns_none` | `claim_message` 退回成「认领队列里最早一条」，`say A` 会去执行 `say B` 的消息 |
+| `tests/unit/test_hub.py` | `test_reclaims_only_stale_middle_states`、`test_fresh_middle_state_is_kept` | `reclaim_stale` 把刚认领的消息也回队（同一消息被两个 worker 处理）或漏收陈旧消息 |
+| `tests/unit/test_server.py` | `test_unexpected_store_error_returns_500_json` | handler 只捕 `ValueError`，SQLite 异常时客户端收到断连而不是 500 JSON |
+| `tests/unit/test_server.py` | `test_worker_survives_claim_error` | `Worker._loop` 一次认领异常就静默退出，`/health` 仍 200 但消息不再被处理 |
+| `tests/unit/test_report_parsing.py` | `test_persist_false_does_not_touch_the_file` | `bitlink show` 通过 `load_report` 改写历史报告 |
+| `tests/unit/test_report_parsing.py` | `test_persist_normalizes_atomically` | 写回退化成原地截断写，中途被杀留下空报告被判非法；`.tmp` 残留 |
+| `tests/unit/test_review.py` | `test_prompt_flags_unverifiable_evidence`、`test_prompt_marks_verifiable_evidence`、`test_missing_report_is_reported_as_unverifiable` | review 提示不再告知证据是否可复核，模型继续凭字符串证据判 pass |
+| `tests/unit/test_cli_say.py` | `test_waits_for_its_own_message`、`test_times_out_when_another_worker_claimed` | `say` 又退回 `run_once()`：偷别人的消息、自己等到超时 |
+| `tests/integration/test_cli.py` | `test_say_no_wait_writes_message_without_running` | `say --no-wait` 真的去执行，或消息 id 由调用方而非 hub 生成 |
+
+### 本轮顺带修正的测试自身问题
+
+- `tests/unit/test_server.py` 一度用 `class ServerErrorHandlingTest(ServerTest)` 承载新用例，`unittest` 会把基类的 4 条用例在新类里再跑一遍（总数虚高 4 条）。改为直接加进 `ServerTest`，同一断言只跑一次。
+- `tests/integration/test_cli.py` 是仓库里唯一 CRLF 文件，脚本插入用例时必须按 CRLF 复写，否则整文件换行被统一成 LF，`git diff` 里会出现全文件改动。
+
+### 仍未覆盖（与上一轮相同的边界）
+
+- 真实 `codex exec` 端到端仍未进自动化：本轮用真实 codex 手工验证了 AC0（README 卡从 `ready` 到 `done`）与 AC2（两张依赖卡依次以依赖卡提交为基线），但凭据、网络、模型不确定性使其不适合做回归用例。
+- `serve --host 0.0.0.0` 的鉴权缺失只有代码层结论，无用例：当前设计定位是本机服务。
+- 浏览器真实刷新（AC8）仍停在「响应含 5 秒 meta refresh」的渲染层。

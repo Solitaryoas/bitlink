@@ -34,7 +34,12 @@ class Worker:
 
     def _loop(self):
         while not self._stop.is_set():
-            if self.run_once() is None:
+            try:
+                processed = self.run_once()
+            except Exception as exc:  # noqa: BLE001 - 认领失败（DB 锁超时等）不能拖死整个 worker
+                self._last_error = f"{type(exc).__name__}: {exc}"
+                processed = None
+            if processed is None:
                 self._stop.wait(self.interval)
 
     def start(self):
@@ -71,6 +76,12 @@ def make_handler(store):
             self.end_headers()
             self.wfile.write(body)
 
+        def _send_internal_error(self):
+            try:
+                self._send(500, {"error": "internal"})
+            except OSError:
+                pass
+
         def _read_body(self):
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0:
@@ -87,6 +98,12 @@ def make_handler(store):
             return payload
 
         def do_GET(self):
+            try:
+                self._handle_get()
+            except Exception:  # noqa: BLE001 - 未预期错误也必须回 JSON，不把 traceback 留给客户端
+                self._send_internal_error()
+
+        def _handle_get(self):
             path = self.path.split("?", 1)[0].rstrip("/") or "/"
             if path == "/health":
                 return self._send(200, {"ok": True})
@@ -112,6 +129,12 @@ def make_handler(store):
             return self._send(404, {"error": "not_found"})
 
         def do_POST(self):
+            try:
+                self._handle_post()
+            except Exception:  # noqa: BLE001 - 同上，兜成 500 JSON
+                self._send_internal_error()
+
+        def _handle_post(self):
             path = self.path.split("?", 1)[0].rstrip("/") or "/"
             if path != "/say":
                 return self._send(404, {"error": "not_found"})

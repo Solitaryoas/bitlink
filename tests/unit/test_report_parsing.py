@@ -177,5 +177,61 @@ class VerifiableEvidenceTest(unittest.TestCase):
         self.assertFalse(report_module.has_verifiable_evidence({"evidence": []}))
 
 
+class LoadReportPersistTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self._tmp.name, "report.json")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write(self, payload):
+        with open(self.path, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False)
+
+    def read(self):
+        with open(self.path, "r", encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_persist_false_does_not_touch_the_file(self):
+        self.write(
+            {
+                "status": "completed",
+                "summary": "done",
+                "evidence": ["pytest -q: 3 passed"],
+                "files_changed": [],
+                "blockers": [],
+            }
+        )
+        before = self.read()
+
+        payload, error = report_module.load_report(self.path, persist=False)
+
+        self.assertIsNone(error)
+        self.assertEqual(payload["evidence"][0]["output_digest"], "pytest -q: 3 passed")
+        self.assertEqual(self.read(), before)
+
+    def test_persist_normalizes_atomically(self):
+        self.write(
+            {
+                "status": "completed",
+                "summary": "done",
+                "evidence": [{"cmd": "pytest -q", "exit": "0", "output": "42 passed"}],
+                "files_changed": [],
+                "blockers": [],
+            }
+        )
+
+        payload, error = report_module.load_report(self.path)
+
+        self.assertIsNone(error)
+        self.assertEqual(payload["evidence"][0]["exit_code"], 0)
+        self.assertFalse(os.path.exists(self.path + ".tmp"))
+        with open(self.path, "r", encoding="utf-8") as handle:
+            on_disk = json.load(handle)
+        self.assertEqual(on_disk["evidence"][0]["command"], "pytest -q")
+        self.assertEqual(on_disk["evidence"][0]["exit_code"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

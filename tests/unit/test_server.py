@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import shutil
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -91,6 +92,36 @@ class ServerTest(unittest.TestCase):
         status, payload = self.request("GET", "/messages")
         self.assertEqual(status, 200)
         self.assertEqual(payload["messages"], [])
+
+    def test_unexpected_store_error_returns_500_json(self):
+        with mock.patch.object(
+            self.store, "list_messages", side_effect=sqlite3.OperationalError("database is locked")
+        ):
+            status, payload = self.request("GET", "/messages")
+
+        self.assertEqual(status, 500)
+        self.assertEqual(payload, {"error": "internal"})
+
+    def test_worker_survives_claim_error(self):
+        original = self.store.claim_next_message
+        seen = {"raised": False}
+
+        def flaky():
+            if not seen["raised"]:
+                seen["raised"] = True
+                raise sqlite3.OperationalError("database is locked")
+            return original()
+
+        with mock.patch.object(self.store, "claim_next_message", side_effect=flaky):
+            message_id = self.store.add_message("认领异常之后仍要处理")
+            deadline = time.time() + 10
+            while time.time() < deadline:
+                if self.store.get_message(message_id)["status"] == hub.MESSAGE_DONE:
+                    break
+                time.sleep(0.05)
+
+        self.assertEqual(self.store.get_message(message_id)["status"], hub.MESSAGE_DONE)
+        self.assertIn("OperationalError", self.httpd.worker.last_error)
 
 
 if __name__ == "__main__":

@@ -28,7 +28,7 @@
   "next_stage": null,
   "awaiting_approval": null,
   "created_at": "2026-11-25T15:09:52+00:00",
-  "updated_at": "2026-11-25T17:04:30+00:00",
+  "updated_at": "2026-11-28T17:05:00+00:00",
   "stages": {
     "PHASE-0": {
       "status": "completed",
@@ -540,6 +540,68 @@
       "at": "2026-11-25T17:04:30+00:00",
       "event": "stage_completed",
       "stage": "SUMMARY"
+    },
+    {
+      "at": "2026-11-28T15:20:00+00:00",
+      "event": "incremental_round_started",
+      "round": 2,
+      "reason": "P0 契约升级与对话层并入主干"
+    },
+    {
+      "at": "2026-11-28T17:05:00+00:00",
+      "event": "incremental_round_completed",
+      "round": 2,
+      "tests": 249
+    }
+  ],
+  "incremental_rounds": [
+    {
+      "round": 2,
+      "started_at": "2026-11-28T15:20:00+00:00",
+      "completed_at": "2026-11-28T17:05:00+00:00",
+      "trigger": "bitlink 差距与改进路线里的三条 P0 + 对话层实验代码并入主干",
+      "status": "completed",
+      "stages": {
+        "REQUIREMENT": {
+          "status": "skipped",
+          "reason": "无新增验收标准，沿用 AC1–AC10；P0 为契约升级"
+        },
+        "DESIGN": {
+          "status": "completed",
+          "artifact": "03-code/change-report.md#p0-契约升级与对话层2026-11-29",
+          "reason": "三条契约改动都是就地决策：lint 只告警、category 未知落 unknown、证据对象化保留字符串包装"
+        },
+        "IMPLEMENT": {
+          "status": "completed",
+          "files": 14
+        },
+        "REVIEW": {
+          "status": "completed",
+          "findings": {
+            "p0": 0,
+            "p1": 6,
+            "p2": 6
+          },
+          "note": "六条 P1 全部修复，P2 记录未修"
+        },
+        "TEST": {
+          "status": "completed",
+          "tests": 249,
+          "skipped": 1
+        },
+        "KNOWLEDGE": {
+          "status": "completed",
+          "artifact": "05-knowledge/knowledge-report.md#p0-三项2026-11-29"
+        },
+        "SUMMARY": {
+          "status": "completed",
+          "artifact": "workflow-summary.md#第二轮增量2026-11-29"
+        }
+      },
+      "real_codex_verified": [
+        "AC0 单卡 ready→done",
+        "AC2 两张依赖卡链式叠加"
+      ]
     }
   ]
 }

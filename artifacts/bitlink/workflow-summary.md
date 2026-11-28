@@ -19,7 +19,7 @@ BitLink 已实现并通过审查、测试与知识沉淀三个门禁。当前状
 - 需求：`artifacts/bitlink/01-requirement/requirement-report.md`
 - 设计：`artifacts/bitlink/02-design/tech-design.md`、`artifacts/bitlink/02-design/execution-plan.md`
 - 实现与接口文档：`artifacts/bitlink/03-code/change-report.md`、`artifacts/bitlink/03-code/api-docs.md`
-- 审查：`artifacts/bitlink/03-code/review-report.md`（第三轮，P0=0、P1=0、P2=4）
+- 审查：`artifacts/bitlink/03-code/review-report.md`（第三轮 P0=0、P1=0、P2=4；第四轮增量 P0=0、P1=6 已修、P2=6 留档）
 - 测试：`artifacts/bitlink/04-test/test-report.md`
 - 知识沉淀：`artifacts/bitlink/05-knowledge/knowledge-report.md`（K1–K7）
 - 代码：`bitlink/`（13 个模块 + `schemas/report.schema.json`、`schemas/review.schema.json`）、`bitlink.cmd`
@@ -54,3 +54,36 @@ BitLink 已实现并通过审查、测试与知识沉淀三个门禁。当前状
 **使用前必做（仅 Windows）**：在 `<数据目录>/config.json` 写入 `{"exec": {"windows_sandbox": "bypass"}}`。不写时 daemon 退出码 3 并给出提示；`bypass` 意味着执行 agent 拥有当前用户权限，隔离边界只剩 worktree。改为 `service` 会保留沙箱，但 agent 产出的文件可能因 ACL 无法被读取，diff 与人工合并会失效。
 
 当前测试数：137 条，`OK`（1 条 POSIX 专有用例在 Windows 跳过）。上面「未运行项」里的真实 codex 端到端已转为 passed；真实 Ctrl+C、`taskkill` 杀树、大 diff 内联截断后的 review 质量仍未验证。
+
+## 第二轮增量（2026-11-29）
+
+上一轮交付后，按改进路线又做了一轮契约级升级与一次独立复审修复，流程按 REQUIREMENT（无新增）→ DESIGN（就地决策）→ IMPLEMENT → REVIEW → TEST → KNOWLEDGE → SUMMARY 重新走了一遍增量。
+
+### 这一轮改了什么
+
+- **P0 契约升级三项**：验收标准可测性 lint（只告警不拒绝）、review 归因字段 `category`（parse / execute / criteria，未知落 `unknown`）、证据从字符串改为可复核对象 `{command, exit_code, output_digest}`，并让 review 提示据「是否可复核」判 pass。
+- **对话层并入主干**：`bitlink/hub.py`（SQLite 消息与决策库）、`bitlink/router.py`（codex 判定 continue/new/task）、`bitlink/server.py`（HTTP 入口 + 单线程 worker）、`bitlink chat` 之外的 `bitlink serve` / `bitlink say` 两个命令。
+- **独立复审的六条 P1**：`say` 只认领自己的消息、中间态回收、`load_report` 不再改写历史报告且写入原子化、HTTP 非预期异常统一 500 JSON、worker 不再静默退出、人工 reject 记录归因（详见 `03-code/change-report.md`）。
+
+### 新增两个命令
+
+| 命令 | 作用 | 边界 |
+| --- | --- | --- |
+| `bitlink serve` | 本机 HTTP 入口，`POST /say` 落库后由后台 worker 串行处理，`GET /health`、`/projects`、`/messages` | 默认只绑 `127.0.0.1`，无鉴权 |
+| `bitlink say` | 把一句话交给 router 判定并执行；`--no-wait` 只落库 | 判定与执行都靠 `codex exec`，失败不自动重试 |
+
+### 验证
+
+```text
+PYTHONUTF8=1 PYTHONPATH=tests python3 -m unittest discover -s tests -t .
+Ran 249 tests in 143.590s
+OK (skipped=1)
+```
+
+真实链路（非假执行器）：README 卡 `66f9148…` 从 `ready` 到 `done`，执行会话与 review 会话不同；随后两张依赖卡 `readme-faq`、`readme-changelog` 依次以依赖卡提交为基线叠加成功（`527c64e` → `6f3de73` → `ae48605`），AC0 与 AC2 首次在真实模型上得到验证。
+
+### 与上一轮的差异
+
+- 上面「剩余风险」的第 6 条（测试计数偏差）已不成立，改为本节记录的真实计数 249 条。
+- 「API 文档只有看板 4 个 GET 接口」的漂移已修，`03-code/api-docs.md` 补了 `serve`/`say` 与契约变更两节。
+- 新增的遗留风险：`bitlink say` 的判定与执行零重试（`router.py`），失败后只能人工重发；`serve --host 0.0.0.0` 无鉴权（本机服务定位下接受）。

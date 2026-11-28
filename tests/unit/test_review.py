@@ -215,5 +215,55 @@ class reviewTest(unittest.TestCase):
         self.assertEqual(result.category, "unknown")
 
 
+class ReviewPromptTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = self._tmp.name
+        self.report_path = os.path.join(self.dir, "report.json")
+        self.diff_path = os.path.join(self.dir, "diff.patch")
+        with open(self.diff_path, "w", encoding="utf-8") as handle:
+            handle.write("--- a/README.md\n+++ b/README.md\n")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write_report(self, evidence):
+        payload = {
+            "status": "completed",
+            "summary": "done",
+            "evidence": evidence,
+            "files_changed": [],
+            "blockers": [],
+        }
+        with open(self.report_path, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False)
+        return payload
+
+    def test_prompt_flags_unverifiable_evidence(self):
+        self.write_report(["pytest 全过"])
+
+        prompt = review.build_review_prompt(TASK, self.dir, self.diff_path, self.report_path)
+
+        self.assertIn("本次报告的可复核证据：无", prompt)
+        self.assertIn("按契约必须 reject", prompt)
+
+    def test_prompt_marks_verifiable_evidence(self):
+        self.write_report(
+            [{"command": "pytest -q", "exit_code": 0, "output_digest": "42 passed"}]
+        )
+
+        prompt = review.build_review_prompt(TASK, self.dir, self.diff_path, self.report_path)
+
+        self.assertIn("本次报告的可复核证据：有", prompt)
+
+    def test_missing_report_is_reported_as_unverifiable(self):
+        prompt = review.build_review_prompt(
+            TASK, self.dir, self.diff_path, os.path.join(self.dir, "nope.json")
+        )
+
+        self.assertIn("本次报告的可复核证据：无", prompt)
+        self.assertIn("(报告不可读)", prompt)
+
+
 if __name__ == "__main__":
     unittest.main()

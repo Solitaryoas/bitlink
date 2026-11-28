@@ -508,6 +508,21 @@ class CliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 3)
         self.assertIn("已有", result.stderr)
 
+    def test_say_no_wait_writes_message_without_running(self):
+        """`say --no-wait` 只落库，不触发任何执行；消息 id 由 hub 生成。"""
+        home = os.path.join(self.data_dir, "hub-home")
+        result = run_cli(
+            ["say", "--no-wait", "先记一笔", "--json"],
+            self.repo_path,
+            self.data_dir,
+            extra_env={"BITLINK_HOME": home},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["status"], "pending")
+        self.assertEqual(len(payload["message_id"]), 32)
+        self.assertTrue(os.path.isfile(os.path.join(home, "hub.sqlite")))
+
 
 if __name__ == "__main__":
     unittest.main()

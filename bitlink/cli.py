@@ -370,7 +370,7 @@ def _evidence_note(report_path):
     """报告证据的可复核性摘要；报告缺失或不合规时返回空串。"""
     if not report_path:
         return ""
-    payload, error = report_module.load_report(report_path)
+    payload, error = report_module.load_report(report_path, persist=False)
     if error is not None:
         return ""
     if not payload["evidence"]:
@@ -468,6 +468,9 @@ def cmd_dashboard(args):
 def cmd_serve(args):
     """启动中枢服务：HTTP 收消息，后台串行判定与执行。"""
     store = hub_module.HubStore.open()
+    reclaimed = store.reclaim_stale()
+    if reclaimed:
+        print(f"已回收 {reclaimed} 条卡住的中间态消息", flush=True)
     router = router_module.Router(store, codex=_codex_command())
     print(f"中枢服务已启动：http://{args.host}:{args.port}", flush=True)
     try:
@@ -498,21 +501,7 @@ def cmd_say(args):
         if args.no_wait:
             payload = {"message_id": message_id, "status": hub_module.MESSAGE_PENDING}
         else:
-            worker = server_module.Worker(store, router)
-            deadline = time.monotonic() + max(1, args.timeout)
-            finished = (hub_module.MESSAGE_DONE, hub_module.MESSAGE_FAILED)
-            message = store.get_message(message_id)
-            while message["status"] not in finished:
-                if time.monotonic() > deadline:
-                    raise CliError(
-                        EXIT_ENV,
-                        f"等待执行结果超时（{args.timeout} 秒），消息仍在队列：{message_id}",
-                    )
-                worker.run_once()
-                message = store.get_message(message_id)
-                if message["status"] in finished:
-                    break
-                time.sleep(0.5)
+            message = _wait_for_message(store, router, message_id, args.timeout)
             payload = {"message": message, "decision": store.get_decision(message_id)}
     finally:
         store.close()
@@ -527,6 +516,34 @@ def cmd_say(args):
     ):
         return EXIT_ENV
     return EXIT_OK
+
+
+def _wait_for_message(store, router, message_id, timeout):
+    """只认领并执行指定消息，直到 done/failed 或超时。
+
+    不能复用 Worker 的「认领队列最早一条」：否则 `say A` 会替队列里更早的
+    `say --no-wait B` 跑掉 B，A 自己反而等不到结果。
+    """
+    deadline = time.monotonic() + max(1, timeout)
+    finished = (hub_module.MESSAGE_DONE, hub_module.MESSAGE_FAILED)
+    message = store.get_message(message_id)
+    while message["status"] not in finished:
+        if time.monotonic() > deadline:
+            raise CliError(
+                EXIT_ENV,
+                f"等待执行结果超时（{timeout} 秒），消息仍在队列：{message_id}",
+            )
+        claimed = store.claim_message(message_id)
+        if claimed is not None:
+            try:
+                router.process(claimed)
+            except Exception:  # noqa: BLE001 - 失败已由 Router 落库
+                pass
+        message = store.get_message(message_id)
+        if message["status"] in finished:
+            break
+        time.sleep(0.5)
+    return message
 
 
 def _print_say_result(payload):
@@ -552,6 +569,8 @@ def _print_say_result(payload):
         print(f"\n{result['reply']}")
     if result.get("cards"):
         print("任务卡：" + " ".join(result["cards"]))
+    for warning in result.get("warnings") or []:
+        print(f"警告：{warning}")
     if result.get("note"):
         print(result["note"])
 

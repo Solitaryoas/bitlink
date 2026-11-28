@@ -119,3 +119,77 @@
 ## 与测试的对应关系
 
 `tests/integration/test_dashboard.py` 分别请求 `/`、`/tasks/T`、`/api/tasks`、`/api/tasks/T`，并断言 `200`、列表页含 `content="5"`、详情页含 review 理由与日志路径、`POST /` 返回 `405` 纯文本、`POST /api/tasks` 返回 JSON 405、未知路径与未知任务返回 `404`、标题里的 `<script>` 被转义为 `&lt;script&gt;`、页面不含 `http://`/`https://` 外链；`test_readonly_connection_is_query_only` 与 `test_dashboard_open_readonly_rejects_insert` 直接尝试 `INSERT`/`UPDATE`，断言只读连接抛 `sqlite3.OperationalError`；`test_list_api_survives_daemon_closing_database` 断言 daemon 正常关闭数据库后看板仍能返回列表；`test_readonly_open_failure_returns_500_without_write_fallback` 断言只读连接打开失败直接 `500`、不回退读写连接。本次参数解析由 `test_list_tasks_status_filter`、`test_list_api_status_filter_with_value`、`test_list_api_status_filter_unknown_value_returns_empty`、`test_list_api_status_blank_equals_unfiltered`、`test_list_api_status_absent_returns_every_task` 覆盖，另有 `test_html_list_status_filter_with_value`、`test_html_list_status_unknown_and_blank` 覆盖页面过滤；链接测试 `test_list_page_has_all_status_links` 与 `test_failed_filter_keeps_status_links_and_only_failed_tasks` 断言链接行共 8 条链接（`全部` 的 `href="/"` 加 7 个 `href="/?status=<status>"`）。
+
+## 中枢服务接口（`bitlink serve`，实验特性，2026-11-29）
+
+本组接口来自对话层实验（`bitlink/hub.py`、`bitlink/router.py`、`bitlink/server.py`）：外部消息先落中枢库，再由后台单线程 worker 串行判定与执行。它和看板是两条独立链路——看板只读任务库 `<data-dir>/bitlink.db`，中枢服务读写中枢库 `<BitLink 根目录>/hub.sqlite`（可用环境变量 `BITLINK_HOME` 覆盖根目录），默认绑定 `127.0.0.1:8788`。
+
+### 通用约定
+
+- 协议：HTTP/1.1，响应体一律 JSON（`application/json; charset=utf-8`）；无认证，默认只监听回环地址。
+- 请求体：仅 `POST /say` 读取，上限 64 KiB（`bitlink/server.py:10` 的 `MAX_BODY`）；用 `utf-8-sig` 解码以容忍 BOM；顶层必须是对象。
+- 方法与路径：`GET` 查询、`POST /say` 投递；其他路径或其他方法一律 `404`（本服务不区分 405）。
+- 队列语义：`/say` 落库即返回 `202`，执行由 `Worker` 每 0.5 秒认领一条（`bitlink/server.py:9` 的 `WORKER_INTERVAL`），消息状态 `pending → classifying → executing → done | failed`；队列串行，前一条执行结束才处理下一条。
+- 中间态回收：`serve` 启动时调用 `hub.reclaim_stale(3600)`，把停在 `classifying`/`executing` 超过 1 小时的逾龄消息放回 `pending` 并写 `error="reclaimed: 上次执行未收尾，已放回队列"`，同时打印回收条数。
+- 错误响应：handler 捕获所有异常，统一回 `500` + `{"error": "internal"}`（不把 traceback 抛给客户端）；`Worker` 单次认领失败只记 `last_error` 并继续循环，不退出线程。
+
+### GET /health
+
+- 用途：存活探针。
+- 响应：`200`，`{"ok": true}`。
+
+### GET /projects
+
+- 用途：列出已知项目与会话。
+- 响应：`200`，`{"projects": [{"path", "name", "data_dir"}], "conversations": [{...}]}`。
+- 项目来源：扫描中枢根目录下每个含 `bitlink.db` 且 `meta.project_root` 指向现存目录的子目录（`hub.scan_projects`），不维护额外注册表；按 `path` 字典序排序。
+- 会话来源：`conversations` 表按 `last_used_at` 倒序，最多 50 条。
+
+### GET /messages
+
+- 用途：最近消息列表。
+- 响应：`200`，`{"messages": [{"id", "text", "project_hint", "status", "error", "created_at", "updated_at"}]}`，按 `created_at` 倒序，最多 20 条（`HubStore.list_messages` 默认 `limit=20`，本接口未暴露分页参数）。
+
+### GET /messages/&lt;id&gt;
+
+- 响应：`200`，`{"message": {...}, "decision": {...} | null}`；`decision.result` 若是 JSON 字符串会被解析成对象后返回。
+- 错误：不存在返回 `404`，体为 `{"error": "messages.not_found"}`。
+
+### POST /say
+
+- 请求体：`{"text": "非空字符串", "project": "可选，字符串"}`。
+- 响应：`202`，`{"message_id": "<32 位 hex>", "status": "pending"}`。
+- 错误：`400`，体为 `{"error": "..."}`，取值包括「text 不能为空」「project 必须是字符串」「请求体过大」「请求体不是合法 JSON：…」「请求体顶层必须是对象」；未知路径返回 `404`，体为 `{"error": "not_found"}`。
+
+### CLI 对应
+
+- `bitlink serve [--host 127.0.0.1] [--port 8788]`：启动后先打印「中枢服务已启动：http://…」；端口占用等 `OSError` 转为退出码 4 并提示「中枢服务启动失败：…」。
+- `bitlink say "<文本>" [--file F] [--no-wait] [--timeout 1800] [--project P]`：默认同步等待直到 `done`/`failed` 并打印判定与结果，等待期间**只认领自己那条消息**（`hub.claim_message`），不会被队列里的其他消息顶掉；`--no-wait` 只入队；等待超时与执行失败均返回退出码 4；`--json` 输出 `{"message", "decision"}` 或 `{"message_id", "status"}`；router 回传的 lint 警告以「警告：…」打印。
+
+### 已知边界（与实现和测试一致）
+
+- 认领只取 `pending`（`bitlink/hub.py` 的 `claim_next_message`）：进程若崩在 `classifying`/`executing`，消息会停在中间态；恢复靠 `serve` 启动时的 `reclaim_stale`（阈值为 `STALE_MESSAGE_SECONDS = 3600`），阈值以内仍可人工把状态改回 `pending`。用时间阈值而非 pid 判活，因为中枢库可能被另一个进程的 `serve` 共用。
+- `Worker.run_once` 捕获异常只记 `last_error`（`bitlink/server.py`），不重试，因为 `Router` 已把失败写进 `messages`/`decisions`；循环体本身也包了 try，认领阶段的异常（如 DB 锁超时）不会让线程退出。
+- 中枢库是单连接 + 线程锁（`check_same_thread=False` + `HubStore._lock`，`bitlink/hub.py:77`、`bitlink/hub.py:138`），HTTP 线程与 worker 共享一个连接，靠锁串行；这会限制吞吐，但保证事务边界简单。
+- 覆盖测试：`tests/unit/test_hub.py`（落库、认领、并发认领单赢家、会话 upsert）、`tests/unit/test_server.py`（`/health`、`/projects`、`/say` 校验与 202、未知路径 404、worker 串行）、`tests/unit/test_router.py`（命令拼装、超时、模式解析）；CLI 侧由 `tests/integration/test_cli.py` 中 `say` 的入队、同步等待与失败退出码用例覆盖。
+
+## 契约变更（2026-11-29，P0 三项）
+
+### report.json 的 `evidence` 由字符串数组改为对象数组
+
+- 元素结构：`{"command": string, "exit_code": integer | null, "output_digest": string}`；`bitlink/schemas/report.schema.json` 中只有 `output_digest` 必填，其余键按 `additionalProperties: false` 限定。
+- 兼容输入：`_normalize_evidence_item`（`bitlink/report.py`）接受别名 `cmd/exit/output/digest`，把字符串形式的数字 `exit_code` 转成整数；字符串证据被包装为 `{"command": "", "exit_code": null, "output_digest": "<原文>"}`；命令与摘要都为空的条目直接丢弃。
+- 写回：`load_report(path, persist=True)` 校验通过后把规范化后的 payload 覆盖写回同一路径（同目录 `.tmp` + `os.replace`，原子替换），保证磁盘上的报告就是被判定过的形态；`persist=False` 供只读者使用——`bitlink show` 与 review 提示构造都走这条路，不会改写历史证据。
+- 判据：`has_verifiable_evidence` 要求至少一条证据的 `command` 非空且 `exit_code` 非 `None`；evidence 为空的报告仍按 AC4 直接判 `failed` 且不进入 review；review 提示词明确「命令为空或退出码缺失的证据不可复核，不能仅凭它判 pass」。
+
+### review.json 增加 `category`
+
+- 取值：`parse`（卡片本身有问题）、`execute`（实现偏离）、`criteria`（验收标准本身有问题）。
+- 归一化：`verdict` 非 `reject` 时恒为 `""`；`reject` 时缺失或非法值落为 `"unknown"`（`bitlink/review.py` 的 `_normalize_category`）。
+- 落库：`attempts.review_category`，`SCHEMA_VERSION = 3`，v2 库在 `migrate()` 中 `ALTER TABLE` 补列。
+- 可见性：`bitlink show` 打印 `review_category=`，并对最近一次报告给出 `evidence=N 条，可复核` / `不可复核（缺命令或退出码）` / `0 条（按契约应判失败）` 摘要。
+
+### acceptance 可测性 lint
+
+- `bitlink/cards.py` 的 `lint_acceptance` 对每条 acceptance 做关键词匹配（命令、退出码、HTTP 状态码、断言、文件扩展名等），命中不到则产生警告。
+- 只告警不拒绝：`bitlink add` 与 `bitlink plan` 把警告放进 JSON 的 `warnings` 键，文本模式把「警告：第 N 张卡…」打到 stderr，退出码仍为 0；理由是正则可测性判不全，误拒的代价高于漏警。

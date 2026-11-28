@@ -5,6 +5,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
+from bitlink import report as report_module
 from bitlink.jsonout import find_json_object
 from bitlink.procs import first_session_id, run_process
 
@@ -47,6 +48,8 @@ def build_review_prompt(task, worktree_path, diff_path, report_path):
     """把补丁和报告内联进提示：沙箱读不到工作区外的路径。"""
     diff_text = _read_text(diff_path, DIFF_INLINE_LIMIT, "(diff 不可读)")
     report_text = _read_text(report_path, REPORT_INLINE_LIMIT, "(报告不可读)")
+    payload, error = report_module.load_report(report_path, persist=False)
+    verifiable = error is None and report_module.has_verifiable_evidence(payload)
     lines = [
         "你是独立 review 进程。请在只读沙箱里对照验收标准判断这次改动是否通过。",
         f"工作区：{worktree_path}",
@@ -63,6 +66,9 @@ def build_review_prompt(task, worktree_path, diff_path, report_path):
         "如果补丁显示「不可读」或含「内容过长已截断」，说明你看不到完整改动，必须 reject 并在 reason 里说明原因。",
         "报告里的 evidence 每条是对象：command（执行的命令）、exit_code（退出码）、output_digest（输出摘要）。",
         "命令为空或退出码缺失的证据不可复核，不能仅凭它判 pass。",
+        "本次报告的可复核证据：" + ("有（至少一条含命令与退出码）" if verifiable else "无"),
+        "可复核证据为「无」时按契约必须 reject，除非补丁本身已足以证明验收标准达成；"
+        "此时 category 选 execute（实现没给出可复核证据）或 criteria（验收标准无法用命令表达）。",
         "判定 reject 时必须给出 category，三选一：",
         "parse —— 任务卡本身有问题（验收标准不可测、缺项，或与仓库现状矛盾），照卡做也做不对；",
         "execute —— 任务卡没问题，但实现偏离、遗漏或应有的检查没通过；",

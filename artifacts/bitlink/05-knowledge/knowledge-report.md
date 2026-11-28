@@ -188,3 +188,40 @@ with self.repo.transaction():          # BEGIN IMMEDIATE
 
 - 契约字段收紧前先问「旧产物还能不能读」：报告是磁盘上的历史文件，只能读取时兼容，不能指望重跑。
 - 归因字段必须带兜底值（`unknown`），否则一次拼写错误就在统计里留空槽，还会被误读成代码 bug。
+
+## 复审 P1 修复：对话层的三个结构性问题（2026-11-29）
+
+独立复审对「hub / router / server / say」这一层提出六条 P1，剩下的 P2 记录未修。结论不是「代码写错了」，而是三个结构性认知缺口。
+
+### 1. 队列消费必须认领指定 id，不能用 `claim_next()`
+
+`bitlink say` 原来是「入队 + 反复 `worker.run_once()` 直到自己那条变状态」。`claim_next_message()` 取的是队列里最早一条 pending，所以先 `say --no-wait B` 再 `say A`，A 会先执行 B，甚至改到别的项目。
+
+修法：`hub.claim_message(message_id)`（`SELECT ... WHERE id=? AND status='pending'` + 条件 UPDATE 校验 `rowcount`），`cli._wait_for_message` 只认领自己那条。
+
+教训：**只要队列有多个消费者，任何「入队后再去摘队列」的写法都会摘错。** 入队那一刻已经知道 id，就该带着 id 走完全程。
+
+### 2. 中间态必须有回收路径，否则崩溃等于永久卡死
+
+`claim` 是「先写 status=classifying 再干活」，崩在中间（含 Ctrl+C，`router.process` 只捕 `Exception`）消息就停在中间态：既不是 pending 也不是 done，没有任何代码会再碰它。
+
+修法：`hub.reclaim_stale(max_age_seconds=3600)` 把超龄的 `classifying/executing` 放回 pending 并写 `error="reclaimed: ..."`，`bitlink serve` 启动时调用。用「时间阈值」而不是「pid 判活」，因为 hub 库可能被另一个进程的 serve 使用，pid 归属不可靠。
+
+教训：**每个中间态都要回答「谁会把它推走」**。设计状态机时先把「崩溃点」列出来，再给每个点配一个回收者；没有回收者的中间态等于数据黑洞。
+
+### 3. 读契约的函数不能有写副作用
+
+`load_report` 会在校验通过后把规范化结果写回 `report.json`——这对 daemon（它就是生产者）合理，但 `bitlink show` 和 review 也调它，于是「看一眼历史报告」会改写证据，而且写回是 `open(path,"w")` 截断式，进程中途被杀就留下空文件被判 `report_invalid`。
+
+修法：`load_report(path, persist=True)`，展示与 review 传 `persist=False`；写回改 `.tmp` + `os.replace`。
+
+教训：**函数默认行为就是它的语义承诺。** 一个「读」函数默认写盘，等于给所有调用方埋了看不见的副作用；默认值应该是最不意外的那个，写盘要显式请求。
+
+### 附带两条较小但同类的修正
+
+- HTTP handler 只捕 `ValueError`：非预期异常会让客户端拿到断连、traceback 落服务端 stderr。修法是把 `do_GET`/`do_POST` 包一层，统一 500 `{"error": "internal"}`。**边界层要么给出结构化错误，要么至少别把栈抛给调用方。**
+- `Worker._loop` 无 try：一次 `claim` 抛异常（DB 锁超时）线程就静默退出，`/health` 仍返回 200。修法是把循环体包起来记 `last_error` 继续跑。**健康检查说 ok、实际不干活，是比崩溃更坏的失败模式**——所以 `/health` 之外还留有 `last_error` 可供观测。
+
+### 验证
+
+全量回归 249 条通过（1 条 POSIX 专有用例在 Windows 跳过），本轮新增 14 条用例，其中 6 条是直接把上述 bug 反向固化的（认领指定 id、陈旧回收、persist=False 不改文件、原子写、500 JSON、worker 存活）。

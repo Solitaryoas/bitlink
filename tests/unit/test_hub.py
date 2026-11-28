@@ -4,6 +4,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from helpers.temp_repo import temp_repo
@@ -101,6 +102,64 @@ class DecisionAndConversationTest(HubTestBase):
         self.assertEqual(conversation["last_cwd"], "/tmp/other")
         self.assertEqual(conversation["label"], "第一句")
         self.assertEqual(len(store.list_conversations("/repo")), 1)
+
+
+class ClaimMessageTest(HubTestBase):
+    def test_claims_only_the_named_message(self):
+        store = hub.HubStore.open()
+        self.addCleanup(store.close)
+        first = store.add_message("先入队")
+        second = store.add_message("后入队")
+
+        claimed = store.claim_message(second)
+
+        self.assertEqual(claimed["id"], second)
+        self.assertEqual(store.get_message(second)["status"], hub.MESSAGE_CLASSIFYING)
+        self.assertEqual(store.get_message(first)["status"], hub.MESSAGE_PENDING)
+        self.assertIsNone(store.claim_message(second))
+
+    def test_unknown_message_returns_none(self):
+        store = hub.HubStore.open()
+        self.addCleanup(store.close)
+        self.assertIsNone(store.claim_message("f" * 32))
+
+
+class ReclaimStaleTest(HubTestBase):
+    def set_updated_at(self, store, message_id, moment):
+        with store._lock:
+            store.conn.execute(
+                "UPDATE messages SET updated_at = ? WHERE id = ?", (moment, message_id)
+            )
+
+    def test_reclaims_only_stale_middle_states(self):
+        store = hub.HubStore.open()
+        self.addCleanup(store.close)
+        stale = store.add_message("卡住的")
+        fresh = store.add_message("刚认领的")
+        done = store.add_message("已经跑完的")
+        store.claim_message(stale)
+        store.claim_message(fresh)
+        store.set_message(done, hub.MESSAGE_DONE)
+        old = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+        self.set_updated_at(store, stale, old)
+        self.set_updated_at(store, done, old)
+
+        reclaimed = store.reclaim_stale(3600)
+
+        self.assertEqual(reclaimed, 1)
+        stale_message = store.get_message(stale)
+        self.assertEqual(stale_message["status"], hub.MESSAGE_PENDING)
+        self.assertIn("reclaimed", stale_message["error"])
+        self.assertEqual(store.get_message(fresh)["status"], hub.MESSAGE_CLASSIFYING)
+        self.assertEqual(store.get_message(done)["status"], hub.MESSAGE_DONE)
+
+    def test_fresh_middle_state_is_kept(self):
+        store = hub.HubStore.open()
+        self.addCleanup(store.close)
+        message_id = store.add_message("刚被认领")
+        store.claim_message(message_id)
+
+        self.assertEqual(store.reclaim_stale(3600), 0)
 
 
 if __name__ == "__main__":

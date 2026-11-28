@@ -268,3 +268,49 @@ OK (skipped=1)
 ```
 
 真实端到端复跑（临时仓库）：未写 config 时 daemon 退出码 3；写入 bypass 后 `running → review → done`，`diff.patch` 155 字节，执行会话 `01a213d9…` 与 review 会话 `01a213da…` 不同，主工作区干净。
+
+## P0 契约升级与对话层（2026-11-29）
+
+来源：`bitlink 差距与改进路线` 评估里的三条 P0，均为契约级改动；同日另有一次独立复审，其 P1 也一并修完。
+
+### 一、验收标准可测性 lint
+
+- `bitlink/cards.py` 新增 `_MECHANICAL_PATTERN` 与 `lint_acceptance(text)`：命中命令（pytest/npm test/python/node/git/curl）、退出码、HTTP 状态码（含「返回 405」这类可观察输出）、断言、文件扩展名之一即视为可测。
+- **只告警不拒绝**：正则判不全，硬拦会把合法卡片挡在门外；告警走 stderr（文本模式）与 `warnings` 键（JSON 模式）。
+- 三个入口都接上：`bitlink add`（`cli.py` 的 `cmd_add`）、`bitlink plan`（`planner.normalize_plan`）、`bitlink say` 的任务模式（`_print_say_result` 打印 router 回传的 warnings）。
+
+### 二、review 归因字段 `category`
+
+- `bitlink/review.py`：`VALID_CATEGORIES = ("parse", "execute", "criteria")`，`CATEGORY_UNKNOWN = "unknown"`。语义分别是「卡本身有问题」「实现偏离」「验收标准本身有问题」。
+- `_normalize_category(value, verdict)`：非 reject 恒为空串；reject 时缺失或非法一律落 `unknown`——不能因为模型没写就把归因丢掉。
+- `bitlink/db.py`：`SCHEMA_VERSION = 3`，attempts 表新增 `review_category`，`migrate()` 里 `if version < 3:` 做 ALTER TABLE，旧库可直接打开。
+- `bitlink/daemon.py`：`_apply_rejection(..., category=...)` 校验合法值后与 verdict、attempt 终态、任务状态同事务落库。
+- `bitlink/dashboard.py` 与 `bitlink show` 都能看到这个字段。
+
+### 三、证据从字符串改为可复核对象
+
+- `bitlink/schemas/report.schema.json`：`evidence` 每项改为对象，`required` 只有 `output_digest`，`additionalProperties: false`。
+- `bitlink/report.py`：`_normalize_evidence_item` 接受 `{command, exit_code, output_digest}` 及别名 `cmd/exit/output/digest`；纯字符串被包装成只有摘要的条目（保序、不丢历史报告）；命令与摘要都空的条目丢弃。
+- `has_verifiable_evidence(payload)`：要求**至少一条**同时具备非空命令与退出码。`bitlink show` 打印「可复核 / 不可复核」的直白结论。
+- review 提示里显式告知本次报告是否可复核，并要求「可复核证据为『无』时必须 reject」——把「复述」扭成「二次校验」。
+
+### 四、独立复审的 P1 修复
+
+| 问题 | 修法 |
+| --- | --- |
+| `bitlink say` 用 `worker.run_once()` 会认领队列里最早的一条，可能去执行别人的消息 | 新增 `hub.claim_message(message_id)`，`cli._wait_for_message` 只认领自己那条 |
+| 消息卡在 `classifying/executing` 后无回收入口（含 Ctrl+C） | 新增 `hub.reclaim_stale(max_age_seconds=3600)`，`serve` 启动时回收并打印条数 |
+| `load_report` 无条件写回，`bitlink show` 会改写历史证据；写入非原子 | `load_report(path, persist=True)`，show/review 传 `persist=False`；写回走 `.tmp` + `os.replace` |
+| `server` handler 只捕 ValueError，非预期异常客户端拿不到响应 | `do_GET`/`do_POST` 包一层，异常统一 500 `{"error": "internal"}` |
+| `Worker._loop` 无 try，一次认领失败线程静默退出（`/health` 仍 200） | 包 try/except 记 `last_error` 后继续循环 |
+| 人工 reject 不记录归因 | 由 `_apply_rejection` 的 category 参数统一处理 |
+
+### 验证
+
+```text
+python3 -m unittest discover -s tests -t .
+Ran 249 tests
+OK (skipped=1)
+```
+
+真实端到端（真实 `codex exec`，非假执行器）：README 卡 `66f9148…` 从 `ready` 走到 `done`，执行会话 `01a222d3…` 与 review 会话 `01a222d4…` 不同；随后追加的两张依赖卡 `readme-faq`、`readme-changelog` 依次以依赖卡提交为基线分支叠加成功（`527c64e` → `6f3de73` → `ae48605`）。这正是 AC0/AC2 的首次真实验证。

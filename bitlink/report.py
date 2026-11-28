@@ -99,12 +99,27 @@ def normalize_report(payload):
     return payload
 
 
-def load_report(path):
+def _write_report_atomic(path, payload):
+    """同目录临时文件 + os.replace：写一半被杀不会留下半截报告。"""
+    tmp_path = f"{path}.tmp"
+    try:
+        with open(tmp_path, "w", encoding="utf-8", newline="\n") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, path)
+    except OSError:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+
+
+def load_report(path, persist=True):
     """校验 report.json；返回 (report, error)。error 为 None 表示合法。
 
     最终消息可能是「说明文字 + JSON」或带 markdown 围栏，也可能先回显任务卡，
-    因此扫描所有 JSON 对象，取第一个真正符合报告契约的；校验通过后把
-    规范化结果写回同一路径，保证磁盘产物符合契约。
+    因此扫描所有 JSON 对象，取第一个真正符合报告契约的。`persist=True` 时把
+    规范化结果原子写回同一路径（daemon 用）；只读场景（如 `bitlink show`）
+    传 False，避免查看历史报告就改写磁盘证据。
     """
     if not os.path.isfile(path):
         return None, "report_missing"
@@ -117,11 +132,8 @@ def load_report(path):
     payload = normalize_report(payload) if payload is not None else None
     if payload is None:
         return None, "report_invalid"
-    try:
-        with open(path, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, ensure_ascii=False, indent=2)
-    except OSError:
-        pass
+    if persist:
+        _write_report_atomic(path, payload)
     return payload, None
 
 

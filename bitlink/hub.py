@@ -11,6 +11,7 @@ import sqlite3
 import threading
 import uuid
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 
 from bitlink import config as config_module
 from bitlink import db
@@ -23,6 +24,11 @@ MESSAGE_CLASSIFYING = "classifying"
 MESSAGE_EXECUTING = "executing"
 MESSAGE_DONE = "done"
 MESSAGE_FAILED = "failed"
+
+# 中间态多久没更新就认为执行进程已经消失；默认大于单任务超时（1800 秒），
+# 避免把仍在跑的消息抢回队列导致重复执行。
+STALE_MESSAGE_SECONDS = 3600
+STALE_MESSAGE_ERROR = "reclaimed: 上次执行未收尾，已放回队列"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS messages (
@@ -192,6 +198,49 @@ class HubStore:
             if cursor.rowcount != 1:
                 return None
             return dict(row) | {"status": MESSAGE_CLASSIFYING, "updated_at": timestamp}
+
+    def claim_message(self, message_id):
+        """认领指定的一条待处理消息；已被别人认领或不存在时返回 None。
+
+        `bitlink say` 用它保证只执行自己刚投递的那条，而不是队列里最早的一条。
+        """
+        timestamp = db.now_iso()
+        with self.transaction() as conn:
+            row = conn.execute(
+                "SELECT * FROM messages WHERE id = ? AND status = ?",
+                (message_id, MESSAGE_PENDING),
+            ).fetchone()
+            if row is None:
+                return None
+            cursor = conn.execute(
+                "UPDATE messages SET status = ?, updated_at = ? WHERE id = ? AND status = ?",
+                (MESSAGE_CLASSIFYING, timestamp, message_id, MESSAGE_PENDING),
+            )
+            if cursor.rowcount != 1:
+                return None
+            return dict(row) | {"status": MESSAGE_CLASSIFYING, "updated_at": timestamp}
+
+    def reclaim_stale(self, max_age_seconds=STALE_MESSAGE_SECONDS):
+        """把卡在 classifying/executing 且久未更新的消息放回 pending。
+
+        进程崩溃、Ctrl+C 或被杀后消息会停在中间态，认领只取 pending，所以没有
+        这个入口就只能手改数据库。返回被回收的条数。
+        """
+        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=max(1, int(max_age_seconds)))).isoformat()
+        with self._lock:
+            cursor = self.conn.execute(
+                "UPDATE messages SET status = ?, error = ?, updated_at = ? "
+                "WHERE status IN (?, ?) AND updated_at < ?",
+                (
+                    MESSAGE_PENDING,
+                    STALE_MESSAGE_ERROR,
+                    db.now_iso(),
+                    MESSAGE_CLASSIFYING,
+                    MESSAGE_EXECUTING,
+                    cutoff,
+                ),
+            )
+            return cursor.rowcount
 
     def set_message(self, message_id, status, error=None):
         with self._lock:

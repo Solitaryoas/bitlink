@@ -196,3 +196,40 @@ RO_WITHOUT_SHM: OK
 - `bitlink/executors/codex.py:78-106`、`bitlink/review.py:107-138`
 - `tests/integration/test_daemon.py:380-491`、`tests/integration/test_dashboard.py:137-177`、`tests/integration/test_worktree.py:94-146`、`tests/unit/test_repository.py:176-187`
 - `artifacts/bitlink/03-code/api-docs.md:5,9,14,64,114`
+
+## 第四轮（增量）：P0 契约与对话层（2026-11-29）
+
+审查对象是 `a276c7b feat: P0 契约升级与对话层实验` 引入的全部改动（P0 三项契约升级 + `hub.py`/`router.py`/`server.py` + `bitlink serve`/`say`）。审查方式为只读，不做修改。
+
+### 结论
+
+无 P0 阻断，可放行；P1 六条（全部已修）、P2 六条（本次不修，留档）。
+
+### P1（已全部修复）
+
+| 编号 | 位置 | 问题 | 修法 | 固化用例 |
+| --- | --- | --- | --- | --- |
+| P1-1 | `bitlink/cli.py` 的 `cmd_say` | 用 `worker.run_once()` 反复认领，摘的是队列里最早一条：`say --no-wait B` 后执行 `say A`，A 会先跑 B，甚至改到别的项目，A 自己还可能等到 1800s 超时 | 新增 `hub.claim_message(message_id)`，`cli._wait_for_message` 只认领自己那条 | `test_cli_say.test_waits_for_its_own_message`、`test_times_out_when_another_worker_claimed`、`test_hub.test_claims_only_the_named_message` |
+| P1-2 | `bitlink/hub.py` | claim 后立刻提交，崩在 `classifying`/`executing`（含 Ctrl+C，`router.process` 只捕 `Exception`）消息永久卡住，无回收入口 | 新增 `hub.reclaim_stale(3600)`，`serve` 启动时回收并把 `error` 标成 `reclaimed: ...` | `test_hub.test_reclaims_only_stale_middle_states`、`test_fresh_middle_state_is_kept` |
+| P1-3 | `bitlink/report.py` | `load_report` 无条件写回 `report.json`，`bitlink show` 会改写历史证据；`open(path,"w")` 非原子，中途被杀留下空报告被判非法 | `load_report(path, persist=True)`；show 与 review 传 `persist=False`；写回改 `.tmp` + `os.replace` | `test_report_parsing.test_persist_false_does_not_touch_the_file`、`test_persist_normalizes_atomically` |
+| P1-4 | `bitlink/server.py` | handler 只捕 `ValueError`，`sqlite3.OperationalError`/`OSError` 时客户端拿不到响应，traceback 落 stderr | `do_GET`/`do_POST` 包一层，异常统一 500 `{"error": "internal"}` | `test_server.test_unexpected_store_error_returns_500_json` |
+| P1-5 | `bitlink/server.py` | `Worker._loop` 无 try，一次 claim 异常线程静默退出，`/health` 仍 200 但不再处理消息 | 循环体包 try/except 记 `last_error` 后继续 | `test_server.test_worker_survives_claim_error` |
+| P1-6 | `bitlink/daemon.py`、`bitlink/cli.py` | 可复核性只写在 prompt，daemon 只判 `if not report["evidence"]`，纯字符串证据仍进 review；`_print_say_result` 丢弃 router 的 `warnings` | review 提示显式给出「本次报告的可复核证据：有/无」并要求「无」时必须 reject；`_print_say_result` 打印 warnings | `test_review.test_prompt_flags_unverifiable_evidence`、`test_prompt_marks_verifiable_evidence`、`test_missing_report_is_reported_as_unverifiable`、`test_cli.test_add_warns_about_unverifiable_acceptance` |
+
+### P2（未修，留档）
+
+1. `hub.messages.project_hint` 写入后从不读取（`hub.py` 与 `router.py` 各一处）。
+2. `{"exit_code": 0}` 这类只有退出码、没有命令与摘要的条目被 `_normalize_evidence_item` 静默丢弃。
+3. 警告输出流不一致：`add` 走 stderr，`plan` 的「注意：」走 stdout。
+4. `serve --host 0.0.0.0` 无鉴权（本机服务定位下接受，未加）。
+5. 人工 `reject` 命令不落 `review_category`（只有自动打回走 `_apply_rejection`）。
+6. `say` 的判定与执行零重试（`router.py`），失败后只能人工重发。
+
+### 已核查无问题
+
+lint 三个入口齐全（add / plan / say）；`category` 语义自洽且与 attempt 终态、任务状态同事务；`migrate` 幂等、旧库可读；hub 单连接 + 锁在多线程下串行安全；子进程用 `taskkill /F /T` 杀树；`normalize_report` 幂等；SQL 全参数化。
+
+### 验证
+
+- 全量测试 249 条通过（1 条 POSIX 专有用例在 Windows 跳过）。
+- 关键路径探针：`bitlink show` 前后比对 `report.json` 字节不变；`claim_message` 的第二次调用返回 `None`；`reclaim_stale` 只动逾龄条目；mock 掉 `list_messages` 后 `GET /messages` 回 500 JSON 而非断连。
