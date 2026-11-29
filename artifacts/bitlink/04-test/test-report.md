@@ -280,3 +280,9 @@ OK (skipped=1)
 | `integration.test_cli` 的 show 断言 | 只有 JSON 里能看到，人看不到 |
 
 `AC24` 映射：以上 6 条。
+
+### 当前基线（HEAD `5185164`）
+
+`PYTHONUTF8=1 PYTHONPATH=tests python3 -m unittest discover -s tests -t .` → `Ran 339 tests in 169.612s`、`OK (skipped=1)`；数据库 schema v8（tasks 有 `priority`，attempts 有 `review_mode` / `review_score` / `exec_sandbox` / `review_sandbox`）。
+
+计数沿革：138（初版）→ 208（P0 之前）→ 235（P0）→ 249/251（对话层与 BITLINK_HOME）→ 256（双轴复审）→ 264（`--project`）→ 280（评分）→ 290（聚合统计）→ 295（三版本号）→ 314（静态闸门）→ 327（慢环）→ 335（优先级）→ 339（隔离强度）。差值为 249→251 的两次统计口径（`ServerTest` 继承重复 4 条已删，另加 BITLINK_HOME 2 条）。
