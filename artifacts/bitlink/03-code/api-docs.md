@@ -238,3 +238,17 @@
 - `reviewed_without_score` 统计已 review 但没给分的 attempt，用来发现提示词失效。
 - `reject_categories` 按 `review_category` 分组，缺列时全部归 `unknown`。
 - 旧库缺 `review_score` / `review_category` 列时不会报错，也不会把缺失渲染成 0。
+
+## 版本号（`bitlink show` 可见）
+
+产物分三个版本号，各自独立、只增不改：
+
+| 字段 | 含义 | 写入时机 |
+| --- | --- | --- |
+| `plan_schema_version` | 卡的结构版本（整数） | 建卡时（`add` / `plan --apply` / `say` 的 task 模式） |
+| `planner_prompt_version` | planner 提示词版本 | 只有 planner 产出的卡才有；手写卡为空串 |
+| `template_version` | 执行模板版本 | 每次执行开始时写到 attempt 上 |
+
+它们与库的 `schema_version` 不是一回事：那一个描述库结构（迁移用），这三个描述产物出处。`bitlink show` 会打印 `plan_schema_version:`、`planner_prompt_version:`，以及每条尝试的 `attempt_template=`。
+
+Python 侧唯一来源是 `bitlink/versions.py`；`versions.as_dict()` 给需要一次性输出三者的地方（事件、报表）。

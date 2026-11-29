@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 
 from bitlink import config as config_module
-from bitlink import db, procs, running, worktree
+from bitlink import db, procs, running, versions, worktree
 from bitlink.executors.codex import CodexExecutor
 from bitlink.report import load_report
 from bitlink.review import VALID_CATEGORIES, CodexReviewer
@@ -366,6 +366,7 @@ class Daemon:
         self.repo.update_attempt(
             task_id,
             attempt_no,
+            template_version=versions.TEMPLATE_VERSION,
             exec_exit_code=result.exit_code,
             exec_session_id=result.session_id,
             exec_jsonl_path=result.jsonl_path,

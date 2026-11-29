@@ -104,3 +104,4 @@ BitLink 是本地单人使用的任务编排器，把这条链路拆成「聊天
 AC11–AC16 的用例映射见 `04-test/test-report.md` 的「增量轮次」一节。
 - AC18 复审评分：review 输出 0-100 粗分 `score`；解析不出、越界或模型漏写时落 `unknown`（库里 `-1`，不是 `0`，避免和真判 0 分混淆）；分数随 attempt 落库（`attempts.review_score`，schema v4）；`bitlink show` 与看板都能看到分数，未给分显示 `unknown`。评分只用于趋势观察，判定仍以 verdict 为准。
 - AC19 聚合统计：看板首页与 `/api/stats`、`bitlink stats [--json]` 输出同一份统计——任务总数与状态分布、一次通过率（分母是 done 任务）、平均 attempts、平均单次耗时、平均 review 分、没给分的 review 条数、打回归因分布。旧库缺 `review_score`/`review_category` 列时对应指标为 `null`/`unknown`，不得渲染成 0；无 done 任务时一次通过率是 `null`。
+- AC20 三个版本号：一份产物能回答「它是哪版契约/提示词/模板产出的」。`plan_schema_version`（卡的结构版本，整数）、`planner_prompt_version`（planner 提示词版本）、`template_version`（执行模板版本）各自独立、只增不改；卡的 `plan_schema_version` 在 `add` 时写入，`planner_prompt_version` 仅 `plan --apply` 与 `say` 的 task 模式写入（手写卡为空串）；attempt 的 `template_version` 在每次执行开始时写入（schema v5，旧库可迁移）。三者与库的 `schema_version` 不是一回事：那一个描述库结构，这三个描述产物出处。`bitlink show` 可见。

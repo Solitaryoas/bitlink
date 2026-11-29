@@ -20,6 +20,7 @@ from bitlink import dashboard as dashboard_module
 from bitlink import report as report_module
 from bitlink import router as router_module
 from bitlink import server as server_module
+from bitlink import versions
 
 EXIT_OK = 0
 EXIT_INPUT = 2
@@ -271,7 +272,9 @@ def cmd_plan(args):
     if args.apply:
         config, repo = _open_repository(args)
         try:
-            ids = repo.create_cards(cards)
+            ids = repo.create_cards(
+                cards, planner_prompt_version=versions.PLANNER_PROMPT_VERSION
+            )
         finally:
             repo.close()
 
@@ -376,6 +379,8 @@ def cmd_show(args):
     print(f"base_commit: {task['base_commit']}")
     print(f"commit: {task['commit_sha']}")
     print(f"block_reason: {task['block_reason']}")
+    print(f"plan_schema_version: {task['plan_schema_version']}")
+    print(f"planner_prompt_version: {task['planner_prompt_version'] or ''}")
     print(f"created_at: {task['created_at']}")
     print(f"updated_at: {task['updated_at']}")
     print(f"acceptance: {task['acceptance']}")
@@ -395,6 +400,7 @@ def cmd_show(args):
         print(f"    review_verdict={attempt['review_verdict']} review_reason={attempt['review_reason']}")
         print(f"    review_category={attempt['review_category'] or ''}")
         print(f"    review_score={_score_note(attempt['review_score'])}")
+        print(f"    attempt_template={attempt['template_version'] or ''}")
         evidence_note = _evidence_note(attempt["report_path"])
         if evidence_note:
             print(f"    {evidence_note}")
@@ -492,8 +498,6 @@ def cmd_daemon(args):
 
 
 def cmd_dashboard(args):
-    from bitlink import dashboard as dashboard_module
-
     config = config_module.load_config(args.project, args.data_dir)
     data_dir = config["data_dir"]
     if not os.path.exists(db.db_path(data_dir)):

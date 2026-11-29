@@ -378,3 +378,23 @@ OK (skipped=1)
 - 旧库缺列（只读连接不跑迁移）时，平均分是 `null`、归因归到 `unknown`，不伪装成 0。
 
 验证：全量 `Ran 290 tests in 147.629s`、`OK (skipped=1)`；新增 10 条（统计口径 6、看板 2、CLI 2）。真实数据上跑出的第一份统计：8 个 done 任务、一次通过率 87.5%（7/8）、平均 attempts 1.12、平均单次耗时 194.6 秒、9 次 review 没给分（评分功能是后加的）。
+
+### 增量修正：三个版本号（P1-2）
+
+路线里 P1 第二条是「产物说不清是哪一版契约/提示词/模板产出的」。库的 `schema_version` 只描述库结构，回答不了这个问题，于是一拆为三：
+
+| 位置 | 改动 |
+| --- | --- |
+| `bitlink/versions.py` | 新增。`PLAN_SCHEMA_VERSION = 1`、`PLANNER_PROMPT_VERSION = "planner-2026-11-29.1"`、`TEMPLATE_VERSION = "template-2026-11-29.1"`、`UNKNOWN_VERSION = ""`、`as_dict()` |
+| `bitlink/db.py` | `SCHEMA_VERSION = 5`；`tasks` 加 `plan_schema_version INTEGER`、`planner_prompt_version TEXT`、`template_version TEXT`；`attempts` 加 `template_version TEXT`；`create_cards(cards, planner_prompt_version=None)` 写入卡的两个版本；迁移补齐旧库并回填 |
+| `bitlink/daemon.py` | 执行开始时把 `versions.TEMPLATE_VERSION` 写进 attempt |
+| `bitlink/cli.py` | `plan --apply` 传 `planner_prompt_version`；`show` 打印 `plan_schema_version:`、`planner_prompt_version:` 与每次尝试的 `attempt_template=`；顺手删掉 `cmd_dashboard` 里重复的局部 import |
+| `bitlink/router.py` | `say` 的 task 模式建卡时同样带 `planner_prompt_version`（否则对话产出的卡与 CLI 产出的卡统计不出来） |
+
+设计取舍：
+
+- 三个版本各自独立增减：改提示词不该让卡的结构版本跳号，否则回顾时无法区分「换了提示词」和「换了卡格式」。三者都只增不改。
+- 手写的卡没有 planner 版本，落空串而不是 `NULL`：库里 `NULL` 与 `''` 混用会让 `GROUP BY` 多出一格。
+- 故意**不**在 `plan.schema.json` 里加字段：版本是产出物的元数据，不该由 planner 自己声明（模型声明的版本号不可信）。
+
+验证：全量 `Ran 295 tests in 148.301s`、`OK (skipped=1)`；新增 5 条（版本模块 2、repository 3，另有 daemon / CLI / router 的断言并入既有用例）。

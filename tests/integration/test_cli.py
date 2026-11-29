@@ -178,6 +178,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("review_category=execute", result.stdout)
         self.assertIn("review_score=41", result.stdout)
+        self.assertIn("plan_schema_version: 1", result.stdout)
         self.assertIn("evidence=1 条，可复核", result.stdout)
 
     def test_stats_prints_summary(self):

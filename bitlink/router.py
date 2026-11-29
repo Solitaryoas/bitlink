@@ -14,6 +14,7 @@ from bitlink import config as config_module
 from bitlink import db
 from bitlink import hub as hub_module
 from bitlink import planner as planner_module
+from bitlink import versions
 from bitlink import procs
 from bitlink.jsonout import find_json_object
 
@@ -335,7 +336,9 @@ class Router:
                 existing_titles=existing_titles,
                 completed_titles=completed_titles,
             )
-            card_ids = repo.create_cards(plan["cards"])
+            card_ids = repo.create_cards(
+                plan["cards"], planner_prompt_version=versions.PLANNER_PROMPT_VERSION
+            )
         finally:
             repo.close()
 

@@ -144,3 +144,18 @@ P2 第一条：看板有明细无统计。
 口径：一次通过率分母是 done 任务（没有 done 时 `null`）、平均分只算 `review_score >= 0`、旧库缺列时返回 `null`/`unknown` 而不是 0。
 
 验证：`Ran 290 tests in 147.629s`、`OK (skipped=1)`，新增 10 条。AC 侧新增 AC19。真实数据第一份统计：8 个 done、一次通过率 87.5%、平均 attempts 1.12、平均单次耗时 194.6 秒、9 次 review 未给分。
+
+## 第七轮增量（2026-11-29）：三个版本号
+
+P1 第二条：产物说不清是哪一版契约/提示词/模板产出的。
+
+| 层 | 改动 |
+| --- | --- |
+| `bitlink/versions.py` | 新增：`PLAN_SCHEMA_VERSION`、`PLANNER_PROMPT_VERSION`、`TEMPLATE_VERSION`、`UNKNOWN_VERSION`、`as_dict()` |
+| `bitlink/db.py` | schema v5：`tasks` 三列 + `attempts.template_version`；`create_cards` 接受 `planner_prompt_version` |
+| `bitlink/daemon.py` | 执行开始时写入 `template_version` |
+| `bitlink/cli.py`、`bitlink/router.py` | `plan --apply` 与 `say` 的 task 模式带提示词版本；`show` 显示卡的版本与每次尝试的模板版本 |
+
+取舍：三个版本各自独立、只增不改；手写卡用空串而不是 `NULL`；版本由代码声明，不加进 `plan.schema.json`（模型自报版本不可信）。
+
+验证：`Ran 295 tests in 148.301s`、`OK (skipped=1)`，新增 5 条。AC 侧新增 AC20。

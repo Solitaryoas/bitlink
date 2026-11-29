@@ -12,7 +12,9 @@ import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-SCHEMA_VERSION = 4
+from bitlink import versions
+
+SCHEMA_VERSION = 5
 DB_FILENAME = "bitlink.db"
 
 STATUS_READY = "ready"
@@ -54,6 +56,9 @@ CREATE TABLE IF NOT EXISTS tasks (
     worktree_path TEXT,
     base_commit TEXT,
     commit_sha TEXT,
+    plan_schema_version INTEGER,
+    planner_prompt_version TEXT,
+    template_version TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -73,6 +78,7 @@ CREATE TABLE IF NOT EXISTS attempts (
     review_reason TEXT,
     review_category TEXT,
     review_score INTEGER,
+    template_version TEXT,
     review_session_id TEXT,
     review_jsonl_path TEXT,
     started_at TEXT NOT NULL,
@@ -99,6 +105,9 @@ _TASK_UPDATE_FIELDS = frozenset(
         "commit_sha",
         "max_attempts",
         "timeout_seconds",
+        "plan_schema_version",
+        "planner_prompt_version",
+        "template_version",
     }
 )
 
@@ -115,6 +124,7 @@ _ATTEMPT_UPDATE_FIELDS = frozenset(
         "review_reason",
         "review_category",
         "review_score",
+        "template_version",
         "review_session_id",
         "review_jsonl_path",
         "ended_at",
@@ -200,6 +210,25 @@ def migrate(conn):
         }
         if "review_score" not in columns:
             conn.execute("ALTER TABLE attempts ADD COLUMN review_score INTEGER")
+    if version < 5:
+        # v5：要知道「变好是因为换了提示词还是换了模型」，就得把版本号落下来
+        task_columns = {
+            column["name"]
+            for column in conn.execute("PRAGMA table_info(tasks)").fetchall()
+        }
+        for name, kind in (
+            ("plan_schema_version", "INTEGER"),
+            ("planner_prompt_version", "TEXT"),
+            ("template_version", "TEXT"),
+        ):
+            if name not in task_columns:
+                conn.execute(f"ALTER TABLE tasks ADD COLUMN {name} {kind}")
+        attempt_columns = {
+            column["name"]
+            for column in conn.execute("PRAGMA table_info(attempts)").fetchall()
+        }
+        if "template_version" not in attempt_columns:
+            conn.execute("ALTER TABLE attempts ADD COLUMN template_version TEXT")
     if version < SCHEMA_VERSION:
         conn.execute(
             "UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(SCHEMA_VERSION),)
@@ -269,16 +298,21 @@ class Repository:
 
     # --- cards ----------------------------------------------------------
 
-    def create_cards(self, cards):
-        """单事务批量插入，返回 id 列表。"""
+    def create_cards(self, cards, planner_prompt_version=None):
+        """单事务批量插入，返回 id 列表。
+
+        planner_prompt_version 为空表示「人写的卡」，非空表示这张卡由
+        该版本的 planner 产出——趋势分析要能区分这两条来源。
+        """
         ids = []
         timestamp = now_iso()
         with self.transaction():
             for card in cards:
                 self.conn.execute(
                     "INSERT INTO tasks(id, title, description, acceptance, status, blocked_by, "
-                    "attempt_count, max_attempts, timeout_seconds, created_at, updated_at) "
-                    "VALUES(?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)",
+                    "attempt_count, max_attempts, timeout_seconds, "
+                    "plan_schema_version, planner_prompt_version, created_at, updated_at) "
+                    "VALUES(?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)",
                     (
                         card["id"],
                         card["title"],
@@ -288,6 +322,8 @@ class Repository:
                         json.dumps(card.get("blocked_by") or [], ensure_ascii=False),
                         card.get("max_attempts", 3),
                         card.get("timeout_seconds"),
+                        versions.PLAN_SCHEMA_VERSION,
+                        planner_prompt_version or versions.UNKNOWN_VERSION,
                         timestamp,
                         timestamp,
                     ),

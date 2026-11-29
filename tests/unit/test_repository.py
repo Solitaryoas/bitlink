@@ -3,7 +3,7 @@ import tempfile
 import threading
 import unittest
 
-from bitlink import db
+from bitlink import db, versions
 
 
 def make_repo(data_dir):
@@ -325,6 +325,50 @@ class RepositoryTest(unittest.TestCase):
         finally:
             conn.close()
         self.assertIn("review_score", columns)
+        self.assertEqual(version, str(db.SCHEMA_VERSION))
+
+    def test_create_cards_records_plan_schema_version(self):
+        """P1-2：卡的契约版本要落库，否则事后分不清是哪版契约产出的。"""
+        self.repo.create_cards([card("t1")])
+        task = self.repo.get_task("t1")
+        self.assertEqual(task["plan_schema_version"], versions.PLAN_SCHEMA_VERSION)
+        self.assertEqual(task["planner_prompt_version"], versions.UNKNOWN_VERSION)
+
+    def test_create_cards_records_planner_prompt_version(self):
+        """planner 产出的卡与手写的卡要能分开统计。"""
+        self.repo.create_cards(
+            [card("t1")], planner_prompt_version=versions.PLANNER_PROMPT_VERSION
+        )
+        task = self.repo.get_task("t1")
+        self.assertEqual(task["planner_prompt_version"], versions.PLANNER_PROMPT_VERSION)
+
+    def test_migration_from_v4_adds_version_columns(self):
+        conn = db.connect(self.data_dir)
+        try:
+            conn.executescript(
+                "DELETE FROM meta WHERE key = 'schema_version';"
+                "INSERT INTO meta(key, value) VALUES('schema_version', '4');"
+                "ALTER TABLE tasks DROP COLUMN plan_schema_version;"
+                "ALTER TABLE tasks DROP COLUMN planner_prompt_version;"
+                "ALTER TABLE tasks DROP COLUMN template_version;"
+                "ALTER TABLE attempts DROP COLUMN template_version;"
+            )
+            db.migrate(conn)
+            task_columns = {
+                row["name"] for row in conn.execute("PRAGMA table_info(tasks)").fetchall()
+            }
+            attempt_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(attempts)").fetchall()
+            }
+            version = conn.execute(
+                "SELECT value FROM meta WHERE key = 'schema_version'"
+            ).fetchone()["value"]
+        finally:
+            conn.close()
+        for name in ("plan_schema_version", "planner_prompt_version", "template_version"):
+            self.assertIn(name, task_columns)
+        self.assertIn("template_version", attempt_columns)
         self.assertEqual(version, str(db.SCHEMA_VERSION))
 
     def test_migration_from_v2_adds_review_category(self):

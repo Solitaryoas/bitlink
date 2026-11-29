@@ -28,7 +28,7 @@
   "next_stage": null,
   "awaiting_approval": null,
   "created_at": "2026-11-25T15:09:52+00:00",
-  "updated_at": "2026-11-29T10:55:00+00:00",
+  "updated_at": "2026-11-29T11:05:00+00:00",
   "stages": {
     "PHASE-0": {
       "status": "completed",
@@ -600,6 +600,19 @@
       "event": "incremental_round_completed",
       "round": 6,
       "tests": 290
+    },
+    {
+      "at": "2026-11-29T11:05:00+00:00",
+      "type": "incremental_round_started",
+      "round": 7,
+      "stage": "REQUIREMENT"
+    },
+    {
+      "at": "2026-11-29T11:05:00+00:00",
+      "type": "incremental_round_completed",
+      "round": 7,
+      "stage": "SUMMARY",
+      "tests_total": 295
     }
   ],
   "incremental_rounds": [
@@ -836,6 +849,47 @@
         "SUMMARY": {
           "status": "completed",
           "artifact": "workflow-summary.md#第六轮增量2026-11-29聚合统计"
+        }
+      },
+      "real_codex_verified": []
+    },
+    {
+      "round": 7,
+      "started_at": "2026-11-29T10:49:00+00:00",
+      "completed_at": "2026-11-29T11:05:00+00:00",
+      "trigger": "改进路线 P1-2：产物无法追溯契约/提示词/模板版本",
+      "status": "completed",
+      "stages": {
+        "REQUIREMENT": {
+          "status": "completed",
+          "note": "新增 AC20 三个版本号"
+        },
+        "DESIGN": {
+          "status": "completed",
+          "note": "版本拆分决策：独立、只增不改、手写产物空串、由代码声明而非模型声明"
+        },
+        "IMPLEMENT": {
+          "status": "completed",
+          "files": 4,
+          "note": "versions.py + schema v5 + daemon 落 template_version + cli/router/show 展示"
+        },
+        "REVIEW": {
+          "status": "completed",
+          "note": "自审：版本不进 plan.schema.json（模型自报不可信）；cmd_dashboard 重复 import 顺手清掉"
+        },
+        "TEST": {
+          "status": "completed",
+          "tests": 295,
+          "skipped": 1,
+          "added": 5
+        },
+        "KNOWLEDGE": {
+          "status": "completed",
+          "artifact": "05-knowledge/knowledge-report.md#版本号要按谁产出什么切不按改了几次切"
+        },
+        "SUMMARY": {
+          "status": "completed",
+          "artifact": "workflow-summary.md#第七轮增量2026-11-29三个版本号"
         }
       },
       "real_codex_verified": []

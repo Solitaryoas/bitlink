@@ -303,3 +303,15 @@ bitlink say "这个仓库现在有几个任务卡？" --project <该仓库>
 - 真实链路复跑同一条命令：`项目：C:\Users\…\Temp\bitlink-say\repo`、`模式：new`、退出码 0，回答「0 个任务卡」。
 - 指向未初始化目录：退出码 3、stderr 为「指定的项目没有初始化：…」，`hub.sqlite` 都没有生成（不入队）。
 - 新增 8 条用例：`unit.test_router.ProjectHintTest`（约束判定与执行、未初始化项目当场失败且不跑 codex、会话清单被过滤、8.3 短名匹配）、`unit.test_hub.ProjectForDataDirTest`（2 条）、`test_cli.test_say_unknown_project_returns_3`、`test_say_uses_the_project_it_was_given`。
+
+## 第八轮（自审）：三个版本号（2026-11-29）
+
+无外部审查，按本轮改动自查三条：
+
+| 检查项 | 结论 |
+| --- | --- |
+| 版本号是否由模型声明 | 否。`plan.schema.json` 故意不加版本字段，版本只由代码写入，模型自报的值不可信 |
+| 旧库能否继续用 | 是。v4 → v5 补齐 `tasks` 三列与 `attempts.template_version`，缺列为 `NULL`，`show` 打印空串不崩 |
+| 落库时机是否合理 | 是。卡的结构版本在 `add` 落，提示词版本只在 planner 产出时落（否则手写卡会被误标），模板版本在执行开始时落 |
+
+顺带清理：`cmd_dashboard` 里与模块级 import 重复的局部 import 已删；`plan --apply`、`say` 的 task 模式、`add` 三条建卡路径都已确认传参一致。

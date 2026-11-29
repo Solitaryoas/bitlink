@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from helpers.temp_repo import temp_repo
-from bitlink import db, hub, router
+from bitlink import db, hub, router, versions
 
 
 class FakeRunner:
@@ -357,6 +357,9 @@ class TaskModeTest(RouterTestBase):
             finally:
                 repo.close()
             self.assertEqual([task["title"] for task in tasks], ["加 typecheck"])
+            self.assertEqual(
+                tasks[0]["planner_prompt_version"], versions.PLANNER_PROMPT_VERSION
+            )
             self.assertEqual(self.store.get_message(message["id"])["status"], hub.MESSAGE_DONE)
 
 

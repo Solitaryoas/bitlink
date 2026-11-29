@@ -14,6 +14,7 @@ from helpers.temp_repo import git, temp_repo
 from bitlink import config as config_module
 from bitlink import daemon, db, procs, running, worktree
 from bitlink import review as review_module
+from bitlink import versions
 from bitlink.executors.base import ExecResult
 
 
@@ -296,6 +297,7 @@ class DaemonTest(unittest.TestCase):
         attempt = self.repo.list_attempts("T")[0]
         self.assertEqual(attempt["review_verdict"], "pass")
         self.assertEqual(attempt["review_score"], 92)
+        self.assertEqual(attempt["template_version"], versions.TEMPLATE_VERSION)
 
     def test_reject_records_score_too(self):
         """打回也记分：低分被打回和没给分被打回是两种信号。"""

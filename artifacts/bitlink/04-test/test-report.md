@@ -205,3 +205,18 @@ OK (skipped=1)
 | CLI JSON | `...test_stats_json_matches_dashboard_contract` | `--json` 输出的键名与看板不同 |
 
 `AC19` 映射：以上 10 条。
+
+### 三个版本号后的计数（第六轮）
+
+| 用例 | 防的回归 |
+| --- | --- |
+| `unit.test_versions.VersionsTest.test_three_versions_are_distinct_and_named` | 三个版本被合并成一个字段 |
+| `...test_unknown_version_is_empty_not_none` | 空版本用 `NULL`，导致分组多一格 |
+| `unit.test_repository.test_create_cards_records_plan_schema_version` | 建卡时没写结构版本 |
+| `...test_create_cards_records_planner_prompt_version` | planner 产出的卡与手写卡分不开 |
+| `...test_migration_from_v4_adds_version_columns` | v4 旧库迁移后缺列 |
+| `integration.test_daemon`（既有用例内的断言） | 执行时没把模板版本写到 attempt |
+| `integration.test_cli`（既有用例内的断言） | `show` 不显示卡的版本 |
+| `unit.test_router`（既有用例内的断言） | `say` 的 task 模式建卡漏写提示词版本 |
+
+`AC20` 映射：以上 8 条。
