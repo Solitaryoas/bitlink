@@ -5,10 +5,13 @@
 
 版本只增不改：提示词或模板有实质改动就换一个新值，否则事后无法回答
 「变好是因为换了提示词，还是换了模型」。
+
+planner 提示词 2026-11-29.2：开始注入历史打回经验（慢环）。.1 → .2 的差异
+只有这一段，所以通过率若在这一版之后变化，可以归到「有过往经验可用」。
 """
 
 PLAN_SCHEMA_VERSION = 1
-PLANNER_PROMPT_VERSION = "planner-2026-11-29.1"
+PLANNER_PROMPT_VERSION = "planner-2026-11-29.2"
 TEMPLATE_VERSION = "template-2026-11-29.1"
 
 UNKNOWN_VERSION = ""

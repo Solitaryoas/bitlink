@@ -28,7 +28,7 @@
   "next_stage": null,
   "awaiting_approval": null,
   "created_at": "2026-11-25T15:09:52+00:00",
-  "updated_at": "2026-11-29T11:20:00+00:00",
+  "updated_at": "2026-11-29T11:40:00+00:00",
   "stages": {
     "PHASE-0": {
       "status": "completed",
@@ -625,6 +625,18 @@
       "type": "incremental_round_completed",
       "round": 8,
       "stage": "SUMMARY"
+    },
+    {
+      "at": "2026-11-29T11:40:00+00:00",
+      "type": "incremental_round_started",
+      "round": 9,
+      "stage": "REQUIREMENT"
+    },
+    {
+      "at": "2026-11-29T11:40:00+00:00",
+      "type": "incremental_round_completed",
+      "round": 9,
+      "stage": "SUMMARY"
     }
   ],
   "incremental_rounds": [
@@ -948,6 +960,47 @@
       "real_codex_verified": [
         "阈值 40 行 + README 追加一行：review_mode=static、review_session=None、attempt 目录无 review.json，单卡 36 秒"
       ]
+    },
+    {
+      "round": 9,
+      "started_at": "2026-11-29T11:24:00+00:00",
+      "completed_at": "2026-11-29T11:40:00+00:00",
+      "trigger": "改进路线 P1-3：planner 提示词写死，历史失败经验不回流",
+      "status": "completed",
+      "stages": {
+        "REQUIREMENT": {
+          "status": "completed",
+          "note": "新增 AC22 慢环经验回流"
+        },
+        "DESIGN": {
+          "status": "completed",
+          "note": "回流次数+样例、可关可看、升提示词版本号以便归因"
+        },
+        "IMPLEMENT": {
+          "status": "completed",
+          "files": 5,
+          "note": "lessons.py + planner 注入 + cli lessons 命令 + config 上限 + 版本号"
+        },
+        "REVIEW": {
+          "status": "completed",
+          "note": "自审：经验只影响拆卡；unknown 占比过大说明归因链断了"
+        },
+        "TEST": {
+          "status": "completed",
+          "tests": 327,
+          "skipped": 1,
+          "added": 13
+        },
+        "KNOWLEDGE": {
+          "status": "completed",
+          "artifact": "05-knowledge/knowledge-report.md#慢环的前提是有归因不是有日志"
+        },
+        "SUMMARY": {
+          "status": "completed",
+          "artifact": "workflow-summary.md#第九轮增量2026-11-29慢环经验回流"
+        }
+      },
+      "real_codex_verified": []
     }
   ]
 }

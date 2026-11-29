@@ -107,3 +107,5 @@ AC11–AC16 的用例映射见 `04-test/test-report.md` 的「增量轮次」一
 - AC20 三个版本号：一份产物能回答「它是哪版契约/提示词/模板产出的」。`plan_schema_version`（卡的结构版本，整数）、`planner_prompt_version`（planner 提示词版本）、`template_version`（执行模板版本）各自独立、只增不改；卡的 `plan_schema_version` 在 `add` 时写入，`planner_prompt_version` 仅 `plan --apply` 与 `say` 的 task 模式写入（手写卡为空串）；attempt 的 `template_version` 在每次执行开始时写入（schema v5，旧库可迁移）。三者与库的 `schema_version` 不是一回事：那一个描述库结构，这三个描述产物出处。`bitlink show` 可见。
 
 - AC21 小 diff 静态闸门：当 `review.small_diff_lines = N > 0` 且一次 attempt 的 diff 改动行数（新增+删除，不含文件头）不超过 N 时，不启动 reviewer，改由静态闸门判定——要求 ① diff 非空 ② `files_changed` 与 diff 涉及的文件完全一致（多报少报都拒） ③ 至少一条可复核证据。三条都过判 pass、任一不过判 reject 并按归因落 `parse`/`criteria`/`execute`；两种结果都写 `attempts.review_mode = "static"`。默认 `N = 0`（关闭），即默认仍然每次调用 reviewer；静态判定不给分（`review_score` 为 `unknown`），`stats` 与看板能数出静态判定的次数。
+
+- AC22 慢环（经验回流）：被打回的尝试按 `review_category` 聚合后，作为「历史打回经验」注入 planner 提示词——每类药物给次数与最多两条近期样例；条数上限由 `plan.lessons` 控制（默认 5，0 关闭），无经验时提示词里不出现该段落。`bitlink lessons [--json]` 必须能打印「当前会注入的内容」（上限、每类次数、样例），保证回流对人是可见的，不是黑盒。旧库缺 `review_category` 列时归入 `unknown`，不得报错。

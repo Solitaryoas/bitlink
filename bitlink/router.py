@@ -14,6 +14,7 @@ from bitlink import config as config_module
 from bitlink import db
 from bitlink import hub as hub_module
 from bitlink import planner as planner_module
+from bitlink import lessons as lessons_module
 from bitlink import versions
 from bitlink import procs
 from bitlink.jsonout import find_json_object
@@ -327,11 +328,15 @@ class Router:
                 project_root=project["path"],
                 model=(config.get("plan") or {}).get("model"),
             )
+            plan_config = config.get("plan") or {}
             plan = planner.plan(
                 request,
                 out_path,
                 raw_path,
-                timeout_seconds=(config.get("plan") or {}).get("timeout_seconds", 300),
+                timeout_seconds=plan_config.get("timeout_seconds", 300),
+                lessons=lessons_module.collect_lessons(
+                    repo.conn, plan_config.get("lessons", 5)
+                ),
                 existing_ids=existing_ids,
                 existing_titles=existing_titles,
                 completed_titles=completed_titles,

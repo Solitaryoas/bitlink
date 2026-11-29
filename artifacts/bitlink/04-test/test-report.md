@@ -237,3 +237,17 @@ OK (skipped=1)
 | `unit.test_repository.test_migration_from_v5_adds_review_mode` | v5 旧库迁移缺列 |
 
 `AC21` 映射：以上 19 条（含 CLI `stats` 与 `show` 的断言各 1 条并入既有用例）。
+
+### 慢环经验回流后的计数（第八轮）
+
+| 用例 | 防的回归 |
+| --- | --- |
+| `unit.test_lessons.CollectLessonsTest`（7 条） | 空库造出假经验、按类别聚合错、limit 0 仍注入、样例不按时间倒序、缺列时报错、长样例不截断、多行理由污染提示词 |
+| `unit.test_lessons.RenderLessonsTest`（2 条） | 无经验仍占提示词预算 |
+| `unit.test_planner.PromptTest.test_prompt_includes_history_lessons` | 段落没进提示词 |
+| `...test_prompt_has_no_lessons_section_without_history` | 没经验也出现空标题 |
+| `unit.test_planner.PlannerProcessTest.test_lessons_reach_the_prompt` | 经验只传到 `build_plan_prompt`，没到命令行（参数断链） |
+| `integration.test_cli.test_lessons_prints_nothing_when_history_is_clean` | 无历史时命令报错 |
+| `...test_lessons_shows_rejection_history_grouped_by_category` | 注入内容人看不到，或 `--json` 字段漂移 |
+
+`AC22` 映射：以上 13 条。

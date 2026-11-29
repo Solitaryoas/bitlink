@@ -175,3 +175,19 @@ P1 第四条：审查成本与执行成本 1:1。
 取舍：默认关闭（省成本的功能默认关）、空 diff 与不合约报告不进闸门、静态判定不给分。
 
 验证：`Ran 314 条测试（`Ran 314 tests in 157.651s`） tests`、`OK (skipped=1)`，新增 19 条；真实 codex 小改动卡 36 秒完成、`review_session=None`、无 review 产物。AC 侧新增 AC21。
+
+## 第九轮增量（2026-11-29）：慢环经验回流
+
+P1 第三条：planner 提示词写死，历史失败经验不回流。
+
+| 层 | 改动 |
+| --- | --- |
+| `bitlink/lessons.py` | 新增：按归因聚合次数与近期样例，渲染成提示词段落 |
+| `bitlink/planner.py` | `build_plan_prompt` / `Planner.plan` 接受 `lessons` |
+| `bitlink/cli.py`、`bitlink/router.py` | `plan` 与 `say` 的 task 模式都注入；新增 `bitlink lessons [--json]` |
+| `bitlink/versions.py` | `PLANNER_PROMPT_VERSION` → `planner-2026-11-29.2` |
+| `bitlink/config.py` | `plan.lessons` 默认 5，0 关闭 |
+
+取舍：只回流「次数 + 样例」不给硬规则；经验只影响拆卡，不影响执行与复审；注入内容必须可查。
+
+验证：`Ran 327 tests in 155.136s`、`OK (skipped=1)`，新增 13 条。AC 侧新增 AC22。

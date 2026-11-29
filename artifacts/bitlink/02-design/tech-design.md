@@ -361,3 +361,17 @@ review 换不换模型：结论是**不强制换，模型名做成配置**。本
 边界：报告本身不合约（`load_report` 报错）时**不**交给闸门，仍走 reviewer —— 闸门只回答「改动是不是自洽的」，报告结构问题仍归 reviewer 判。空 diff 也不进闸门（交给 reviewer 或按契约失败），避免用「0 行改动」冒充「检查过了」。
 
 验证：单元 `tests/unit/test_staticgate.py`；集成 `tests/integration/test_daemon.py` 四条（小 diff 跳过 reviewer、未声明文件打回、超阈值仍走 reviewer、默认关闭）；真实 codex 一张卡（README 追加一行，阈值 40）—— `review_mode=static`、`review_session=None`、attempt 目录下没有 `review.json`/`review.jsonl`，单卡耗时 36 秒（同规模卡走 reviewer 约 100 秒）。
+
+## 增量设计：慢环（经验回流，2026-11-29）
+
+路线里 P1 第三条：planner 提示词写死，历史失败经验不回流。前提是 P0 的归因已落地——没有 `review_category` 时回流全是噪音。
+
+| 决策 | 取值 | 理由 |
+| --- | --- | --- |
+| 回流什么 | 按归因分组的次数 + 最多两条近期样例（卡标题 + 打回理由，单条截到 160 字） | 给模型「这类卡错过几次、上次怎么错的」就够；原文全塞会吃掉提示词预算 |
+| 谁来决定注入 | `plan.lessons`（默认 5，0 关闭） | 经验本身可能过时，能一键关掉才有对照 |
+| 可见性 | `bitlink lessons [--json]` 打印注入内容 | 慢环最容易变成「悄悄改了提示词」，必须能被人查 |
+| 版本 | `PLANNER_PROMPT_VERSION` 从 `planner-2026-11-29.1` 升到 `.2` | 这一版与上一版唯一差异就是经验段，通过率变化可以归因到它 |
+| 不做 | 不改写提示词、不训练、不自动删除「错的经验」 | 自改提示词是另一个量级的事，先把可观测做对 |
+
+边界：只读旧库（缺 `review_category`）时全部归 `unknown` 并照常输出；`unknown` 过大的时候说明归因链本身没跑起来，这本身就是信号。经验只影响**拆卡**，不影响执行与复审。

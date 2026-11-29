@@ -11,6 +11,7 @@ import subprocess
 import uuid
 
 from bitlink import cards as cards_module
+from bitlink import lessons as lessons_module
 from bitlink.jsonout import find_json_object
 from bitlink.procs import first_session_id, run_process
 
@@ -59,7 +60,7 @@ def _read_agents(project_root):
         return None
 
 
-def build_plan_prompt(request, facts, existing_titles=(), agents_text=None, completed_titles=()):
+def build_plan_prompt(request, facts, existing_titles=(), agents_text=None, completed_titles=(), lessons=None):
     lines = [
         "你是 BitLink 的规划器。把下面这段需求拆成若干张可独立执行的任务卡。",
         "你只做规划：不要修改任何文件，不要执行 git 命令，不要尝试运行测试。",
@@ -81,6 +82,9 @@ def build_plan_prompt(request, facts, existing_titles=(), agents_text=None, comp
         lines.extend(f"- {title}" for title in completed_titles)
     if agents_text:
         lines += ["", "## 项目约定（AGENTS.md）", agents_text]
+    lessons_text = lessons_module.render_lessons(lessons or [])
+    if lessons_text:
+        lines += ["", lessons_text]
     lines += [
         "",
         "## 输出要求",
@@ -234,6 +238,7 @@ class Planner:
         existing_ids=(),
         existing_titles=(),
         completed_titles=(),
+        lessons=None,
     ):
         os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
         jsonl_path = os.path.splitext(raw_path)[0] + ".jsonl"
@@ -241,7 +246,12 @@ class Planner:
 
         facts = collect_facts(self.project_root)
         prompt = build_plan_prompt(
-            request, facts, existing_titles, _read_agents(self.project_root), completed_titles
+            request,
+            facts,
+            existing_titles,
+            _read_agents(self.project_root),
+            completed_titles,
+            lessons,
         )
         command = self.build_command(self.project_root, raw_path, prompt)
         outcome = run_process(command, jsonl_path, stderr_path, timeout_seconds, env=self.env, cwd=self.project_root)

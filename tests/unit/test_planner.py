@@ -133,6 +133,21 @@ class PromptTest(unittest.TestCase):
         self.assertIn("不要执行 git 命令", prompt)
         self.assertIn("acceptance", prompt)
 
+    def test_prompt_includes_history_lessons(self):
+        """慢环：把历史打回经验写进规划提示词。"""
+        lessons = [
+            {"category": "execute", "label": "执行偏离", "count": 3, "samples": ["上次多改了文件"]}
+        ]
+        prompt = planner.build_plan_prompt("加个功能", "共 1 个受控文件：\n- a.py", lessons=lessons)
+        self.assertIn("历史打回经验", prompt)
+        self.assertIn("执行偏离：3 次", prompt)
+        self.assertIn("上次多改了文件", prompt)
+
+    def test_prompt_has_no_lessons_section_without_history(self):
+        """没有经验时不占提示词预算：段落整段不出现。"""
+        prompt = planner.build_plan_prompt("加个功能", "共 1 个受控文件：\n- a.py", lessons=[])
+        self.assertNotIn("历史打回经验", prompt)
+
 
 class CollectFactsTest(unittest.TestCase):
     def test_lists_tracked_files(self):
@@ -192,6 +207,20 @@ class PlannerProcessTest(unittest.TestCase):
         with open(self.out, "r", encoding="utf-8") as handle:
             draft = json.load(handle)
         self.assertEqual(len(draft["cards"]), 1)
+
+    def test_lessons_reach_the_prompt(self):
+        """经验不是只传给 build_plan_prompt：真到命令行上才算注入成功。"""
+        body = json.dumps({"cards": [card("T1")]})
+        instance = self.make_planner(FAKE_PLAN_BODY=body)
+        lessons = [
+            {"category": "criteria", "label": "验收标准有问题", "count": 2, "samples": ["上次不可验证"]}
+        ]
+        instance.plan("加个功能", self.out, self.raw, 30, lessons=lessons)
+        with open(self.argv_log, "r", encoding="utf-8") as handle:
+            argv = json.load(handle)
+        prompt = argv[-1]
+        self.assertIn("历史打回经验", prompt)
+        self.assertIn("验收标准有问题：2 次", prompt)
 
     def test_prose_wrapped_json_is_accepted(self):
         body = "先拆成一张卡：\n" + json.dumps({"cards": [card("T1")]})

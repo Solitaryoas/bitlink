@@ -326,3 +326,14 @@ bitlink say "这个仓库现在有几个任务卡？" --project <该仓库>
 | 有没有留下假数据 | 没有。静态判定 `review_score = -1`（显示 `unknown`），统计里单列 `static_reviews` |
 
 顺带修：`report.has_verifiable_evidence` 原先遇到字符串证据会 `AttributeError`，现改为跳过非 dict 条目（旧产物仍是字符串数组）。
+
+## 第十轮（自审）：慢环经验回流（2026-11-29）
+
+| 检查项 | 结论 |
+| --- | --- |
+| 经验会不会污染判定 | 不会。回流只进 planner 提示词，reviewer 与执行模板不受影响 |
+| 会不会变成黑盒 | 不会。`bitlink lessons [--json]` 打印上限、每类次数与样例 |
+| 旧库会不会崩 | 不会。缺 `review_category` 列时全归 `unknown`，有单测 |
+| 能否对照实验 | 能。`plan.lessons = 0` 关闭注入；提示词版本号从 .1 升到 .2 记录这次变化 |
+
+边界留档：经验里不写「必须避免 X」这类硬规则——观察到硬规则会让 planner 过度收窄拆卡（卡变少、验收标准变窄），代价转移到执行端。

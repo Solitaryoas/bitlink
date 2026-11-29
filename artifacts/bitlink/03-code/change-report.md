@@ -411,3 +411,16 @@ OK (skipped=1)
 | `bitlink/cli.py`、`bitlink/dashboard.py` | `show` 打印 `review_mode=`；看板尝试表加「方式」列；统计加「静态闸门判定」次数（`static_reviews`），CLI 同样输出 |
 
 验证：全量 314 条测试（`Ran 314 tests in 157.651s`）、`OK (skipped=1)`；新增 19 条（静态闸门 12、daemon 4、统计 2、repository 1）。真实 codex 小改动卡走闸门：单卡 36 秒、`review_session=None`、无 review 产物。
+
+### 增量修正：慢环经验回流（P1-3）
+
+| 位置 | 改动 |
+| --- | --- |
+| `bitlink/lessons.py` | 新增。`collect_lessons(conn, limit)` 按归因聚合次数与近期样例；`render_lessons` 渲染成提示词段落（无经验返回空串） |
+| `bitlink/planner.py` | `build_plan_prompt(..., lessons=None)` 与 `Planner.plan(..., lessons=None)`：有经验才追加「## 历史打回经验」 |
+| `bitlink/config.py` | `plan.lessons` 默认 5，0 关闭 |
+| `bitlink/versions.py` | `PLANNER_PROMPT_VERSION` → `planner-2026-11-29.2`（与 .1 的唯一差异是经验段） |
+| `bitlink/cli.py` | `plan` 先读经验再规划；新增 `bitlink lessons [--json]` 暴露「会注入什么」 |
+| `bitlink/router.py` | `say` 的 task 模式同样注入经验（否则对话入口与 CLI 入口的卡质量不可比） |
+
+验证：全量 327 条、`OK (skipped=1)`；新增 13 条（聚合 9、提示词注入 3、CLI 1）。真实数据上 `bitlink lessons --project D:\DevRepository\BitLink` 输出 1 条 `unknown` 经验（历史那次 `review_output_invalid`），样例里带卡标题与理由。

@@ -182,6 +182,39 @@ class CliTest(unittest.TestCase):
         self.assertIn("review_mode=", result.stdout)
         self.assertIn("evidence=1 条，可复核", result.stdout)
 
+    def test_lessons_prints_nothing_when_history_is_clean(self):
+        self.add_card()
+        result = run_cli(["lessons"], self.repo_path, self.data_dir)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("没有可注入的经验", result.stdout)
+
+    def test_lessons_shows_rejection_history_grouped_by_category(self):
+        """慢环的可见面：注入了什么经验，必须能被人查到。"""
+        card_id = self.add_card()
+        repo = self.repository()
+        try:
+            claim = repo.claim_ready(1)
+            self.assertEqual(len(claim), 1)
+            attempt_no = claim[0]["current_attempt_no"]
+            repo.transition(card_id, [db.STATUS_RUNNING], db.STATUS_REVIEW)
+            repo.update_attempt(
+                card_id,
+                attempt_no,
+                phase="rejected",
+                review_verdict="reject",
+                review_reason="改了不该改的文件",
+                review_category="execute",
+            )
+        finally:
+            repo.close()
+        result = run_cli(["lessons", "--json"], self.repo_path, self.data_dir)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["limit"], 5)
+        self.assertEqual(payload["lessons"][0]["category"], "execute")
+        self.assertEqual(payload["lessons"][0]["count"], 1)
+        self.assertIn("改了不该改的文件", payload["lessons"][0]["samples"][0])
+
     def test_stats_prints_summary(self):
         """P2：终端也能看统计，不用为了一个数字去开看板。"""
         self.add_card()

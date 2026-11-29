@@ -23,7 +23,9 @@ DEFAULTS = {
     # 默认 0（关闭）：跳过 reviewer 等于放弃语义审查，必须由使用方显式开启。
     "review": {"model": None, "windows_sandbox": "service", "small_diff_lines": 0},
     # 规划只读、不改文件，默认走沙箱；超时给 5 分钟，够读文件清单再拆卡
-    "plan": {"model": None, "timeout_seconds": 300},
+    # lessons：注入 planner 提示词的历史打回经验条数；0 关闭（不发经验就不再额外
+    # 消耗提示词预算，也便于对照「没有经验」时的表现）。
+    "plan": {"model": None, "timeout_seconds": 300, "lessons": 5},
     # 新建 worktree 后执行的初始化命令（如 npm ci）。worktree 里没有被
     # .gitignore 忽略的依赖目录，不装依赖 agent 跑不了构建和测试。
     "worktree": {"setup_command": None, "setup_timeout_seconds": 900},

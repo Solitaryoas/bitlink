@@ -20,6 +20,7 @@ from bitlink import dashboard as dashboard_module
 from bitlink import report as report_module
 from bitlink import router as router_module
 from bitlink import server as server_module
+from bitlink import lessons as lessons_module
 from bitlink import versions
 
 EXIT_OK = 0
@@ -42,6 +43,7 @@ COMMANDS = (
     "serve",
     "say",
     "stats",
+    "lessons",
 )
 
 CANCELLABLE = [
@@ -238,6 +240,9 @@ def cmd_plan(args):
     config, repo = _open_repository(args)
     try:
         existing = repo.list_tasks()
+        plan_lessons = lessons_module.collect_lessons(
+            repo.conn, (config.get("plan") or {}).get("lessons", 5)
+        )
     finally:
         repo.close()
     existing_ids = {task["id"] for task in existing}
@@ -265,6 +270,7 @@ def cmd_plan(args):
         existing_ids=existing_ids,
         existing_titles=existing_titles,
         completed_titles=completed_titles,
+        lessons=plan_lessons,
     )
     cards = result["cards"]
 
@@ -354,6 +360,28 @@ def cmd_stats(args):
     )
     print(f"打回归因：{categories or '（没有打回记录）'}")
     print(f"静态闸门判定：{stats['static_reviews']} 次（未启动 reviewer）")
+    return EXIT_OK
+
+
+def cmd_lessons(args):
+    """打印当前会注入 planner 的历史打回经验（慢环的可见面）。"""
+    config, repo = _open_repository(args)
+    try:
+        limit = (config.get("plan") or {}).get("lessons", 5)
+        payload = lessons_module.collect_lessons(repo.conn, limit)
+    finally:
+        repo.close()
+    if _is_json(args):
+        _print_json({"lessons": payload, "limit": limit})
+        return EXIT_OK
+    if not payload:
+        print(f"没有可注入的经验（上限 {limit} 条）")
+        return EXIT_OK
+    print(f"会注入 planner 的经验（上限 {limit} 条）：")
+    for lesson in payload:
+        print(f"- {lesson['label']}：{lesson['count']} 次")
+        for sample in lesson["samples"]:
+            print(f"    - {sample}")
     return EXIT_OK
 
 
@@ -677,6 +705,7 @@ HANDLERS = {
     "serve": cmd_serve,
     "say": cmd_say,
     "stats": cmd_stats,
+    "lessons": cmd_lessons,
 }
 
 
