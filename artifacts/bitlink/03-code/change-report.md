@@ -586,3 +586,12 @@ OK (skipped=1)
 - `web/src/components/SearchPalette.tsx`：补 dialog 语义、焦点圈定、Escape 关闭与触发点焦点恢复，窄屏宽度使用 `calc(100%-24px)`。
 - 新增 `web/src/App.test.tsx` 2 条、`web/src/components/Board.test.tsx` 2 条、`web/src/components/Markdown.test.tsx` 4 条；总计前端 5 文件 23 条。`tsc -b`、`vitest`、`vite build` 全过；后端全量 405 条 `OK (skipped=1)`。
 - CDP 实测 1280/768/375px：详情→对话导航一致、切页草稿保留、搜索焦点圈定与恢复、手机抽屉、详情上下布局、整页无横向溢出；浅/暗截图逐项核对。真实 agent 对话同时验证粗体、列表和代码块 DOM。
+
+## 第十九轮增量（2026-11-29）：真实停止生成与进程生命周期（AC36）
+
+- `bitlink/chat.py`：启用 `_ACTIVE` 注册表；新增 `stop_turn` 与 `_terminate_process`；每轮 turn 独立取消事件，Windows/POSIX 都清理进程树；回调异常和客户端断开同样终止子进程。取消发 `cancelled`，不伪造 final。
+- `bitlink/server.py`：`/api/chat` 校验并透传 `turn_id`；新增 `POST /api/chat/stop`，含项目写权限、400/404 错误契约。
+- `web/src/components/Chat.tsx`：每轮生成 turn_id，发送按钮原位切换停止；停止后工具、过程卡、消息与 composer 一致进入取消态，可继续下一轮。
+- 测试：`tests/unit/test_chat.py` +3、`tests/unit/test_server.py` +3（含原有用例透传断言）、新增 `web/src/components/Chat.test.tsx`；前端总数 6 文件 24 条，后端总数 411。
+
+验证：后端 `Ran 411 tests in 173.493s / OK (skipped=1)`；前端 `tsc -b`、24 条 vitest、`vite build` 全过；CDP 真实停止 60 秒工具命令，取消 UI 正确，系统进程检查无残留 headless agent 或 Start-Sleep 子进程。

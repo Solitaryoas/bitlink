@@ -410,3 +410,15 @@ OK (skipped=1)
 - 后端：`Ran 405 tests in 172.924s / OK (skipped=1)`，本轮未改后端。
 - 视觉核对：`D:/tmp/ui7/chat-1280-light.png`、`chat-375-light.png`、`detail-375-light.png`、`chat-1280-dark.png`、`chat-markdown-e2e.png`；DeepSeek 令牌、自然换行和上下布局均符合设计。
 - 测试说明：第一次真实 agent 使用多行「严格只回复」提示时模型答非所问，未计为通过；改成单行明确格式指令后完成上述 DOM 断言。这区分了模型提示遵循与前端渲染，不把失败结果算作渲染成功。
+
+## AC36 停止生成验收（2026-11-29）
+
+| 验收点 | 覆盖 |
+|---|---|
+| 指定 turn 停止、未知 turn 不误杀 | `test_chat.StopTurnTest`：BlockingProc 线程内运行，stop_turn 设置取消并终止进程；未知 id 返回 False |
+| 客户端断开不留孤儿 | emit 抛 `RuntimeError("client disconnected")`，断言 terminate 已调用且异常继续抛 |
+| 路由与写权限 | `/api/chat/stop` 成功、404、空 turn 400；`/api/chat` 透传 turn_id |
+| 前端取消态与可继续发送 | 新增 Chat.test：两个请求 turn_id 相同，运行工具/消息变 cancelled，停止按钮消失，输入新草稿后发送可用 |
+| 真实进程与视觉 | CDP 启动 `Start-Sleep -Seconds 60`，真实点击停止；工具卡「停止」、过程卡「已停止 · 1 步未完成」、消息「已停止生成」；排除检查器自身后无匹配残留进程 |
+
+实测：后端 `Ran 411 tests in 173.493s / OK (skipped=1)`；前端 `npx vitest run` 6 文件 24 条通过，`npx tsc -b` 与 `npx vite build --outDir dist` 成功。E2E 输出 `cancelled=true`、`stoppedTool=true`、`runningTool=false`、`stopButton=false`、`exceptions=[]`；截图 `D:/tmp/ui8/chat-stop-running.png` 与 `chat-stop-cancelled.png` 已目视核对。

@@ -95,6 +95,76 @@ class RunTurnTest(unittest.TestCase):
         self.assertIn("dsh", seen[0]["message"])
 
 
+class StopTurnTest(unittest.TestCase):
+    def test_unknown_turn_returns_false(self):
+        self.assertFalse(chat.stop_turn(r"D:\\repo", "not-active"))
+
+    def test_stop_kills_process_and_emits_cancelled(self):
+        import threading
+
+        reading = threading.Event()
+        release = threading.Event()
+        killed = []
+
+        class BlockingProc:
+            def __init__(self):
+                self.pid = 2468
+                self.returncode = None
+                self.stderr = iter([])
+
+                class Stdout:
+                    def __iter__(self_inner):
+                        return self_inner
+
+                    def __next__(self_inner):
+                        reading.set()
+                        release.wait(5)
+                        raise StopIteration
+
+                self.stdout = Stdout()
+
+            def wait(self):
+                return self.returncode
+
+        proc = BlockingProc()
+
+        def terminate(target):
+            killed.append(target.pid)
+            target.returncode = -9
+            release.set()
+
+        seen = []
+        result = []
+
+        def run():
+            result.append(chat.run_turn({}, r"D:\\repo", None, "hi", seen.append, turn_id="turn-stop"))
+
+        with mock.patch.object(chat.subprocess, "Popen", return_value=proc), \
+                mock.patch.object(chat, "_terminate_process", side_effect=terminate):
+            thread = threading.Thread(target=run)
+            thread.start()
+            self.assertTrue(reading.wait(5))
+            self.assertTrue(chat.stop_turn(r"D:\\repo", "turn-stop"))
+            thread.join(5)
+            self.assertFalse(thread.is_alive())
+
+        self.assertEqual(killed, [2468])
+        self.assertEqual(seen[-1], {"type": "cancelled", "message": "已停止本轮生成"})
+        self.assertEqual(result, [(None, None)])
+
+    def test_emit_failure_terminates_process(self):
+        proc = RunTurnTest()._fake_popen([json.dumps({"type": "text", "text": "partial"})])
+
+        def broken_emit(_event):
+            raise RuntimeError("client disconnected")
+
+        with mock.patch.object(chat.subprocess, "Popen", return_value=proc), \
+                mock.patch.object(chat, "_terminate_process") as terminate:
+            with self.assertRaisesRegex(RuntimeError, "client disconnected"):
+                chat.run_turn({}, r"D:\\repo", None, "hi", broken_emit, turn_id="turn-disconnect")
+        terminate.assert_called_once_with(proc)
+
+
 class ModelAndModeTest(unittest.TestCase):
     def test_default_model_from_config(self):
         config = {"chat": {"provider": "magpie", "model": "wb/default"}}

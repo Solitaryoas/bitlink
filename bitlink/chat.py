@@ -16,6 +16,7 @@
 
 import json
 import os
+import signal
 import subprocess
 import threading
 import uuid
@@ -123,11 +124,76 @@ def new_session_id():
     return "session-%s" % uuid.uuid4()
 
 
+def _terminate_process(proc):
+    """结束一轮 dsh 及其工具子进程；Windows 必须杀整棵进程树。"""
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+                check=False,
+            )
+        else:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except (OSError, subprocess.TimeoutExpired):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
+def stop_turn(cwd, turn_id):
+    """按项目 + 前端生成的 turn id 停止一轮；没有对应活动轮时返回 False。"""
+    if not turn_id:
+        return False
+    key = (conversation_key(cwd), turn_id)
+    with _LOCK:
+        entry = _ACTIVE.get(key)
+        if entry is None:
+            return False
+        entry["cancelled"].set()
+        proc = entry.get("process")
+    # 不持锁杀进程，避免 taskkill 等待时阻塞其它对话的启动与结束。
+    if proc is not None:
+        _terminate_process(proc)
+    return True
+
+
 def run_turn(config, cwd, session_id, user_text, emit, model=None,
-            permission_mode=None, extra_dirs=None):
+             permission_mode=None, extra_dirs=None, turn_id=None):
+    """登记并运行一轮对话；turn_id 让停止端点能精确找到这一轮的进程。"""
+    turn_id = turn_id or uuid.uuid4().hex
+    key = (conversation_key(cwd), turn_id)
+    entry = {"process": None, "cancelled": threading.Event()}
+    with _LOCK:
+        if key in _ACTIVE:
+            emit({"type": "error", "message": "重复的对话轮次 id"})
+            return None, session_id
+        _ACTIVE[key] = entry
+    try:
+        final, resolved = _run_turn(
+            config, cwd, session_id, user_text, emit, model=model,
+            permission_mode=permission_mode, extra_dirs=extra_dirs, entry=entry,
+        )
+        if entry["cancelled"].is_set():
+            emit({"type": "cancelled", "message": "已停止本轮生成"})
+            final = None
+        return final, resolved
+    finally:
+        with _LOCK:
+            if _ACTIVE.get(key) is entry:
+                _ACTIVE.pop(key, None)
+
+
+def _run_turn(config, cwd, session_id, user_text, emit, model=None,
+            permission_mode=None, extra_dirs=None, entry=None):
     """跑一轮对话，把每个 NDJSON 事件回调 emit(dict)。返回 (final, resolved_session)。
 
-    事件流最后一定有 {"type":"final",...}；出错时 emit 一条 {"type":"error"}。
+    正常结束有 {"type":"final",...}；主动停止由 run_turn 补 cancelled；出错时 emit error。
     model / permission_mode / extra_dirs 透传给 build_command。
     """
     cmd = build_command(config, cwd, session_id, user_text, model=model,
@@ -150,10 +216,17 @@ def run_turn(config, cwd, session_id, user_text, emit, model=None,
             encoding="utf-8",
             errors="replace",
             bufsize=1,
+            start_new_session=(os.name != "nt"),
         )
     except OSError as exc:
         emit({"type": "error", "message": "无法启动 dsh：%s" % exc})
         return None, session_id
+
+    with _LOCK:
+        entry["process"] = proc
+    # 停止请求可能恰好先于 Popen 到达，注册进程后补做一次取消。
+    if entry["cancelled"].is_set():
+        _terminate_process(proc)
 
     def _drain_stderr():
         for line in proc.stderr:
@@ -166,7 +239,7 @@ def run_turn(config, cwd, session_id, user_text, emit, model=None,
     stderr_thread = threading.Thread(target=_drain_stderr, daemon=True)
     stderr_thread.start()
 
-    timer = threading.Timer(timeout, proc.kill)
+    timer = threading.Timer(timeout, _terminate_process, args=(proc,))
     timer.start()
     try:
         for line in proc.stdout:
@@ -184,11 +257,16 @@ def run_turn(config, cwd, session_id, user_text, emit, model=None,
                 final = event
             emit(event)
         proc.wait()
+    except BaseException:
+        # SSE 客户端断开等异常不能让 agent 和它的工具继续孤儿运行。
+        _terminate_process(proc)
+        proc.wait()
+        raise
     finally:
         timer.cancel()
         stderr_thread.join(timeout=2)
 
-    if final is None:
+    if final is None and not entry["cancelled"].is_set():
         emit({"type": "error", "message": "dsh 未返回 final 事件（退出码 %s）" % proc.returncode})
     return final, resolved_session
 

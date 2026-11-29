@@ -1,0 +1,73 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { ProjectEntry } from "../lib/api";
+import { Chat } from "./Chat";
+
+const project: ProjectEntry = {
+  path: "D:\\repo",
+  name: "repo",
+  data_dir: "C:\\data\\repo",
+  stats: null,
+  error: null,
+  tasks: [],
+};
+
+describe("Chat 停止生成", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("用同一个 turn id 停止后端，取消工具状态并恢复发送", async () => {
+    const encoder = new TextEncoder();
+    let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+    let chatPayload: { turn_id?: string } = {};
+    let stopPayload: { turn_id?: string } = {};
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        controller = c;
+        c.enqueue(encoder.encode('data: {"type":"tool_call","callId":"c1","tool":"pwsh","input":{"command":"long-run"}}\n\n'));
+      },
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/chat/options") {
+        return {
+          ok: true,
+          json: async () => ({
+            models: [{ id: "model-a", label: "Model A", default: true }],
+            permission_modes: ["workspace-write"],
+            default_permission_mode: "workspace-write",
+          }),
+        };
+      }
+      if (url === "/api/chat") {
+        chatPayload = JSON.parse(String(init?.body));
+        return { ok: true, body: stream };
+      }
+      if (url === "/api/chat/stop") {
+        stopPayload = JSON.parse(String(init?.body));
+        controller?.enqueue(encoder.encode('data: {"type":"cancelled","message":"已停止本轮生成"}\n\n'));
+        controller?.close();
+        return { ok: true, json: async () => ({ status: "stopping" }) };
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<Chat project={project} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "消息" }), { target: { value: "执行长任务" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+
+    const stopButton = await screen.findByRole("button", { name: "停止生成" });
+    await screen.findByText("正在 运行命令");
+    fireEvent.click(stopButton);
+
+    await screen.findByText("已停止生成");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "停止生成" })).toBeNull());
+    fireEvent.change(screen.getByRole("textbox", { name: "消息" }), { target: { value: "下一条消息" } });
+    expect((screen.getByRole("button", { name: "发送" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByText("已停止 · 1 步未完成")).not.toBeNull();
+    expect(stopPayload.turn_id).toBeTruthy();
+    expect(stopPayload.turn_id).toBe(chatPayload.turn_id);
+  });
+});

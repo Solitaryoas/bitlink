@@ -16,7 +16,7 @@ import { Markdown } from "./Markdown";
  * 用 fetch + ReadableStream 读 SSE（EventSource 只能 GET，这里要 POST 带消息体）。
  */
 
-type ToolStatus = "running" | "completed" | "error";
+type ToolStatus = "running" | "completed" | "error" | "cancelled";
 
 interface ToolCard {
   callId: string;
@@ -32,6 +32,7 @@ interface ChatMessage {
   text: string;
   tools: ToolCard[];
   error?: string;
+  cancelled?: boolean;
   done: boolean;
   attachments?: string[]; // 用户消息附带的文件名（仅展示）
 }
@@ -92,6 +93,7 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [notice, setNotice] = useState("");
   const [model, setModel] = useState("");
   const [permission, setPermission] = useState("workspace-write");
@@ -101,6 +103,7 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
   const [showJump, setShowJump] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const followOutputRef = useRef(true);
+  const activeTurnRef = useRef<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   // 拉一次模型 / 权限模式选项
@@ -158,6 +161,9 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
     setNotice("");
     setDraft("");
     setBusy(true);
+    setStopping(false);
+    const turnId = nextId();
+    activeTurnRef.current = turnId;
     followOutputRef.current = true;
     setShowJump(false);
     const sentAttachments = attachments.map((a) => a.path);
@@ -176,6 +182,7 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           project: project.data_dir,
+          turn_id: turnId,
           text,
           model: model || undefined,
           permission_mode: permission || undefined,
@@ -210,11 +217,44 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
         ...msg,
         done: true,
         tools: msg.tools.map((tool) =>
-          tool.status === "running" ? { ...tool, status: "error" as ToolStatus } : tool,
+          tool.status === "running"
+            ? { ...tool, status: (msg.cancelled ? "cancelled" : "error") as ToolStatus }
+            : tool,
         ),
-        error: failure ? failure : msg.error,
+        error: failure && !msg.cancelled ? failure : msg.error,
       }));
       setBusy(false);
+      setStopping(false);
+      activeTurnRef.current = null;
+    }
+  };
+
+  const stop = async () => {
+    const turnId = activeTurnRef.current;
+    if (!project || !turnId || stopping) return;
+    setStopping(true);
+    setNotice("");
+    try {
+      const response = await fetch("/api/chat/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: project.data_dir, turn_id: turnId }),
+      });
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        throw new Error(detail || `HTTP ${response.status}`);
+      }
+      updateLast((msg) => ({
+        ...msg,
+        done: true,
+        cancelled: true,
+        tools: msg.tools.map((tool) =>
+          tool.status === "running" ? { ...tool, status: "cancelled" as ToolStatus } : tool,
+        ),
+      }));
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err));
+      setStopping(false);
     }
   };
 
@@ -258,6 +298,15 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
       }));
     } else if (type === "error") {
       updateLast((msg) => ({ ...msg, error: String(event.message ?? "出错了") }));
+    } else if (type === "cancelled") {
+      updateLast((msg) => ({
+        ...msg,
+        done: true,
+        cancelled: true,
+        tools: msg.tools.map((tool) =>
+          tool.status === "running" ? { ...tool, status: "cancelled" as ToolStatus } : tool,
+        ),
+      }));
     }
     // session / status / final / stderr 不再单独展示
   };
@@ -451,9 +500,16 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
               </span>
 
               <div className="ml-auto">
-                <Button variant="primary" onClick={() => void send()} disabled={busy || !draft.trim()}>
-                  {busy ? "生成中" : "发送"}
-                </Button>
+                {busy ? (
+                  <Button variant="default" onClick={() => void stop()} disabled={stopping} aria-label="停止生成">
+                    <span className="size-2 rounded-[1px] bg-current" aria-hidden />
+                    {stopping ? "停止中…" : "停止生成"}
+                  </Button>
+                ) : (
+                  <Button variant="primary" onClick={() => void send()} disabled={!draft.trim()}>
+                    发送
+                  </Button>
+                )}
               </div>
             </div>
           </div>
@@ -501,6 +557,9 @@ function MessageRow({ msg }: { msg: ChatMessage }) {
           正在思考…
         </div>
       )}
+      {msg.cancelled && (
+        <div className="text-[12px] text-[color:var(--color-muted)]">已停止生成</div>
+      )}
       {msg.error && (
         <div className="rounded-[8px] border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[12px] text-rose-600 dark:text-rose-300">
           {msg.error}
@@ -519,8 +578,15 @@ function ProcessGroup({ tools }: { tools: ToolCard[] }) {
   const count = tools.length;
   const running = tools.filter((t) => t.status === "running").length;
   const failed = tools.filter((t) => t.status === "error").length;
+  const cancelled = tools.filter((t) => t.status === "cancelled").length;
   const header =
-    running > 0 ? `正在处理 · ${count} 步` : failed > 0 ? `处理完成 · ${failed} 步失败` : `处理完成 · ${count} 步`;
+    running > 0
+      ? `正在处理 · ${count} 步`
+      : failed > 0
+        ? `处理完成 · ${failed} 步失败`
+        : cancelled > 0
+          ? `已停止 · ${cancelled} 步未完成`
+          : `处理完成 · ${count} 步`;
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center gap-1.5 text-[11px] text-[color:var(--color-faint)]">
@@ -528,6 +594,8 @@ function ProcessGroup({ tools }: { tools: ToolCard[] }) {
           <span className="size-1.5 animate-pulse rounded-full bg-amber-500" />
         ) : failed > 0 ? (
           <span className="size-1.5 rounded-full bg-rose-500" />
+        ) : cancelled > 0 ? (
+          <span className="size-1.5 rounded-full bg-[color:var(--color-faint)]" />
         ) : (
           <span className="size-1.5 rounded-full bg-emerald-500" />
         )}
@@ -550,8 +618,17 @@ function ToolRow({ tool, first }: { tool: ToolCard; first: boolean }) {
       ? "bg-amber-500 animate-pulse"
       : tool.status === "error"
         ? "bg-rose-500"
-        : "bg-emerald-500";
-  const verb = tool.status === "running" ? "正在" : tool.status === "error" ? "失败" : "完成";
+        : tool.status === "cancelled"
+          ? "bg-[color:var(--color-faint)]"
+          : "bg-emerald-500";
+  const verb =
+    tool.status === "running"
+      ? "正在"
+      : tool.status === "error"
+        ? "失败"
+        : tool.status === "cancelled"
+          ? "停止"
+          : "完成";
   const summary = toolSummary(tool.input);
   return (
     <div className={first ? "" : "border-t-[0.5px] border-[color:var(--color-edge)]"}>

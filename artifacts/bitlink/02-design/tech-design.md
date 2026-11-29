@@ -521,3 +521,10 @@ payload 在库里是 JSON 字符串，接口解码成对象返回；解不出来
 - **Markdown 用 React 节点渲染**：`Markdown.tsx` 只识别段落、列表、粗体、代码与 http(s) 链接，输入一律作为文本节点，不引入 `dangerouslySetInnerHTML`。首版刻意不支持完整 CommonMark，避免为本地工作台引入大而重的渲染/消毒依赖。
 - **响应式边界**：768px 以下隐藏桌面项目栏，顶栏入口打开带真实遮罩的抽屉；详情在 `lg` 以下改为上下排列，属性栏限制高度并独立滚动。375px 下 composer 工具栏允许自然换行，不用横向滚动掩盖空间不足。
 - **可访问性**：搜索面板是对话框而非普通绝对定位 div；打开保存并移动焦点，Tab 在面板内循环，关闭恢复触发点。faint 改为浅 `#6f7580` / 深 `#8e97a3`，对主画布分别达到 4.52:1 / 6.12:1。
+
+## 增量设计：turn 注册表与真实进程取消（2026-11-29，AC36）
+
+- **定位**：每轮生成有独立 `turn_id`；后端以 `(conversation_key(cwd), turn_id)` 注册 `{process, cancelled}`。`stop_turn` 只设置目标 entry 的取消事件并终止对应进程，不持全局锁执行杀进程。
+- **进程树**：Windows 使用 `taskkill /PID <pid> /T /F`；POSIX 使用 `start_new_session=True` 与 `os.killpg`。超时或 `OSError` 回退 `proc.kill()`。stdout 读取或 `proc.wait()` 区域发生 `BaseException` 时先清理进程再继续抛错，覆盖 SSE 客户端断开。
+- **事件契约**：`/api/chat` 接收并透传 `turn_id`；取消后事件流以 `cancelled` 收尾，不伪造 `final`。`POST /api/chat/stop` 返回 stopping，未知 turn 404、空 turn 400。`_ACTIVE` 在 finally 中只删除同一 entry，避免误删新轮注册。
+- **界面 settling**：composer 发送/停止共用位置；停止请求与 SSE cancelled 都把运行工具转为 cancelled、清除 busy 和流式光标。用户主动停止不显示连接错误，也不把工具标成失败。

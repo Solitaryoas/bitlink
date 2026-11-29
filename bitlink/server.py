@@ -367,6 +367,9 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 config = dict(config_module.DEFAULTS)
             session_id = self._chat_sessions.get(chat_module.conversation_key(cwd))
 
+            turn_id = payload.get("turn_id")
+            if turn_id is not None and (not isinstance(turn_id, str) or not turn_id.strip()):
+                return self._send(400, {"error": "turn_id 必须是非空字符串"})
             model = payload.get("model")
             permission_mode = payload.get("permission_mode")
             attachments = payload.get("attachments") or []
@@ -399,7 +402,7 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 final, resolved = chat_module.run_turn(
                     config, cwd, session_id, user_text, emit,
                     model=model, permission_mode=permission_mode,
-                    extra_dirs=extra_dirs,
+                    extra_dirs=extra_dirs, turn_id=turn_id,
                 )
             except _ChatAborted:
                 return
@@ -412,6 +415,25 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
             if resolved:
                 self._chat_sessions[chat_module.conversation_key(cwd)] = resolved
             return
+
+        def _chat_stop(self):
+            """停止指定项目的一轮对话；只结束对应 turn 的 dsh 进程树。"""
+            allowed, reason = self._write_allowed()
+            if not allowed:
+                return self._send(403, {"error": "write.forbidden", "detail": reason})
+            try:
+                payload = self._read_body()
+            except ValueError as exc:
+                return self._send(400, {"error": str(exc)})
+            turn_id = payload.get("turn_id")
+            if not isinstance(turn_id, str) or not turn_id.strip():
+                return self._send(400, {"error": "turn_id 必须是非空字符串"})
+            project = self._find_project(payload.get("project") or "")
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project"})
+            if not chat_module.stop_turn(project["path"], turn_id):
+                return self._send(404, {"error": "chat.not_active", "detail": "这轮对话已经结束或不存在"})
+            return self._send(200, {"status": "stopping", "turn_id": turn_id})
 
         def _chat_upload(self):
             """附件上传：收原始字节，存到项目 _chat/attachments/ 下，回绝对路径。
@@ -457,6 +479,8 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 return self._task_action(task_id)
             if path == "/api/chat":
                 return self._chat()
+            if path == "/api/chat/stop":
+                return self._chat_stop()
             if path == "/api/chat/upload":
                 return self._chat_upload()
             if path != "/say":

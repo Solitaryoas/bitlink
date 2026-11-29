@@ -509,6 +509,17 @@ class ChatApiTest(unittest.TestCase):
         finally:
             conn.close()
 
+    def _stop(self, payload):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            conn.request("POST", "/api/chat/stop", body=body, headers={"Content-Type": "application/json"})
+            response = conn.getresponse()
+            raw = response.read().decode("utf-8")
+            return response.status, json.loads(raw)
+        finally:
+            conn.close()
+
     def _events(self, raw):
         types = []
         for block in raw.split("\n\n"):
@@ -623,9 +634,11 @@ class ChatApiTest(unittest.TestCase):
                 "text": "hi",
                 "model": "workbuddy/glm-5.4",
                 "permission_mode": "read-only",
+                "turn_id": "turn-server-1",
             })
         self.assertEqual(captured["model"], "workbuddy/glm-5.4")
         self.assertEqual(captured["permission_mode"], "read-only")
+        self.assertEqual(captured["turn_id"], "turn-server-1")
 
     def test_chat_composes_attachments_into_text(self):
         captured = {}
@@ -643,6 +656,24 @@ class ChatApiTest(unittest.TestCase):
             })
         self.assertIn(r"D:\tmp\a.png", captured["text"])
         self.assertIn("这是什么", captured["text"])
+
+
+    def test_chat_stop_calls_active_turn(self):
+        with mock.patch.object(server.chat_module, "stop_turn", return_value=True) as stop:
+            status, payload = self._stop({"project": self.data_dir, "turn_id": "turn-server-1"})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["status"], "stopping")
+        stop.assert_called_once_with(self.repo_dir, "turn-server-1")
+
+    def test_chat_stop_unknown_turn_is_404(self):
+        with mock.patch.object(server.chat_module, "stop_turn", return_value=False):
+            status, payload = self._stop({"project": self.data_dir, "turn_id": "missing"})
+        self.assertEqual(status, 404)
+        self.assertEqual(payload["error"], "chat.not_active")
+
+    def test_chat_rejects_empty_turn_id(self):
+        status, _ = self._chat({"project": self.data_dir, "text": "hi", "turn_id": " "})
+        self.assertEqual(status, 400)
 
 
 if __name__ == "__main__":

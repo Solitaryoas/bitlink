@@ -328,3 +328,12 @@ JSON 细节：
 - 事件类型：`session`（sessionId/cwd）、`status`（phase/turn/step/usage）、`tool_call`（callId/tool/input）、`tool_result`（callId/status/result）、`text`（流式文本片段）、`final`（reason/text）、`error`（message）、`stderr`（诊断行）。
 - 错误：缺 `text` → 400；缺/无法识别 `project` → `400 project.required`；跨机无 token → `403 write.forbidden`。
 - 同一项目的后续请求自动沿用上一轮的 dsh session（服务端内存缓存），实现多轮上下文。
+
+### 停止对话生成（2026-11-29，AC36）
+
+`POST /api/chat` 的 body 增加可选 `turn_id`（非空字符串）；Web 每轮生成独立 id。取消时事件流增加 `cancelled`（`{type, message}`）终态，连接在 `final` 或 `cancelled` 后关闭。
+
+`POST /api/chat/stop`，body：`{"project": "<path|data_dir|name>", "turn_id": "<当前轮 id>"}`。
+- 已定位活动轮次：200 `{ "status": "stopping", "turn_id": "..." }`，后端设置取消标记并清理 dsh 进程树。
+- 未知或已结束轮次：404 `chat.not_active`；空 `turn_id`：400；项目与写权限错误沿用 `/api/chat`。
+- 停止只针对 `(项目会话, turn_id)`，不取消同项目其它轮次。
