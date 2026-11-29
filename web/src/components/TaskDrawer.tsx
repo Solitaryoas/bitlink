@@ -4,6 +4,7 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { STATUS_META, verdictTone } from "./TaskCard";
 import { formatDuration, formatTime, parseBlockedBy } from "../lib/utils";
+import { ActionBar } from "./ActionBar";
 
 function scoreText(score?: number | null) {
   if (score === null || score === undefined) return "unknown";
@@ -75,7 +76,7 @@ export function TaskDrawer({
   taskId: string;
   onClose: () => void;
 }) {
-  const { detail, error, loading } = useTaskDetail(project, taskId);
+  const { detail, error, loading, refresh } = useTaskDetail(project, taskId);
   const task = detail?.task;
   const attempts = task?.attempts ?? [];
   const dependencies = parseBlockedBy(task?.blocked_by);
@@ -109,6 +110,8 @@ export function TaskDrawer({
                 {` · 尝试 ${task.attempt_count}/${task.max_attempts}`}
               </p>
             </div>
+
+            <ActionBar project={project} task={task} onChanged={refresh} />
 
             <div className="flex flex-wrap gap-1.5">
               <Badge tone="neutral">契约 v{task.plan_schema_version ?? "—"}</Badge>

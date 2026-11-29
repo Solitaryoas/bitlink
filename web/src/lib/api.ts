@@ -155,6 +155,7 @@ export function useTaskDetail(project: ProjectEntry | null, taskId: string | nul
   const [detail, setDetail] = useState<{ task: Task & { attempts: Attempt[] } } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
   const requestId = useRef(0);
 
   useEffect(() => {
@@ -181,7 +182,51 @@ export function useTaskDetail(project: ProjectEntry | null, taskId: string | nul
       .finally(() => {
         if (current === requestId.current) setLoading(false);
       });
-  }, [project, taskId]);
+  }, [project, taskId, refreshKey]);
 
-  return { detail, error, loading };
+  const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
+
+  return { detail, error, loading, refresh };
+}
+
+export type TaskAction = "cancel" | "retry" | "approve" | "reject";
+
+/**
+ * 人工干预动作。
+ *
+ * 成功后不自己改本地状态：刷新详情，看板由 SSE 推来的新快照更新——
+ * 本地乐观更新一旦和服务端不一致，界面就会长期说谎。
+ */
+export function useTaskAction(project: ProjectEntry | null, taskId: string | null) {
+  const [pending, setPending] = useState<TaskAction | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<TaskAction | null>(null);
+
+  const run = useCallback(
+    async (action: TaskAction, extra: { reason?: string; note?: string } = {}) => {
+      if (!project || !taskId) return false;
+      setPending(action);
+      setError(null);
+      setDone(null);
+      try {
+        const response = await fetch(`/api/tasks/${encodeURIComponent(taskId)}/actions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, project: project.data_dir, ...extra }),
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.detail || payload.error || `HTTP ${response.status}`);
+        setDone(action);
+        return true;
+      } catch (exc) {
+        setError((exc as Error).message);
+        return false;
+      } finally {
+        setPending(null);
+      }
+    },
+    [project, taskId],
+  );
+
+  return { run, pending, error, done };
 }

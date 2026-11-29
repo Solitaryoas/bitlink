@@ -236,3 +236,23 @@ P2 第三条：启动时会警告 bypass 失去沙箱，但事后无法核对某
 - 全量 `Ran 356 tests in 162.805s`、`OK (skipped=1)`，新增 17 条（快照 8、服务 4、静态托管 5）。
 - 真实链路：`bitlink add` 加一张卡，已打开的页面在 1 秒内出现新卡（脚本直连 SSE 断言，不靠肉眼）；用 headless Chrome 截图确认看板与抽屉渲染。
 - 仍未做：看板只读，不支持拖拽改状态或审批；项目很多时每秒轮询各库会有可观 IO。
+
+## 第十三轮增量（2026-11-29）：看板从只读变成可写
+
+改了什么：
+
+- 新增 `bitlink/actions.py`：四个动作（`cancel` / `retry` / `approve` / `reject`）的前置状态、目标状态、事件记录集中在一处；CLI 四个命令变薄封装，服务器与前端共用同一份实现。
+- 新增 `POST /api/tasks/<id>/actions`：回环地址直接放行，其它来源要求 `X-BitLink-Token` 且服务端配了 `serve.token`。错误码 `400 project.required` / `action.unknown`、`403 write.forbidden`、`404 tasks.not_found`、`409 state.not_allowed`、`500 internal`。
+- 新增 `serve.token` 配置；绑非回环地址又没配 token 时启动即警告。
+- 前端新增 `ActionBar`：抽屉里按状态显示按钮，打回必填原因、取消二次确认；动作成功后不做乐观更新，由 SSE 快照刷新。
+- 契约 AC26；api-docs 增加写入口与错误码表；知识沉淀「信任边界画在连接层」。
+
+验证：
+
+- `Ran 373 tests in 157.997s` / `OK (skipped=1)`（新增 17 条）。
+- 真实服务验证：`cancel` 回 200 且库里 `events` 记 `actor=human`；`approve` 对 `cancelled` 回 409；未知动作 400；缺 `project` 400 且状态不变；headless Chrome 截图确认抽屉里的四个按钮。
+
+与上一轮的差异：
+
+- 看板不再是纯只读客户端——`bitlink serve` 现在有两个写入口（`POST /say` 与 `POST /api/tasks/<id>/actions`），api-docs 的「全部只读」表述已改。
+- 人工动作从「只能命令行」变成「命令行与看板等价」，两条路走同一个 `actions.apply_action`，不会出现两边行为不一致。

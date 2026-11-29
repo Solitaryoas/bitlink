@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
 from bitlink import dashboard as dashboard_module
+from bitlink import db as db_module
 from bitlink import hub as hub_module
 from bitlink import live as live_module
 
@@ -68,11 +69,25 @@ def _json_bytes(payload):
     return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
 
-def make_handler(store, watcher=None, web_root=None):
+def _is_loopback(address):
+    """回环地址判定：只有同机客户端才允许不带 token 写。"""
+    if not address:
+        return False
+    host = address[0] if isinstance(address, tuple) else str(address)
+    host = host.split("%", 1)[0]
+    if host in ("127.0.0.1", "::1", "localhost"):
+        return True
+    if host.startswith("::ffff:"):
+        host = host[len("::ffff:") :]
+    return host.startswith("127.")
+
+
+def make_handler(store, watcher=None, web_root=None, auth_token=None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "BitLinkHub/1.0"
         _watcher = watcher
         _web_root = web_root
+        _auth_token = auth_token
 
         def log_message(self, fmt, *args):  # 不往 stderr 刷访问日志
             return
@@ -248,8 +263,60 @@ def make_handler(store, watcher=None, web_root=None):
             except Exception:  # noqa: BLE001 - 同上，兜成 500 JSON
                 self._send_internal_error()
 
+        def _write_allowed(self):
+            """同机客户端直接放行；跨机必须带 token，且服务端确实配了 token。"""
+            if _is_loopback(self.client_address):
+                return True, ""
+            if not self._auth_token:
+                return False, "服务绑在非回环地址但没配 serve.token，写操作已拒绝"
+            provided = self.headers.get("X-BitLink-Token") or ""
+            if provided == self._auth_token:
+                return True, ""
+            return False, "缺少或错误的 X-BitLink-Token"
+
+        def _task_action(self, task_id):
+            allowed, reason = self._write_allowed()
+            if not allowed:
+                return self._send(403, {"error": "write.forbidden", "detail": reason})
+            try:
+                payload = self._read_body()
+            except ValueError as exc:
+                return self._send(400, {"error": str(exc)})
+            action = payload.get("action")
+            if not isinstance(action, str) or not action:
+                return self._send(400, {"error": "action 必须是非空字符串"})
+            note = payload.get("note") or ""
+            reason_text = payload.get("reason") or ""
+            if not isinstance(note, str) or not isinstance(reason_text, str):
+                return self._send(400, {"error": "note/reason 必须是字符串"})
+
+            project = self._find_project((payload.get("project") or ""))
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project"})
+            try:
+                conn = db_module.connect(project["data_dir"])
+            except Exception:  # noqa: BLE001 - 库打不开是环境问题，兜成 500
+                return self._send_internal_error()
+            try:
+                from bitlink import actions as actions_module
+
+                repo = db_module.Repository(conn)
+                try:
+                    result = actions_module.apply_action(
+                        repo, task_id, action, reason=reason_text, note=note
+                    )
+                except actions_module.ActionError as exc:
+                    code = 404 if exc.code == "tasks.not_found" else 409 if exc.code == "state.not_allowed" else 400
+                    return self._send(code, {"error": exc.code, "detail": exc.message})
+            finally:
+                conn.close()
+            return self._send(200, {"result": result})
+
         def _handle_post(self):
             path = self.path.split("?", 1)[0].rstrip("/") or "/"
+            if path.startswith("/api/tasks/") and path.endswith("/actions"):
+                task_id = path[len("/api/tasks/") : -len("/actions")]
+                return self._task_action(task_id)
             if path != "/say":
                 return self._send(404, {"error": "not_found"})
             try:
@@ -268,12 +335,12 @@ def make_handler(store, watcher=None, web_root=None):
     return Handler
 
 
-def make_server(store, router, host="127.0.0.1", port=8788, watcher=None, web_root=None):
+def make_server(store, router, host="127.0.0.1", port=8788, watcher=None, web_root=None, auth_token=None):
     if watcher is None:
         watcher = live_module.Watcher().start()
     if web_root is None:
         web_root = live_module.static_root()
-    handler = make_handler(store, watcher=watcher, web_root=web_root)
+    handler = make_handler(store, watcher=watcher, web_root=web_root, auth_token=auth_token)
     server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
     worker = Worker(store, router).start()
@@ -282,8 +349,8 @@ def make_server(store, router, host="127.0.0.1", port=8788, watcher=None, web_ro
     return server
 
 
-def serve(store, router, host="127.0.0.1", port=8788, web_root=None):
-    server = make_server(store, router, host, port, web_root=web_root)
+def serve(store, router, host="127.0.0.1", port=8788, web_root=None, auth_token=None):
+    server = make_server(store, router, host, port, web_root=web_root, auth_token=auth_token)
     try:
         server.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:

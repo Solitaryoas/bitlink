@@ -12,6 +12,7 @@ import sys
 import time
 
 from bitlink import cards as cards_module
+from bitlink import actions as actions_module
 from bitlink import config as config_module
 from bitlink import db
 from bitlink import hub as hub_module
@@ -46,20 +47,10 @@ COMMANDS = (
     "lessons",
 )
 
-CANCELLABLE = [
-    db.STATUS_READY,
-    db.STATUS_RUNNING,
-    db.STATUS_REVIEW,
-    db.STATUS_FAILED,
-    db.STATUS_BLOCKED,
-]
-RETRYABLE = [db.STATUS_FAILED, db.STATUS_BLOCKED, db.STATUS_REVIEW]
-REJECTABLE = [
-    db.STATUS_READY,
-    db.STATUS_BLOCKED,
-    db.STATUS_FAILED,
-    db.STATUS_REVIEW,
-]
+# 状态机只有一份：CLI 与看板共用 actions.py 里的定义与实现
+CANCELLABLE = actions_module.CANCELLABLE
+RETRYABLE = actions_module.RETRYABLE
+REJECTABLE = actions_module.REJECTABLE
 
 
 class CliError(Exception):
@@ -468,56 +459,38 @@ def _evidence_note(report_path):
     return f"evidence={len(payload['evidence'])} 条，不可复核（缺命令或退出码）"
 
 
-def _manual_transition(args, expect, to, event_type, payload=None, **fields):
+_ACTION_EXIT = {
+    "action.unknown": EXIT_INPUT,
+    "tasks.not_found": EXIT_ENV,
+    "state.not_allowed": EXIT_STATE,
+}
+
+
+def _run_action(args, action, reason="", note=""):
     config, repo = _open_repository(args)
     try:
-        task = _require_task(repo, args.task_id)
-        changed = repo.transition(args.task_id, expect, to, **fields)
-        if not changed:
-            raise CliError(
-                EXIT_STATE,
-                f"任务当前状态为 {task['status']}，不允许 {event_type}",
-            )
-        repo.record_event(args.task_id, "human", event_type, payload)
+        actions_module.apply_action(repo, args.task_id, action, reason=reason, note=note)
+    except actions_module.ActionError as exc:
+        raise CliError(_ACTION_EXIT.get(exc.code, EXIT_STATE), exc.message) from exc
     finally:
         repo.close()
     return EXIT_OK
 
 
 def cmd_cancel(args):
-    return _manual_transition(
-        args, CANCELLABLE, db.STATUS_CANCELLED, "cancel", block_reason=None
-    )
+    return _run_action(args, "cancel")
 
 
 def cmd_retry(args):
-    return _manual_transition(
-        args, RETRYABLE, db.STATUS_READY, "retry", payload=None, block_reason=None
-    )
+    return _run_action(args, "retry")
 
 
 def cmd_approve(args):
-    payload = {"note": args.note} if args.note else None
-    return _manual_transition(
-        args,
-        [db.STATUS_REVIEW],
-        db.STATUS_DONE,
-        "approve",
-        payload=payload,
-        block_reason=None,
-    )
+    return _run_action(args, "approve", note=getattr(args, "note", ""))
 
 
 def cmd_reject(args):
-    reason = args.reason or ""
-    return _manual_transition(
-        args,
-        REJECTABLE,
-        db.STATUS_READY,
-        "reject",
-        payload={"reason": reason},
-        block_reason=None,
-    )
+    return _run_action(args, "reject", reason=getattr(args, "reason", ""))
 
 
 def cmd_daemon(args):
@@ -560,9 +533,18 @@ def cmd_serve(args):
     router = router_module.Router(
         store, codex=_codex_command(), projects_provider=lambda: _projects_for(args)
     )
+    try:
+        token = (config_module.load_config(args.project, args.data_dir).get("serve") or {}).get("token")
+    except config_module.ConfigError:
+        token = None
+    if args.host not in ("127.0.0.1", "localhost", "::1") and not token:
+        print(
+            "警告：服务绑在非回环地址但 serve.token 未配置，看板写操作会被拒绝",
+            flush=True,
+        )
     print(f"中枢服务已启动：http://{args.host}:{args.port}", flush=True)
     try:
-        server_module.serve(store, router, host=args.host, port=args.port)
+        server_module.serve(store, router, host=args.host, port=args.port, auth_token=token)
     except OSError as exc:
         raise CliError(EXIT_ENV, f"中枢服务启动失败：{exc}") from exc
     finally:

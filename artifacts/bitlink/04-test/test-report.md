@@ -313,3 +313,22 @@ OK (skipped=1)
 ### 当前基线（第十一轮后）
 
 `Ran 356 tests in 162.805s`、`OK (skipped=1)`；数据库 schema v8 不变；前端构建 `pnpm build` 产出 `web/dist`（JS 268 KB / gzip 83 KB，CSS 34 KB / gzip 6 KB）。
+
+### 看板写操作（AC26）的用例映射
+
+全量 `Ran 373 tests in 157.997s` / `OK (skipped=1)`（上一轮 356 → 新增 17）。
+
+| 契约 | 用例 | 防的回归 |
+| --- | --- | --- |
+| 四个动作各自的前置状态与目标状态 | `tests/unit/test_actions.py::test_actions_target_states_are_known` | 动作表被改坏导致落到非法状态 |
+| cancel / retry 清掉 `block_reason` | `test_cancel_clears_block_reason`、`test_retry_clears_block_reason` | 重试后卡还带着上一轮的阻塞原因 |
+| approve / reject 的事件带 note / reason | `test_approve_records_event_with_note`、`test_reject_records_event_with_reason` | 人工判断的上下文丢失（慢环回流靠它） |
+| 状态不允许时拒绝 | `test_approve_on_ready_is_rejected`、`test_cancel_done_is_rejected` | 绕过状态机硬改 |
+| 未知 task / 未知动作 | `test_unknown_task_is_rejected`、`test_unknown_action_is_rejected` | 错误被当成成功 |
+| 回环地址免 token 可写 | `test_server.py::test_loopback_write_is_allowed_without_token` | 本地自己被自己的鉴权挡住 |
+| 状态不匹配 409、未知动作 400、未知卡 404 | `test_state_mismatch_is_conflict`、`test_unknown_action_is_bad_request`、`test_unknown_task_is_404` | 错误码与 api-docs 不一致 |
+| 缺 `project` 400 且不写库 | `test_missing_project_is_rejected_before_writing` | 写操作落到错误的库 |
+| 跨机无 token 403 且不写库 | `test_remote_client_without_token_is_forbidden` | 同网段随手打开的浏览器就能改状态 |
+| 跨机带 token 200 | `test_remote_client_with_token_is_allowed` | 配了 token 却用不了 |
+| 服务端没配 token 时跨机一律 403 | `test_remote_client_is_forbidden_when_server_has_no_token` | 「没配 token」被解释成「不需要 token」 |
+| 回环判定本身 | `LoopbackTest::test_loopback_variants` | `::1` / `::ffff:127.0.0.1` / 私网地址判错 |

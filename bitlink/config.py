@@ -30,6 +30,9 @@ DEFAULTS = {
     # .gitignore 忽略的依赖目录，不装依赖 agent 跑不了构建和测试。
     "worktree": {"setup_command": None, "setup_timeout_seconds": 900},
     "dashboard": {"port": 8787},
+    # token：`bitlink serve` 绑到非回环地址时必须配置，写操作要带
+    # `X-BitLink-Token`；只绑 127.0.0.1 时可不配（同机进程视为可信）。
+    "serve": {"token": None},
 }
 
 

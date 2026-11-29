@@ -295,7 +295,27 @@ JSON 细节：
 - `stats` 与 `GET /api/stats`、`bitlink stats` 同一份实现（`dashboard.summary_stats`）。
 - 单个项目库不可读时该项目的 `error` 有值、`tasks` 为空，其余项目不受影响；接口仍是 200。
 
+只读之外唯一可写入口（2026-11-29，AC26）：
+
+| 入口 | 说明 |
+| --- | --- |
+| `POST /api/tasks/<id>/actions` | 人工干预：body `{action, project, reason?, note?}`，`action` ∈ `cancel / retry / approve / reject`；成功回 200 `{result:{task_id,action,from,to}}` |
+
+错误一律是 `{error, detail}`：
+
+| 状态码 | `error` | 触发 |
+| --- | --- | --- |
+| 400 | `project.required` | 缺 `project` 或识别不到；**不写库** |
+| 400 | `action.unknown` | 动作名不在四个之内（`detail` 列出可选值） |
+| 403 | `write.forbidden` | 来源不是回环地址，且未带 `X-BitLink-Token` 或服务端没配 `serve.token` |
+| 404 | `tasks.not_found` | 卡不存在 |
+| 409 | `state.not_allowed` | 当前状态不允许该动作（`detail` 带当前状态与动作名） |
+| 500 | `internal` | 未预期异常（不把 traceback 漏给客户端） |
+
+授权口径：写操作的边界画在连接层，不看 body 里的自述身份。回环地址（`127.0.0.0/8`、`::1`、`::ffff:127.0.0.1`）直接放行；其它来源必须在 `config.json` 里配 `serve.token`，请求带同名头才算数。服务绑非回环地址又没配 token 时，`bitlink serve` 启动会打印警告，此时所有跨机写操作都会被拒——宁可不能用，也不要不设防地能用。
+
 前端行为约定：
 - 连接态三档：`connecting` / `live` / `offline`（EventSource 自身重连，`offline` 时界面显示并给「重连」按钮）。
 - `?sse=0` 改为 2 秒轮询 `GET /api/board`，用于代理掐断长连接的场景。
 - `?project=<path>` 与 `?task=<id>` 支持深链：换项目、看某张卡都能直接给链接（选择同时记进 `localStorage`）。
+- 抽屉里的动作栏按状态给按钮，打回必须填原因、取消要点两次；动作成功后不本地改状态，等 SSE 推来的新快照，失败把服务端 `detail` 原样显示。

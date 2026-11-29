@@ -360,3 +360,25 @@ bitlink say "这个仓库现在有几个任务卡？" --project <该仓库>
 | 是否阻断 bypass | 否，刻意不阻断：Windows 沙箱服务写出的产物 ACL 读不到，bypass 常是唯一可跑选项；改为让代价可见 |
 
 边界留档：沙箱模式取配置原值，不自造枚举；每条 attempt 各记各的，任务级聚合会掩盖同卡内的模式变化。
+
+## 第十三轮（增量）：看板写操作（2026-11-29）
+
+范围：`bitlink/actions.py`（新增）、`bitlink/server.py` 的动作端点与授权、`bitlink/cli.py` 的动作命令薄封装、`web/src/components/ActionBar.tsx`（新增）与 `web/src/lib/api.ts` 的 `useTaskAction`。
+
+结论：无阻断问题；自审发现并当场修掉 1 条，留档 2 条。
+
+| 编号 | 位置 | 问题 | 处理 |
+| --- | --- | --- | --- |
+| P1 | `bitlink/server.py` `_task_action` | 缺 `project` 时若先迁移状态再解析项目，会写错库 | 先解析项目、再判动作与状态；单测 `test_missing_project_is_rejected_before_writing` 固定「400 且状态不变」 |
+| P2-1 | `bitlink/actions.py` `ACTIONS` | `reject` 的目标状态依赖是否超预算，表里只写了 `ready` | 目标状态在 `daemon._apply_rejection` 侧决定（既有逻辑），`actions` 只描述人工打回；表注释已说明 |
+| P2-2 | `bitlink/cli.py` 四个动作命令 | 仍各自做 `repo.close()` 等收尾 | 保留：命令层负责资源生命周期，动作层只负责语义 |
+
+已核查无问题：
+- 四个动作在 CLI 与 HTTP 两条路上走同一个 `apply_action`，不会出现行为分叉。
+- 授权判定只看 `self.client_address`，不看 body 里的自述字段。
+- 动作成功后 `record_event` 与 `transition` 在同一连接、同一事务边界内。
+- 前端 `useTaskAction` 不在本地改状态，SSE 断开时也不会显示未落库的状态。
+
+验证探针：
+- `tests/unit/test_actions.py` 8 条、`tests/unit/test_server.py::TaskActionTest` 8 条、`LoopbackTest` 1 条。
+- 真实服务：`cancel` → 200 且 `events` 有 `actor=human`；`approve` 对 `cancelled` → 409；未知动作 → 400；缺 `project` → 400 且状态不变。

@@ -182,6 +182,171 @@ class ServerTest(unittest.TestCase):
         self.assertIn("OperationalError", self.httpd.worker.last_error)
 
 
+class TaskActionTest(unittest.TestCase):
+    """写操作：同机放行，跨机必须带 token；状态不匹配不猜意图。"""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="bitlink-home-")
+        patcher = mock.patch.dict(os.environ, {hub.HOME_ENV: self.home})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(shutil.rmtree, self.home, True)
+
+        self.repo_dir = tempfile.mkdtemp(prefix="bitlink-action-repo-")
+        self.addCleanup(shutil.rmtree, self.repo_dir, True)
+        self.data_dir = os.path.join(self.home, "act001")
+        os.makedirs(self.data_dir)
+        conn = db.connect(self.data_dir)
+        db.migrate(conn)
+        conn.execute("INSERT INTO meta(key, value) VALUES('project_root', ?)", (self.repo_dir,))
+        conn.close()
+
+        self.store = hub.HubStore.open()
+        self.httpd = server.make_server(
+            self.store, StubRouter(self.store), port=0, web_root=None, auth_token="s3cret"
+        )
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(
+            target=self.httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+        )
+        self.thread.start()
+
+        self.repo = db.Repository(db.connect(self.data_dir))
+        self.addCleanup(self._cleanup)
+
+    def _cleanup(self):
+        self.httpd.shutdown()
+        self.httpd.worker.stop()
+        self.httpd.watcher.stop()
+        self.httpd.server_close()
+        self.store.close()
+        self.repo.close()
+
+    def _card(self, task_id="a1"):
+        self.repo.create_cards(
+            [
+                {
+                    "id": task_id,
+                    "title": "卡",
+                    "description": "描述",
+                    "acceptance": "test -f README.md",
+                    "blocked_by": [],
+                    "max_attempts": 3,
+                    "timeout_seconds": None,
+                }
+            ]
+        )
+        return task_id
+
+    def _action(self, task_id, payload, token=None):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["X-BitLink-Token"] = token
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.request(
+                "POST",
+                "/api/tasks/%s/actions" % task_id,
+                body=body,
+                headers=headers,
+            )
+            response = conn.getresponse()
+            return response.status, json.loads(response.read().decode("utf-8"))
+        finally:
+            conn.close()
+
+    def test_loopback_write_is_allowed_without_token(self):
+        task_id = self._card()
+        status, payload = self._action(
+            task_id, {"action": "cancel", "project": self.repo_dir}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["result"]["to"], db.STATUS_CANCELLED)
+        self.assertEqual(self.repo.get_task(task_id)["status"], db.STATUS_CANCELLED)
+
+    def test_state_mismatch_is_conflict(self):
+        task_id = self._card()
+        status, payload = self._action(
+            task_id, {"action": "approve", "project": self.repo_dir}
+        )
+        self.assertEqual(status, 409)
+        self.assertEqual(payload["error"], "state.not_allowed")
+
+    def test_unknown_action_is_bad_request(self):
+        task_id = self._card()
+        status, payload = self._action(
+            task_id, {"action": "explode", "project": self.repo_dir}
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"], "action.unknown")
+
+    def test_unknown_task_is_404(self):
+        status, payload = self._action(
+            "nope", {"action": "cancel", "project": self.repo_dir}
+        )
+        self.assertEqual(status, 404)
+        self.assertEqual(payload["error"], "tasks.not_found")
+
+    def test_missing_project_is_rejected_before_writing(self):
+        task_id = self._card()
+        status, payload = self._action(task_id, {"action": "cancel"})
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"], "project.required")
+        self.assertEqual(self.repo.get_task(task_id)["status"], db.STATUS_READY)
+
+    def test_remote_client_without_token_is_forbidden(self):
+        task_id = self._card()
+        with mock.patch.object(server, "_is_loopback", return_value=False):
+            status, payload = self._action(
+                task_id, {"action": "cancel", "project": self.repo_dir}
+            )
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["error"], "write.forbidden")
+        self.assertEqual(self.repo.get_task(task_id)["status"], db.STATUS_READY)
+
+    def test_remote_client_with_token_is_allowed(self):
+        task_id = self._card()
+        with mock.patch.object(server, "_is_loopback", return_value=False):
+            status, _ = self._action(
+                task_id, {"action": "cancel", "project": self.repo_dir}, token="s3cret"
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(self.repo.get_task(task_id)["status"], db.STATUS_CANCELLED)
+
+    def test_remote_client_is_forbidden_when_server_has_no_token(self):
+        task_id = self._card()
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.store.close()
+        self.store = hub.HubStore.open()
+        self.httpd = server.make_server(
+            self.store, StubRouter(self.store), port=0, web_root=None, auth_token=None
+        )
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(
+            target=self.httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+        )
+        self.thread.start()
+        with mock.patch.object(server, "_is_loopback", return_value=False):
+            status, payload = self._action(
+                task_id, {"action": "cancel", "project": self.repo_dir}, token="anything"
+            )
+        self.assertEqual(status, 403)
+        self.assertIn("serve.token", payload["detail"])
+
+
+class LoopbackTest(unittest.TestCase):
+    def test_loopback_variants(self):
+        self.assertTrue(server._is_loopback(("127.0.0.1", 5000)))
+        self.assertTrue(server._is_loopback(("::1", 5000, 0, 0)))
+        self.assertTrue(server._is_loopback(("127.0.0.9", 5000)))
+        self.assertTrue(server._is_loopback(("::ffff:127.0.0.1", 5000)))
+        self.assertFalse(server._is_loopback(("192.168.1.10", 5000)))
+        self.assertFalse(server._is_loopback(("10.0.0.2", 5000)))
+        self.assertFalse(server._is_loopback(None))
+
+
 class StaticSiteTest(unittest.TestCase):
     """`web/dist` 存在时 `/` 就是看板；不存在时退回 JSON 404，不能 500。"""
 

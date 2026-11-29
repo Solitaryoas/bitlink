@@ -465,3 +465,29 @@ OK (skipped=1)
 - **不让前端写**：所有连接都是 `mode=ro`，拖拽改状态、审批这类写操作等「谁有权改」定下来再做。
 
 验证：全量测试通过（新增 13 条）；真 codex 无关，但用真实项目库跑通了「`bitlink add` 加卡 → 已打开的页面 1 秒内出现新卡」与抽屉读取 `attempts`；headless Chrome 截图确认看板与抽屉渲染。
+
+## 增量修正：看板写操作（2026-11-29，AC26）
+
+看板此前只读：状态由 daemon 推进，人只能在命令行 `cancel/retry/approve/reject`。这一轮把同样四个动作搬到抽屉里，并把信任边界定在连接层。
+
+| 文件 | 改动 |
+| --- | --- |
+| `bitlink/actions.py`（新增） | `ACTIONS`（四个动作各自的状态前置与目标状态）、`ActionError`（`action.unknown` / `tasks.not_found` / `state.not_allowed`）、`apply_action(repo, task_id, action, reason, note)`——状态迁移 + `record_event(task_id, "human", action, payload)` 一次完成 |
+| `bitlink/cli.py` | 三个状态集合从 cli 迁到 `actions`；`_manual_transition` 换成 `_run_action`，四个命令变薄封装，错误码映射 `action.unknown → 2`、`tasks.not_found → 3`、`state.not_allowed → 4` |
+| `bitlink/server.py` | `POST /api/tasks/<id>/actions`；`_is_loopback()`（含 `::ffff:127.0.0.1` 与 `%zone`）；`_write_allowed()`——回环放行，其它来源要求 `X-BitLink-Token` 且服务端配了 token |
+| `bitlink/config.py` | `serve.token`（默认 `null`） |
+| `bitlink/cli.py` `cmd_serve` | 绑非回环地址又没配 token 时启动即警告，并把 token 传给 `server.serve` |
+| `web/src/components/ActionBar.tsx`（新增） | 按状态给按钮；打回展开必填原因；取消两次点击；错误显示服务端 `detail` |
+| `web/src/lib/api.ts` | `useTaskDetail` 增加 `refresh()`；新增 `useTaskAction()`——成功后不做乐观更新，由 SSE 快照刷新 |
+
+几个决定：
+
+1. **动作可用性由状态决定，不由前端猜**。前端只按状态隐藏按钮，真正的判定在 `repo.transition(expect=[...])`，不匹配回 `409`。两处都写一遍是故意的：前端隐藏是为了不让人点错，后端拒绝是为了不被绕过。
+2. **打回必须带原因**。打回归因会进 `review_category` 之外的自由文本字段并随事件留存，慢环回流靠它；允许空原因等于把这条通道关掉。
+3. **写权限不做身份系统**。本地单人工具加一套登录只会把复杂度转移到用户身上，而真正的边界是「谁能连到这个端口」。回环放行 + 跨机要 token，足够挡住局域网里随手打开的浏览器。
+4. **前端不做乐观更新**。动作成功后本地改状态在 SSE 正常情况下更「跟手」，但一旦服务端拒绝或状态已被 daemon 改走，界面就会长期显示一个不存在的状态；宁可慢半秒。
+
+验证：
+- `Ran 373 tests in 157.997s` / `OK (skipped=1)`（新增 17 条：`test_actions` 8、`test_server.TaskActionTest` 8、`LoopbackTest` 1）。
+- 真实服务（`127.0.0.1:8788`）跑通：临时项目加卡 → `POST .../actions {action: cancel}` 回 `200 {"result":{...,"from":"ready","to":"cancelled"}}` 且库里 `events` 有 `actor=human, type=cancel`；`approve` 对 `cancelled` 回 `409 state.not_allowed`；未知动作回 `400 action.unknown`；缺 `project` 回 `400 project.required` 且状态不变。
+- headless Chrome 截图确认 `review` 状态的抽屉显示「通过 / 打回 / 重试 / 取消」。
