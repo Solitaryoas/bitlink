@@ -9,6 +9,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
 from bitlink import dashboard as dashboard_module
+from bitlink import chat as chat_module
+from bitlink import config as config_module
 from bitlink import db as db_module
 from bitlink import hub as hub_module
 from bitlink import live as live_module
@@ -18,9 +20,12 @@ MAX_BODY = 64 * 1024
 SSE_HEARTBEAT_SECONDS = 15
 
 
+class _ChatAborted(Exception):
+    """客户端断开 SSE 连接时用来中止对话流。"""
+
+
 class Worker:
     """串行消费 messages 表；一条消息从判定到执行结束才处理后一条。"""
-
     def __init__(self, store, router, interval=WORKER_INTERVAL):
         self.store = store
         self.router = router
@@ -88,6 +93,7 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
         _watcher = watcher
         _web_root = web_root
         _auth_token = auth_token
+        _chat_sessions = {}  # 每个项目的 dsh session id，跨请求续多轮
 
         def log_message(self, fmt, *args):  # 不往 stderr 刷访问日志
             return
@@ -332,11 +338,66 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 conn.close()
             return self._send(200, {"result": result})
 
+        def _chat(self):
+            """对话：读一条用户消息，用 dsh headless 跑一轮，SSE 逐事件回推。"""
+            allowed, reason = self._write_allowed()
+            if not allowed:
+                return self._send(403, {"error": "write.forbidden", "detail": reason})
+            try:
+                payload = self._read_body()
+            except ValueError as exc:
+                return self._send(400, {"error": str(exc)})
+            text = (payload.get("text") or "").strip()
+            if not text:
+                return self._send(400, {"error": "text 不能为空"})
+            project = self._find_project(payload.get("project") or "")
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project"})
+            cwd = project["path"]
+            try:
+                config = config_module.load_config(cwd)
+            except Exception:  # noqa: BLE001 - 配置读不到就用默认（chat 段一定有默认值）
+                config = dict(config_module.DEFAULTS)
+            session_id = self._chat_sessions.get(chat_module.conversation_key(cwd))
+
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+
+            def emit(event):
+                body = json.dumps(event, ensure_ascii=False)
+                try:
+                    self.wfile.write(
+                        ("event: %s\ndata: %s\n\n" % (event.get("type", "message"), body)).encode("utf-8")
+                    )
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    raise _ChatAborted()
+
+            try:
+                final, resolved = chat_module.run_turn(config, cwd, session_id, text, emit)
+            except _ChatAborted:
+                return
+            except Exception as exc:  # noqa: BLE001 - 对话失败要如实回给前端
+                try:
+                    emit({"type": "error", "message": str(exc)})
+                except _ChatAborted:
+                    pass
+                return
+            if resolved:
+                self._chat_sessions[chat_module.conversation_key(cwd)] = resolved
+            return
+
         def _handle_post(self):
             path = self.path.split("?", 1)[0].rstrip("/") or "/"
             if path.startswith("/api/tasks/") and path.endswith("/actions"):
                 task_id = path[len("/api/tasks/") : -len("/actions")]
                 return self._task_action(task_id)
+            if path == "/api/chat":
+                return self._chat()
             if path != "/say":
                 return self._send(404, {"error": "not_found"})
             try:

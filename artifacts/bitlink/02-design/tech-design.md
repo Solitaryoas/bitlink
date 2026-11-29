@@ -490,3 +490,16 @@ payload 在库里是 JSON 字符串，接口解码成对象返回；解不出来
 ### 详情整页化（AC32）
 
 详情从叠加抽屉改为内容区整页（`App` 在选中任务时用 `<TaskDetail>` 替掉 `<Sidebar>+内容区`）。抽屉的问题是小屏上盖住看板、事件流只能看一条。整页后左主区可滚动、右属性栏钉住动作按钮，长事件流不再挤。`TaskDrawer` 保留为 `export { TaskDetail as TaskDrawer }` 的兼容壳，避免旧 import 断。
+
+### 增量设计：对话页（2026-11-29，AC33）
+
+**目标**：复刻 Orca 接入 agent 后的对话页——消息气泡 + 工具卡片 + 输入框，对着当前项目仓库真跑 agent。
+
+**后端 `bitlink/chat.py`**：`build_command(config, cwd, session_id, user_text)` 拼 `dsh --patch <yml> --profile headless --json --approval-policy never [--session-id id] <text>`；`run_turn(...)` 用 `subprocess.Popen` 跑子进程，逐行读 stdout 的 NDJSON，回调 `emit(dict)`，返回 `(final, resolved_session)`。关键点：
+- `--session-id` **首轮不能给**（dsh 要求续一个已存在的会话，给新 id 报 "does not exist"）；首轮省略，从 `session` 事件取回真实 id，服务端按项目路径缓存，后续轮带上。
+- 默认模型用 `--patch` 覆盖 `agent-default-model` 为 `magpie / workbuddy/deepseek-v4.1-flash`（本机网关免 key），因为 headless 刻意禁用凭据服务、默认的 deepseek-official 会缺 key。
+- `dsh` 在 Windows 是 `dsh.cmd`，`Popen` 必须拿完整路径（`shutil.which` 返回它）。
+
+**服务端**：`POST /api/chat`（body `{project, text}`）校验项目后，直接以 `text/event-stream` 逐事件回推，`Connection: close` 让流式响应在 final 后正常结束（否则客户端 `read()` 一直等 EOF）。session id 存在 `Handler._chat_sessions`（按 realpath 归一）。
+
+**前端 `Chat.tsx`**：`fetch` POST + `ReadableStream` 读 SSE（EventSource 只能 GET）。按事件类型更新最后一条助手消息：text 追加、tool_call 追加卡片、tool_result 按 callId 更新卡片状态与输出、error 显示错误条。工具卡片可点开看命令与输出。

@@ -555,3 +555,11 @@ OK (skipped=1)
 
 1. 详情深链 `?task=&project=` 原本会被「最近活跃项目」覆盖 → `activePath` 初值改为 `rememberedProject()`（先读 `?project=`）；并把详情从叠加抽屉改成内容区整页。
 2. 事件类型表覆盖的键与 daemon 实际写入的 type 不一致（写的是 `claimed/done/failed/rejected/blocked/interrupted` 及 `*_transition_missed`）→ 补齐 `EVENT_LABELS`，payload 摘要额外识别 `attempt_no`（「第 N 次」）与 `commit`（「提交 xxxxxxxx」）。
+
+### 对话页（2026-11-29，AC33）
+
+1. 新增 `bitlink/chat.py`：封装 `dsh headless`，NDJSON→事件回调；修了两个真实坑——①`--session-id` 只能续已存在会话，首轮必须省略并回填 id；②Windows 上 `dsh` 是 `.cmd`，Popen 要完整路径。
+2. `bitlink/server.py`：新增 `POST /api/chat`，SSE 逐事件回推，`Connection: close` + `close_connection=True` 收尾；每个项目缓存 dsh session id。
+3. `bitlink/config.py`：DEFAULTS 加 `chat`（dsh 路径 / provider=magpie / model / approval_policy / timeout）。
+4. 前端：新增 `Chat.tsx`（fetch+ReadableStream 读 SSE，text 流式气泡、tool_call/tool_result 工具卡片可展开、error 条）；`Rail` 加「对话」项，`App` 挂载并加入 `VALID_VIEWS`。
+5. 决策：dsh headless 没有交互式审批握手，不做「点 Allow 才放行」的假审批卡，只做真实工具卡；如实告知用户。

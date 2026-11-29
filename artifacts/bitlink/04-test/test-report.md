@@ -367,3 +367,22 @@ OK (skipped=1)
 | 缺 project 不猜、不写 | `ServerTest::test_task_events_requires_known_project`（400） | 事件跨项目串读 |
 
 界面（三区壳 / 主题 / 空列折叠 / 拖拽只取消 / 命令面板 / 整页详情 / 收件箱三 tab）本轮无自动化用例，以 headless Chrome 逐页截图核对：看板（浅 + 暗）、整页详情（动态 tab）、收件箱、统计页四类截图均与设计一致；`?view=` 与 `?task=&project=` 深链实测可直达。后续若要回归稳定，可补最小 jsdom 用例（如「0 张卡的列进折叠面板」「拖到非取消列只弹提示」）。
+
+### 对话页（第十六轮，AC33）
+
+| 用例 | 断言 |
+|---|---|
+| test_chat::BuildCommandTest::test_first_turn_omits_session_id | 首轮 argv 无 `--session-id`、末位是用户文本 |
+| test_chat::BuildCommandTest::test_later_turn_passes_session_id | 后续轮带上一轮 session id |
+| test_chat::BuildCommandTest::test_patch_carries_provider_and_model | patch 含 provider/model/agent-default-model |
+| test_chat::BuildCommandTest::test_approval_policy_from_config | approval_policy 来自配置 |
+| test_chat::RunTurnTest::test_events_are_forwarded_and_session_captured | 事件按序透传、session 回填 |
+| test_chat::RunTurnTest::test_missing_final_emits_error | 无 final 时 emit error |
+| test_chat::RunTurnTest::test_spawn_failure_emits_error | Popen 失败 emit error 且不崩 |
+| test_server::ChatApiTest::test_missing_text_rejected | 空文本 400 |
+| test_server::ChatApiTest::test_missing_project_rejected | 无法识别项目 400 |
+| test_server::ChatApiTest::test_streams_events_and_stores_session | SSE 事件顺序 + 第二轮带 session |
+| test_server::ChatApiTest::test_run_turn_exception_becomes_error_event | run_turn 抛异常 → error 事件 |
+
+后端全量：`Ran 389 tests / OK (skipped=1)`（原 378，+11）。前端 `tsc -b` 0 错误、`vitest` 15 条通过、`vite build` 通过。
+真实点击验证（headless Chrome CDP，1440×900）：点 rail「对话」→ `?view=chat`；输入并回车 → 流式出现工具卡「完成 查找文件」「完成 运行命令」+ 助手文本；点开工具卡见完整命令与输出；浅色/暗色两套截图均正确。截图 `D:/tmp/ui5/chat-page.png`、`chat-expand.png`、`chat-dark.png`。

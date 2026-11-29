@@ -460,5 +460,105 @@ class StaticSiteTest(unittest.TestCase):
         self.assertEqual(status, 404)
 
 
+class ChatApiTest(unittest.TestCase):
+    """对话端点：项目校验、SSE 事件回推、session 续轮与断开处理。"""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="bitlink-home-")
+        patcher = mock.patch.dict(os.environ, {hub.HOME_ENV: self.home})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(shutil.rmtree, self.home, True)
+
+        self.repo_dir = tempfile.mkdtemp(prefix="bitlink-chat-repo-")
+        self.addCleanup(shutil.rmtree, self.repo_dir, True)
+        self.data_dir = os.path.join(self.home, "chat01")
+        os.makedirs(self.data_dir)
+        conn = db.connect(self.data_dir)
+        db.migrate(conn)
+        conn.execute("INSERT INTO meta(key, value) VALUES('project_root', ?)", (self.repo_dir,))
+        conn.close()
+
+        self.store = hub.HubStore.open()
+        self.httpd = server.make_server(self.store, StubRouter(self.store), port=0, web_root=None)
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(
+            target=self.httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+        )
+        self.thread.start()
+        self.addCleanup(self._shutdown)
+
+    def _shutdown(self):
+        self.httpd.shutdown()
+        self.httpd.worker.stop()
+        self.httpd.watcher.stop()
+        self.httpd.server_close()
+        self.store.close()
+
+    def _chat(self, payload, token=None):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["X-BitLink-Token"] = token
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            conn.request("POST", "/api/chat", body=body, headers=headers)
+            response = conn.getresponse()
+            raw = response.read().decode("utf-8")
+            return response.status, raw
+        finally:
+            conn.close()
+
+    def _events(self, raw):
+        types = []
+        for block in raw.split("\n\n"):
+            for line in block.splitlines():
+                if line.startswith("event: "):
+                    types.append(line[len("event: "):])
+        return types
+
+    def test_missing_text_rejected(self):
+        status, raw = self._chat({"project": self.data_dir, "text": "  "})
+        self.assertEqual(status, 400)
+
+    def test_missing_project_rejected(self):
+        status, raw = self._chat({"text": "hi", "project": "/nonexistent"})
+        self.assertEqual(status, 400)
+
+    def test_streams_events_and_stores_session(self):
+        def fake_run_turn(config, cwd, session_id, text, emit):
+            emit({"type": "session", "sessionId": "session-1", "cwd": cwd})
+            emit({"type": "tool_call", "callId": "c1", "tool": "read", "input": {"file_path": "a"}})
+            emit({"type": "text", "text": "ok"})
+            emit({"type": "final", "sessionId": "session-1", "reason": {"kind": "completed"}, "text": "ok"})
+            return {"type": "final", "text": "ok"}, "session-1"
+
+        with mock.patch.object(server.chat_module, "run_turn", side_effect=fake_run_turn):
+            status, raw = self._chat({"project": self.data_dir, "text": "hi"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self._events(raw), ["session", "tool_call", "text", "final"])
+        # 第二轮应带上上一轮的 session id
+        captured = {}
+
+        def capture(config, cwd, session_id, text, emit):
+            captured["session"] = session_id
+            emit({"type": "final", "text": "ok"})
+            return {"type": "final"}, session_id
+
+        with mock.patch.object(server.chat_module, "run_turn", side_effect=capture):
+            self._chat({"project": self.data_dir, "text": "again"})
+        self.assertEqual(captured["session"], "session-1")
+
+    def test_run_turn_exception_becomes_error_event(self):
+        def boom(config, cwd, session_id, text, emit):
+            raise RuntimeError("dsh exploded")
+
+        with mock.patch.object(server.chat_module, "run_turn", side_effect=boom):
+            status, raw = self._chat({"project": self.data_dir, "text": "hi"})
+        self.assertEqual(status, 200)
+        self.assertIn("error", self._events(raw))
+        self.assertIn("dsh exploded", raw)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,7 +6,7 @@ import { cn } from "../lib/utils";
  * 只做视觉与导航切换，不承载任何业务状态；当前页由 App 通过 `view` 传入，
  * 点击只调用 `onNavigate`，URL 持久化由 App 负责。
  */
-export type NavView = "board" | "inbox" | "stats" | "settings";
+export type NavView = "board" | "inbox" | "chat" | "stats" | "settings";
 
 interface NavItem {
   id: NavView;
@@ -42,6 +42,16 @@ const NAV: NavItem[] = [
       <svg width="20" height="20" viewBox="0 0 24 24" {...strokeProps(active)}>
         <path d="M4 13l2.2-7.2A2 2 0 0 1 8.1 4.3h7.8a2 2 0 0 1 1.9 1.5L20 13" />
         <path d="M4 13v4.5A2 2 0 0 0 6 19.5h12a2 2 0 0 0 2-2V13h-5a3 3 0 0 1-6 0H4z" />
+      </svg>
+    ),
+  },
+  {
+    id: "chat",
+    label: "对话",
+    icon: (active) => (
+      <svg width="20" height="20" viewBox="0 0 24 24" {...strokeProps(active)}>
+        <path d="M21 12a8 8 0 0 1-8 8H7l-3 3v-4.5A8 8 0 0 1 3 8" opacity={active ? 1 : 0.95} />
+        <path d="M8 9h8M8 13h5" />
       </svg>
     ),
   },

@@ -320,3 +320,11 @@ JSON 细节：
 - `?sse=0` 改为 2 秒轮询 `GET /api/board`，用于代理掐断长连接的场景。
 - `?project=<path>` 与 `?task=<id>` 支持深链：换项目、看某张卡都能直接给链接（选择同时记进 `localStorage`）。
 - 抽屉里的动作栏按状态给按钮，打回必须填原因、取消要点两次；动作成功后不本地改状态，等 SSE 推来的新快照，失败把服务端 `detail` 原样显示。
+
+### 对话接口（2026-11-29，AC33）
+
+`POST /api/chat`，body：`{"project": "<path|data_dir|name>", "text": "<用户消息>"}`。
+- 响应 `Content-Type: text/event-stream`，逐行 `event: <type>` + `data: <json>`；连接在 `final` 后关闭。
+- 事件类型：`session`（sessionId/cwd）、`status`（phase/turn/step/usage）、`tool_call`（callId/tool/input）、`tool_result`（callId/status/result）、`text`（流式文本片段）、`final`（reason/text）、`error`（message）、`stderr`（诊断行）。
+- 错误：缺 `text` → 400；缺/无法识别 `project` → `400 project.required`；跨机无 token → `403 write.forbidden`。
+- 同一项目的后续请求自动沿用上一轮的 dsh session（服务端内存缓存），实现多轮上下文。

@@ -33,6 +33,17 @@ DEFAULTS = {
     # token：`bitlink serve` 绑到非回环地址时必须配置，写操作要带
     # `X-BitLink-Token`；只绑 127.0.0.1 时可不配（同机进程视为可信）。
     "serve": {"token": None},
+    # chat：对话页用 `dsh headless` 跑 agent。dsh 二进制路径留空则用 PATH 里的 dsh；
+    # provider/model 覆盖 headless 的默认模型（默认 agent-default-model 走
+    # deepseek-official，需要 DEEPSEEK_API_KEY，而 headless 刻意禁用了凭据服务）。
+    # 这里默认指向本机 magpie 网关，免 key 即可跑通。
+    "chat": {
+        "dsh": None,
+        "provider": "magpie",
+        "model": "workbuddy/deepseek-v4.1-flash",
+        "approval_policy": "never",
+        "timeout_seconds": 600,
+    },
 }
 
 

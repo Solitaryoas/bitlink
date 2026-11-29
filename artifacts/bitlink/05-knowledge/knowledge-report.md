@@ -417,3 +417,9 @@ daemon 早就会在启动时警告「bypass 模式下 agent 拥有当前用户�
 - 空结果与不存在要用不同状态码；界面才区分得开「还没」和「没有」。
 - 颜色必须是语义令牌的引用，不是组件里的字面量；否则主题一换就崩一片。
 - 界面能做的事不得超过后端的合法动作集合；能拖但拖了没用，比不能拖更伤信任。
+
+## 对话页接 agent 的三条经验（2026-11-29，AC33）
+
+- **一次性 CLI 没有审批握手，就别硬造审批卡**：`dsh headless` 的 `--approval-policy` 只有 `ask|never`，没有从 stdin/HTTP 读 yes/no 的通道。「点 Allow 才放行」在它上面做不成真的，硬做只会是视觉假象。工具卡片（真实命令 + 真实输出 + 真实状态）才是这类事件流能诚实提供的价值。
+- **续会话的 id 语义要先探明再写**：`--session-id <新 id>` 会报 "does not exist"，必须首轮省略、从 session 事件回填。这类「参数到底能不能带」用一条命令就能探清楚，比读文档可靠。
+- **SSE 用 POST 发消息时，收尾要 close_connection**：`fetch` + `ReadableStream` 读流时，若服务端不关连接、又不给 Content-Length，客户端 `read()` 会一直等 EOF 挂住。`Connection: close` + `self.close_connection = True` 是让 final 之后流自然结束的关键。

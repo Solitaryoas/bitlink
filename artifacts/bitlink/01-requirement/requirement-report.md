@@ -129,3 +129,5 @@ AC11–AC16 的用例映射见 `04-test/test-report.md` 的「增量轮次」一
 - AC31 拖拽改状态（受控）：卡片可拖拽。落点只允许「取消」这一种安全动作——拖到「已取消」列即调 cancel（确认后执行，失败给提示）；拖到其它列只提示「状态由 daemon 驱动，人工只能取消/重试/审批」，不得假装修改状态。这条限制是刻意的：把「拖拽 = 任意改状态」做出来会是假象。
 
 - AC32 命令面板与整页详情：`Ctrl/Cmd+K` 打开命令面板，模糊过滤全部项目的任务标题，选中即切到该任务所属项目并打开详情（不能读到别的库）。详情从「右侧抽屉」升级为「整页」（面包屑 + 24px 标题 + meta 徽标 + 描述 + 验收标准 + 动态/尝试时间线双 tab + 右属性栏含动作按钮）；深链 `?task=<id>&project=<path>` 能直接打开指定卡。收件箱升级为整页三 tab（收件箱 / 稍后 / 已清理，「稍后」存本机 `localStorage`，不写回后端）。
+
+- AC33 对话页（复刻 Orca 接入 agent 的对话）：图标轨新增「对话」页。后端 `POST /api/chat`（body `{project, text}`）用 `dsh headless --json` 在**该项目的仓库目录**里跑一轮 agent，把 dsh 的原生事件（session / status / tool_call / tool_result / text / final / error）逐条转成 SSE 回推；同一段对话用 dsh 的 `--session-id` 续多轮（首轮省略该参数，dsh 回 session 事件后记住 id）。前端用 `fetch` + `ReadableStream` 读 SSE：`text` 逐段拼成助手气泡（真流式），`tool_call`/`tool_result` 按 `callId` 配成工具卡片（运行中=黄点、完成=绿点、失败=红点，可点开看命令与输出），`error` 显示错误条。约束：对话只对当前选中的项目；项目校验失败回 `400 project.required`、空文本回 `400`；写操作沿用回环/token 授权。dsh headless 是非交互一次性模式（`--approval-policy` 只有 `ask|never`），没有「点 Allow 才放行」的审批握手，因此不做假审批卡，只做真实工具卡片；默认模型走本机 magpie 网关（`--patch` 覆盖 agent-default-model），避开需要 key 的 deepseek-official。

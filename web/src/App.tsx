@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { useBoard, type ProjectEntry, type Stats, type Task } from "./lib/api";
 import { Board } from "./components/Board";
+import { Chat } from "./components/Chat";
 import { Inbox } from "./components/Inbox";
 import { Rail, type NavView } from "./components/Rail";
 import { SearchPalette } from "./components/SearchPalette";
@@ -14,7 +15,7 @@ import { formatTime } from "./lib/utils";
 
 const STORAGE_KEY = "bitlink.project";
 const VIEW_STORAGE_KEY = "bitlink.view";
-const VALID_VIEWS: NavView[] = ["board", "inbox", "stats", "settings"];
+const VALID_VIEWS: NavView[] = ["board", "inbox", "chat", "stats", "settings"];
 
 function rememberedProject(): string | null {
   const fromUrl = new URLSearchParams(window.location.search).get("project");
@@ -332,6 +333,7 @@ export default function App() {
           )}
 
           {view === "stats" && <StatsPage project={project} />}
+          {view === "chat" && <Chat project={project} />}
           {view === "settings" && <SettingsPage project={project} />}
         </div>
           </>
