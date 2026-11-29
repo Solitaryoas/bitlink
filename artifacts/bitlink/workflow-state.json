@@ -28,7 +28,7 @@
   "next_stage": null,
   "awaiting_approval": null,
   "created_at": "2026-11-25T15:09:52+00:00",
-  "updated_at": "2026-11-29T10:25:00+00:00",
+  "updated_at": "2026-11-29T10:42:00+00:00",
   "stages": {
     "PHASE-0": {
       "status": "completed",
@@ -576,6 +576,18 @@
       "event": "incremental_round_completed",
       "round": 4,
       "tests": 264
+    },
+    {
+      "at": "2026-11-29T10:27:00+00:00",
+      "event": "incremental_round_started",
+      "round": 5,
+      "reason": "P1-1 review 评分"
+    },
+    {
+      "at": "2026-11-29T10:42:00+00:00",
+      "event": "incremental_round_completed",
+      "round": 5,
+      "tests": 280
     }
   ],
   "incremental_rounds": [
@@ -731,6 +743,49 @@
           "result": "exit 3，未入队，未生成 hub.sqlite"
         }
       ]
+    },
+    {
+      "round": 5,
+      "started_at": "2026-11-29T10:27:00+00:00",
+      "completed_at": "2026-11-29T10:42:00+00:00",
+      "trigger": "改进路线 P1-1：review 只有二值判定，加 0-100 粗分",
+      "status": "completed",
+      "stages": {
+        "REQUIREMENT": {
+          "status": "completed",
+          "artifact": "01-requirement/requirement-report.md#增量验收标准ac11-ac17",
+          "note": "新增 AC18 复审评分"
+        },
+        "DESIGN": {
+          "status": "completed",
+          "artifact": "02-design/tech-design.md#增量设计评分2026-11-29",
+          "note": "缺分哨兵 -1、score 不 required 的理由、评分不参与判定"
+        },
+        "IMPLEMENT": {
+          "status": "completed",
+          "files": 6,
+          "note": "schema/review/db/daemon/cli/dashboard"
+        },
+        "REVIEW": {
+          "status": "skipped",
+          "reason": "本轮为单点字段扩展，随实现自审并固化用例"
+        },
+        "TEST": {
+          "status": "completed",
+          "tests": 280,
+          "skipped": 1,
+          "added": 16
+        },
+        "KNOWLEDGE": {
+          "status": "completed",
+          "artifact": "05-knowledge/knowledge-report.md#哨兵值的选择为什么没给分是-1-而不是-0"
+        },
+        "SUMMARY": {
+          "status": "completed",
+          "artifact": "workflow-summary.md#第五轮增量2026-11-29review-打分"
+        }
+      },
+      "real_codex_verified": []
     }
   ]
 }

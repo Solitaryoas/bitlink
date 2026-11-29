@@ -168,6 +168,7 @@ class CliTest(unittest.TestCase):
                 review_verdict="reject",
                 review_reason="实现偏离",
                 review_category="execute",
+                review_score=41,
                 report_path=report_path,
             )
         finally:
@@ -176,6 +177,7 @@ class CliTest(unittest.TestCase):
         result = run_cli(["show", card_id], self.repo_path, self.data_dir)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("review_category=execute", result.stdout)
+        self.assertIn("review_score=41", result.stdout)
         self.assertIn("evidence=1 条，可复核", result.stdout)
 
     def test_commands_before_init_return_3(self):

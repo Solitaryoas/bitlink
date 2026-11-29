@@ -46,6 +46,7 @@ class DashboardTest(unittest.TestCase):
             exec_jsonl_path="C:/logs/events.jsonl",
             exec_session_id="exec-1",
             review_verdict="pass",
+            review_score=88,
             review_reason="验收通过XYZ",
             review_jsonl_path="C:/logs/review.jsonl",
             review_session_id="review-1",
@@ -78,6 +79,19 @@ class DashboardTest(unittest.TestCase):
         start = body.index('<p class="status-links">')
         end = body.index("</p>", start)
         return body[start:end]
+
+    def test_ac8_detail_page_shows_review_score(self):
+        """P1-1：分数要看得见，否则「通过了但只给 60 分」这种信号会被吞掉。"""
+        response, body = self.request("GET", "/tasks/T")
+        self.assertEqual(response.status, 200)
+        self.assertIn("<th>分数</th>", body)
+        self.assertIn("<td>88</td>", body)
+
+    def test_missing_score_shows_unknown_not_zero(self):
+        self.repo.update_attempt("T", 1, review_score=-1)
+        response, body = self.request("GET", "/tasks/T")
+        self.assertEqual(response.status, 200)
+        self.assertIn("<td>unknown</td>", body)
 
     def test_ac8_list_page_shows_task_and_auto_refresh(self):
         response, body = self.request("GET", "/")

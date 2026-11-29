@@ -345,3 +345,18 @@ OK (skipped=1)
 - 新增 `hub.project_for_data_dir` 与 `cli._projects_for`：`init --data-dir X` 的库不在根目录下，`scan_projects()` 扫不到，显式数据目录要单独补进候选。
 
 真实链路复跑：`项目` 变为指定仓库、`模式 new`、退出码 0；未初始化目录退出码 3 且不入队。新增 8 条用例，全量 `Ran 264 tests in 137.313s`、`OK (skipped=1)`。
+
+### 增量修正：review 打分（P1-1）
+
+路线里 P1 第一条是「只有二值 pass/reject，画不出趋势」。这一轮把它落成 0-100 粗分，并一路打通到看板：
+
+| 位置 | 改动 |
+| --- | --- |
+| `bitlink/schemas/review.schema.json` | 加 `score`（integer 0-100）。**没有放进 required**：模型漏写分数不该让整轮 review 直接失败，代价比缺一个分大 |
+| `bitlink/review.py` | `SCORE_UNKNOWN = -1`、`_normalize_score(value)`（bool/非数字/越界 → unknown）、`ReviewResult.score`；`_parse_review` 改为返回五元组；提示词加了评分口径（100 = 每条验收标准都有可复核证据）与 JSON 模板里的 `"score":0` |
+| `bitlink/db.py` | `SCHEMA_VERSION = 4`，`attempts.review_score INTEGER`，迁移里补齐旧库 |
+| `bitlink/daemon.py` | pass 与 reject 两条路径都把分数写进 attempt；打回事件 payload 带 score |
+| `bitlink/cli.py` | `show` 打印 `review_score=`，`_score_note` 把 -1/None 显示成 `unknown` |
+| `bitlink/dashboard.py` | 尝试时间线加「分数」列，`_score_text` 同样把缺分显示成 `unknown` |
+
+验证：全量 `Ran 280 tests in 143.366s`、`OK (skipped=1)`；新增 16 条（评分归一化 5、review 传播 4、提示词 1、repository 2、daemon 2、看板 2）。

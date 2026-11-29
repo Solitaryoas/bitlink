@@ -193,3 +193,16 @@
 
 - `bitlink/cards.py` 的 `lint_acceptance` 对每条 acceptance 做关键词匹配（命令、退出码、HTTP 状态码、断言、文件扩展名等），命中不到则产生警告。
 - 只告警不拒绝：`bitlink add` 与 `bitlink plan` 把警告放进 JSON 的 `warnings` 键，文本模式把「警告：第 N 张卡…」打到 stderr，退出码仍为 0；理由是正则可测性判不全，误拒的代价高于漏警。
+
+### review 契约新增 `score`
+
+`review.json` 的判别对象多了一个可选字段：
+
+```json
+{"verdict": "pass", "score": 88, "reason": "...", "findings": []}
+```
+
+- `score`：0-100 整数，表示「这次改动达成验收标准的程度」，100 = 每条验收标准都有可复核证据。**只用于趋势观察，判定仍看 `verdict`**。
+- 解析规则：能转成 0-100 整数才采纳；`true`/非数字/越界/缺失一律记 `unknown`（库里 `review_score = -1`）。用 -1 而不是 0，是为了让「没给分」和「给 0 分」在统计里能分开。
+- 落库：`attempts.review_score`（数据库 schema v4，旧库打开时自动补列）。
+- 可见处：`bitlink show <id>` 的 `review_score=` 一行、看板任务页尝试时间线的「分数」列；两处都把缺分显示成 `unknown`。

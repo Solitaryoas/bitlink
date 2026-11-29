@@ -5,12 +5,25 @@
   "properties": {
     "verdict": {
       "type": "string",
-      "enum": ["pass", "reject"]
+      "enum": [
+        "pass",
+        "reject"
+      ]
     },
     "category": {
       "type": "string",
-      "enum": ["parse", "execute", "criteria"],
+      "enum": [
+        "parse",
+        "execute",
+        "criteria"
+      ],
       "description": "reject 时的失败归因：parse 任务卡本身有问题，execute 实现偏离或遗漏，criteria 验收标准本身有问题"
+    },
+    "score": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "0-100 粗分：这次改动达成验收标准的程度，只用于趋势观察，判定仍看 verdict"
     },
     "reason": {
       "type": "string"
@@ -20,14 +33,25 @@
       "items": {
         "type": "object",
         "properties": {
-          "severity": { "type": "string" },
-          "message": { "type": "string" }
+          "severity": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
         },
-        "required": ["severity", "message"],
+        "required": [
+          "severity",
+          "message"
+        ],
         "additionalProperties": false
       }
     }
   },
-  "required": ["verdict", "reason", "findings"],
+  "required": [
+    "verdict",
+    "reason",
+    "findings"
+  ],
   "additionalProperties": false
 }

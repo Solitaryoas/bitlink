@@ -286,6 +286,29 @@ class DaemonTest(unittest.TestCase):
         self.assertEqual(attempt["review_verdict"], "reject")
         self.assertEqual(attempt["review_category"], "execute")
 
+    def test_review_score_records_on_attempt(self):
+        """P1-1：review 的 0-100 粗分要随 attempt 落库，供趋势观察。"""
+        reviewer = FakeReviewer(verdicts=["pass"], reason="实现到位", score=92)
+        self.repo.create_cards([card("T")])
+
+        self.make_daemon(FakeExecutor(), reviewer).run()
+
+        attempt = self.repo.list_attempts("T")[0]
+        self.assertEqual(attempt["review_verdict"], "pass")
+        self.assertEqual(attempt["review_score"], 92)
+
+    def test_reject_records_score_too(self):
+        """打回也记分：低分被打回和没给分被打回是两种信号。"""
+        reviewer = FakeReviewer(
+            verdicts=["reject"], reason="实现偏离", category="execute", score=35
+        )
+        self.repo.create_cards([card("T")])
+
+        self.make_daemon(FakeExecutor(), reviewer, max_iterations=1).run()
+
+        attempt = self.repo.list_attempts("T")[0]
+        self.assertEqual(attempt["review_score"], 35)
+
     def test_object_evidence_is_accepted_and_normalized(self):
         """P0-3：对象证据（command/exit_code/output_digest）要通过契约并规范落盘。"""
         report = {

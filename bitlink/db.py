@@ -12,7 +12,7 @@ import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 DB_FILENAME = "bitlink.db"
 
 STATUS_READY = "ready"
@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS attempts (
     review_verdict TEXT,
     review_reason TEXT,
     review_category TEXT,
+    review_score INTEGER,
     review_session_id TEXT,
     review_jsonl_path TEXT,
     started_at TEXT NOT NULL,
@@ -113,6 +114,7 @@ _ATTEMPT_UPDATE_FIELDS = frozenset(
         "review_verdict",
         "review_reason",
         "review_category",
+        "review_score",
         "review_session_id",
         "review_jsonl_path",
         "ended_at",
@@ -190,6 +192,14 @@ def migrate(conn):
         }
         if "review_category" not in columns:
             conn.execute("ALTER TABLE attempts ADD COLUMN review_category TEXT")
+    if version < 4:
+        # v4：review 要能给出粗分，才能画趋势而不只是数通过率
+        columns = {
+            column["name"]
+            for column in conn.execute("PRAGMA table_info(attempts)").fetchall()
+        }
+        if "review_score" not in columns:
+            conn.execute("ALTER TABLE attempts ADD COLUMN review_score INTEGER")
     if version < SCHEMA_VERSION:
         conn.execute(
             "UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(SCHEMA_VERSION),)

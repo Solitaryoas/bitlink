@@ -102,3 +102,4 @@ BitLink 是本地单人使用的任务编排器，把这条链路拆成「聊天
 - AC16 中间态回收：进程崩在 `classifying`/`executing` 的消息，在 `serve` 下次启动时被 `reclaim_stale(5400)` 放回 `pending` 并记录原因；阈值内的中间态不动。阈值必须严格大于单轮最坏耗时（执行 1800 + 复审 1800 = 3600 秒），否则仍在复审的消息会被另一个 `serve` 抢走重复执行。
 
 AC11–AC16 的用例映射见 `04-test/test-report.md` 的「增量轮次」一节。
+- AC18 复审评分：review 输出 0-100 粗分 `score`；解析不出、越界或模型漏写时落 `unknown`（库里 `-1`，不是 `0`，避免和真判 0 分混淆）；分数随 attempt 落库（`attempts.review_score`，schema v4）；`bitlink show` 与看板都能看到分数，未给分显示 `unknown`。评分只用于趋势观察，判定仍以 verdict 为准。

@@ -117,3 +117,17 @@ OK (skipped=1)
 | `bitlink/cli.py` `cmd_say` + `hub.project_for_data_dir` | 入队前校验 `--project`（不满足退出码 3、不入队）；`--data-dir` 指定的库也补进候选项目 |
 
 新增 AC17 与 8 条用例，回归 `Ran 264 tests in 137.313s`、`OK (skipped=1)`。真实链路复跑：`项目` 变为指定仓库、`模式 new`、退出码 0。
+
+## 第五轮增量（2026-11-29）：review 打分
+
+路线里 P1 的第一条：只有 pass/reject 两个值，画不出趋势。这一轮加了 0-100 粗分，从 schema 一路打通到看板。
+
+| 层 | 改动 |
+| --- | --- |
+| `bitlink/schemas/review.schema.json` | 加 `score`（0-100 整数），故意不放进 `required` |
+| `bitlink/review.py` | `SCORE_UNKNOWN=-1`、`_normalize_score`、`ReviewResult.score`、`_parse_review` 返回五元组、提示词加评分口径 |
+| `bitlink/db.py` | schema v4，`attempts.review_score`，旧库自动补列 |
+| `bitlink/daemon.py` | pass/reject 两条路径都落分，打回事件带 score |
+| `bitlink/cli.py`、`bitlink/dashboard.py` | `show` 与看板的尝试时间线都显示分数，缺分显示 `unknown` |
+
+验证：`Ran 280 tests in 143.366s`、`OK (skipped=1)`，新增 16 条。AC 侧新增 AC18。

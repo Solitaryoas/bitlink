@@ -166,3 +166,23 @@ OK (skipped=1)
 `--project` 修复带 8 条新用例，全量回归 `Ran 264 tests in 137.313s`、`OK (skipped=1)`。这 8 条的共同点：**它们都在断言「用户显式给出的东西没有被丢掉」**，而不是断言某个函数返回值——原先那类断言全绿，正是因为它只测了参数解包。
 
 另外这两条真实链路的用例没法自动化（要真跑 codex，约 100 秒一条），所以只在本轮手工验证并写进了 `03-code/review-report.md` 第七轮的「验证」小节：指定项目后回答来自该仓库；未初始化目录不入队。
+
+### review 打分后的计数（2026-11-29，第四轮）
+
+全量回归 `Ran 280 tests in 143.366s`、`OK (skipped=1)`，比上一轮 264 条多 16 条：
+
+| 用例 | 位置 | 防的回归 |
+| --- | --- | --- |
+| 分数随 review 结果传播 | `unit.test_review.reviewTest.test_score_is_propagated` | 解析出来但不往外传 |
+| 缺分落 unknown 而不是 0 | `unit.test_review.reviewTest.test_missing_score_is_unknown_not_zero` | 用 0 冒充「很差」 |
+| 越界分数落 unknown | `...test_out_of_range_score_is_unknown` | 150 分被原样落库，趋势被拉花 |
+| 没有 review 输出时分数 unknown | `...test_review_output_missing_score_is_unknown` | 兜底分支漏带分数 |
+| 归一化边界（0/100/字符串/bool/负数） | `unit.test_review.ScoreNormalizeTest`（5 条） | 非法输入混进统计 |
+| 提示词要求打分且模板带 `"score":0` | `unit.test_review.ReviewPromptScoreTest` | 改了代码没告诉模型 |
+| attempt 落分 | `unit.test_repository.test_update_attempt_records_review_score` | 字段名写错、写不进去 |
+| v3 → v4 迁移补列 | `...test_migration_from_v3_adds_review_score` | 老库升级后列缺失 |
+| pass / reject 都落分 | `integration.test_daemon.test_review_score_records_on_attempt`、`test_reject_records_score_too` | 只在一侧写分 |
+| show 打印分数 | `integration.test_cli.test_show_prints_review_category_and_evidence_summary` | 分数算出来但看不到 |
+| 看板分数列与 unknown 兜底 | `integration.test_dashboard.test_ac8_detail_page_shows_review_score`、`test_missing_score_shows_unknown_not_zero` | 缺分被渲染成 0 |
+
+`AC18` 映射：`test_score_is_propagated`、`test_update_attempt_records_review_score`、`test_ac8_detail_page_shows_review_score`、`test_missing_score_shows_unknown_not_zero`。

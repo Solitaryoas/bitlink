@@ -361,10 +361,18 @@ def cmd_show(args):
         print(f"    review.jsonl={attempt['review_jsonl_path']}")
         print(f"    review_verdict={attempt['review_verdict']} review_reason={attempt['review_reason']}")
         print(f"    review_category={attempt['review_category'] or ''}")
+        print(f"    review_score={_score_note(attempt['review_score'])}")
         evidence_note = _evidence_note(attempt["report_path"])
         if evidence_note:
             print(f"    {evidence_note}")
     return EXIT_OK
+
+
+def _score_note(score):
+    """评分为 -1/None 表示这次 review 没给分（旧库或模型漏写），显示成 unknown。"""
+    if score is None or int(score) < 0:
+        return "unknown"
+    return str(int(score))
 
 
 def _evidence_note(report_path):

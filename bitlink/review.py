@@ -16,6 +16,8 @@ VALID_VERDICTS = ("pass", "reject")
 # 打回时的失败归因；三类对应三种完全不同的修法，统计时直接按它分组
 VALID_CATEGORIES = ("parse", "execute", "criteria")
 CATEGORY_UNKNOWN = "unknown"
+# 0-100 粗分，缺省即「没给分」，用 -1 而不是 0，避免和真判 0 分混淆
+SCORE_UNKNOWN = -1
 DIFF_INLINE_LIMIT = 60000
 REPORT_INLINE_LIMIT = 8000
 
@@ -26,6 +28,7 @@ class ReviewResult:
     reason: str
     findings: list = field(default_factory=list)
     category: str = ""
+    score: int = SCORE_UNKNOWN
     session_id: object = None
     jsonl_path: str = ""
     report_path: str = ""
@@ -74,7 +77,8 @@ def build_review_prompt(task, worktree_path, diff_path, report_path):
         "parse —— 任务卡本身有问题（验收标准不可测、缺项，或与仓库现状矛盾），照卡做也做不对；",
         "execute —— 任务卡没问题，但实现偏离、遗漏或应有的检查没通过；",
         "criteria —— 验收标准本身写错或不可能满足，做对了也判不过。",
-        '最后一条消息只输出一个 JSON 对象：{"verdict":"pass|reject","category":"parse|execute|criteria","reason":"...","findings":[{"severity":"P1","message":"..."}]}。',
+        '评分 score 是你对「这次改动达成验收标准的程度」的粗判，0-100 整数，100 表示全部验收标准都有可复核证据、无保留意见；60 以下表示不该通过。它只用于趋势观察，判定仍以 verdict 为准。',
+        '最后一条消息只输出一个 JSON 对象：{"verdict":"pass|reject","score":0,"category":"parse|execute|criteria","reason":"...","findings":[{"severity":"P1","message":"..."}]}。',
         'pass 时 category 可以省略。',
         '注意：reason 是 JSON 字符串，里面不能直接写双引号；要引用代码或字段时用单引号或反引号，'
         '确实需要双引号就写成 \\"。',
@@ -106,17 +110,33 @@ def _normalize_category(value, verdict):
     return text if text in VALID_CATEGORIES else CATEGORY_UNKNOWN
 
 
+def _normalize_score(value):
+    """评分只在能解析成 0-100 整数时有效，其余一律 unknown（-1），不猜。"""
+    if isinstance(value, bool):
+        return SCORE_UNKNOWN
+    if isinstance(value, (int, float)):
+        score = int(value)
+    else:
+        text = str(value or "").strip()
+        if not text.isdigit():
+            return SCORE_UNKNOWN
+        score = int(text)
+    if score < 0 or score > 100:
+        return SCORE_UNKNOWN
+    return score
+
+
 def _parse_review(review_path, outcome):
-    """返回 (verdict, category, reason, findings)。"""
+    """返回 (verdict, category, score, reason, findings)。"""
     if outcome.timed_out:
-        return "reject", CATEGORY_UNKNOWN, "review_timeout", []
+        return "reject", CATEGORY_UNKNOWN, SCORE_UNKNOWN, "review_timeout", []
     if not os.path.isfile(review_path):
-        return "reject", CATEGORY_UNKNOWN, "review_output_missing", []
+        return "reject", CATEGORY_UNKNOWN, SCORE_UNKNOWN, "review_output_missing", []
     try:
         with open(review_path, "r", encoding="utf-8", errors="replace") as handle:
             text = handle.read()
     except OSError as exc:
-        return "reject", CATEGORY_UNKNOWN, f"review_output_invalid: {exc}", []
+        return "reject", CATEGORY_UNKNOWN, SCORE_UNKNOWN, f"review_output_invalid: {exc}", []
 
     def is_review(item):
         return str(item.get("verdict") or "").strip().lower() in VALID_VERDICTS
@@ -128,14 +148,15 @@ def _parse_review(review_path, outcome):
         if not isinstance(findings, list):
             findings = []
         category = _normalize_category(payload.get("category"), verdict)
-        return verdict, category, str(payload.get("reason") or ""), findings
+        score = _normalize_score(payload.get("score"))
+        return verdict, category, score, str(payload.get("reason") or ""), findings
 
     lenient = _lenient_review(text)
     if lenient is not None:
         verdict, reason = lenient
         note = "review_output_repaired: " + reason if reason else "review_output_repaired"
-        return verdict, _normalize_category("", verdict), note[:1000], []
-    return "reject", CATEGORY_UNKNOWN, "review_output_invalid: 找不到含 verdict 的 JSON 对象", []
+        return verdict, _normalize_category("", verdict), SCORE_UNKNOWN, note[:1000], []
+    return "reject", CATEGORY_UNKNOWN, SCORE_UNKNOWN, "review_output_invalid: 找不到含 verdict 的 JSON 对象", []
 
 
 class CodexReviewer:
@@ -211,12 +232,13 @@ class CodexReviewer:
             marker_dir=self.data_dir,
             marker_task_id=task.get("id") if self.data_dir else None,
         )
-        verdict, category, reason, findings = _parse_review(review_json_path, outcome)
+        verdict, category, score, reason, findings = _parse_review(review_json_path, outcome)
         return ReviewResult(
             verdict=verdict,
             reason=reason,
             findings=findings,
             category=category,
+            score=score,
             session_id=first_session_id(review_jsonl_path),
             jsonl_path=review_jsonl_path,
             report_path=review_json_path,

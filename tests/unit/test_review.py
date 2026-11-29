@@ -214,6 +214,36 @@ class reviewTest(unittest.TestCase):
         result = self.run_review(reviewer)
         self.assertEqual(result.category, "unknown")
 
+    def test_score_is_propagated(self):
+        """P1：review 要给 0-100 粗分，否则只能数通过率，画不出趋势。"""
+        reviewer = self.make_reviewer(
+            FAKE_REVIEW_JSON=json.dumps(
+                {"verdict": "pass", "score": 87, "reason": "ok", "findings": []}
+            )
+        )
+        result = self.run_review(reviewer)
+        self.assertEqual(result.score, 87)
+
+    def test_missing_score_is_unknown_not_zero(self):
+        reviewer = self.make_reviewer(
+            FAKE_REVIEW_JSON=json.dumps({"verdict": "pass", "reason": "ok", "findings": []})
+        )
+        result = self.run_review(reviewer)
+        self.assertEqual(result.score, review.SCORE_UNKNOWN)
+
+    def test_out_of_range_score_is_unknown(self):
+        reviewer = self.make_reviewer(
+            FAKE_REVIEW_JSON=json.dumps(
+                {"verdict": "reject", "score": 150, "reason": "不行", "findings": []}
+            )
+        )
+        result = self.run_review(reviewer)
+        self.assertEqual(result.score, review.SCORE_UNKNOWN)
+
+    def test_review_output_missing_score_is_unknown(self):
+        result = self.run_review(self.make_reviewer())
+        self.assertEqual(result.score, review.SCORE_UNKNOWN)
+
 
 class ReviewPromptTest(unittest.TestCase):
     def setUp(self):
@@ -268,3 +298,52 @@ class ReviewPromptTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScoreNormalizeTest(unittest.TestCase):
+    """分数只做粗判：能解析成 0-100 才采纳，其余一律 unknown，不用 0 冒充。"""
+
+    def test_integer_score_is_kept(self):
+        self.assertEqual(review._normalize_score(87), 87)
+
+    def test_bounds_are_inclusive(self):
+        self.assertEqual(review._normalize_score(0), 0)
+        self.assertEqual(review._normalize_score(100), 100)
+
+    def test_numeric_string_is_parsed(self):
+        self.assertEqual(review._normalize_score(" 72 "), 72)
+
+    def test_out_of_range_is_unknown(self):
+        self.assertEqual(review._normalize_score(101), review.SCORE_UNKNOWN)
+        self.assertEqual(review._normalize_score(-3), review.SCORE_UNKNOWN)
+
+    def test_missing_or_garbage_is_unknown(self):
+        self.assertEqual(review._normalize_score(None), review.SCORE_UNKNOWN)
+        self.assertEqual(review._normalize_score("很好"), review.SCORE_UNKNOWN)
+        self.assertEqual(review._normalize_score(True), review.SCORE_UNKNOWN)
+
+
+class ReviewPromptScoreTest(unittest.TestCase):
+    def test_prompt_asks_for_score_and_shows_placeholder(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        diff_path = os.path.join(tmp.name, "diff.patch")
+        report_path = os.path.join(tmp.name, "report.json")
+        with open(diff_path, "w", encoding="utf-8") as handle:
+            handle.write("--- a/README.md\n+++ b/README.md\n")
+        with open(report_path, "w", encoding="utf-8") as handle:
+            json.dump(
+                {
+                    "status": "completed",
+                    "summary": "done",
+                    "evidence": [{"command": "pytest -q", "exit_code": 0, "output_digest": "1 passed"}],
+                    "files_changed": ["README.md"],
+                    "blockers": [],
+                },
+                handle,
+                ensure_ascii=False,
+            )
+        prompt = review.build_review_prompt(TASK, tmp.name, diff_path, report_path)
+        self.assertIn("score", prompt)
+        self.assertIn("0-100", prompt)
+        self.assertIn('"score":0', prompt)

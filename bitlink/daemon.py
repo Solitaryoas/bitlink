@@ -436,6 +436,7 @@ class Daemon:
                     attempt_no,
                     phase="passed",
                     review_verdict=review_result.verdict,
+                    review_score=review_result.score,
                     review_reason=review_result.reason,
                     review_session_id=review_result.session_id,
                     review_jsonl_path=review_result.jsonl_path,
@@ -458,7 +459,13 @@ class Daemon:
                 )
             return
 
-        self._apply_rejection(task_id, attempt_no, review_result.reason, review_result.category)
+        self._apply_rejection(
+            task_id,
+            attempt_no,
+            review_result.reason,
+            review_result.category,
+            review_result.score,
+        )
 
     # --- helpers --------------------------------------------------------
 
@@ -505,7 +512,7 @@ class Daemon:
             task_id, "daemon", "failed", {"reason": reason, "detail": detail}
         )
 
-    def _apply_rejection(self, task_id, attempt_no, reason, category="unknown"):
+    def _apply_rejection(self, task_id, attempt_no, reason, category="unknown", score=-1):
         """review 打回（含 review 异常兜底）：按尝试预算回 ready 或 blocked。
 
         attempt 终态与任务状态迁移同一事务提交，避免进程在中间被杀后留下
@@ -522,6 +529,7 @@ class Daemon:
                 review_verdict="reject",
                 review_reason=reason,
                 review_category=category,
+                review_score=score,
                 ended_at=db.now_iso(),
             )
             current = self.repo.get_task(task_id)
@@ -535,7 +543,12 @@ class Daemon:
                         task_id,
                         "daemon",
                         "rejected",
-                        {"attempt_no": attempt_no, "reason": reason, "category": category},
+                        {
+                            "attempt_no": attempt_no,
+                            "reason": reason,
+                            "category": category,
+                            "score": score,
+                        },
                     )
                     return
             else:

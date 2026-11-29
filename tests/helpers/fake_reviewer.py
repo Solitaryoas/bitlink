@@ -13,11 +13,13 @@ class FakeReviewer:
         reason="fake review ok",
         session_id="review-session-1",
         category="",
+        score=-1,
     ):
         self.verdicts = list(verdicts) or ["pass"]
         self.reason = reason
         self.session_id = session_id
         self.category = category
+        self.score = score
         self.calls = []
 
     def review(self, task, worktree_path, attempt_dir, diff_path, report_path, timeout_seconds):
@@ -36,6 +38,7 @@ class FakeReviewer:
                 {
                     "verdict": verdict,
                     "category": self.category,
+                    "score": self.score,
                     "reason": self.reason,
                     "findings": [],
                 },
@@ -48,6 +51,7 @@ class FakeReviewer:
             reason=self.reason,
             findings=[],
             category=self.category,
+            score=self.score,
             session_id=self.session_id,
             jsonl_path=jsonl_path,
             report_path=result_path,
