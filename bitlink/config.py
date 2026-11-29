@@ -19,7 +19,9 @@ DEFAULTS = {
     # daemon 和人都读不到，worktree 等于不可用。这里不设默认值，要求显式选择：
     # bypass（隔离只靠 worktree）或 service（沙箱启用，但产物可能不可读）。
     "exec": {"model": None, "windows_sandbox": None},
-    "review": {"model": None, "windows_sandbox": "service"},
+    # small_diff_lines：diff 行数不超过它时只跑静态闸门、不启动 reviewer。
+    # 默认 0（关闭）：跳过 reviewer 等于放弃语义审查，必须由使用方显式开启。
+    "review": {"model": None, "windows_sandbox": "service", "small_diff_lines": 0},
     # 规划只读、不改文件，默认走沙箱；超时给 5 分钟，够读文件清单再拆卡
     "plan": {"model": None, "timeout_seconds": 300},
     # 新建 worktree 后执行的初始化命令（如 npm ci）。worktree 里没有被

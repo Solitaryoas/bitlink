@@ -398,3 +398,16 @@ OK (skipped=1)
 - 故意**不**在 `plan.schema.json` 里加字段：版本是产出物的元数据，不该由 planner 自己声明（模型声明的版本号不可信）。
 
 验证：全量 `Ran 295 tests in 148.301s`、`OK (skipped=1)`；新增 5 条（版本模块 2、repository 3，另有 daemon / CLI / router 的断言并入既有用例）。
+
+### 增量修正：小 diff 静态闸门（P1-4）
+
+| 位置 | 改动 |
+| --- | --- |
+| `bitlink/staticgate.py` | 新增。`parse_patch` 数改动行与文件集、`evaluate` 判三条、`should_gate` 管阈值与开关；顺带把 `has_verifiable_evidence` 判不了的非 dict 证据先过 `normalize_report` |
+| `bitlink/config.py` | `review.small_diff_lines` 默认 0（关闭） |
+| `bitlink/db.py` | `SCHEMA_VERSION = 6`，`attempts.review_mode`，迁移补齐 |
+| `bitlink/daemon.py` | `_static_gate()`：报告不合约或超阈值时返回 `None` 退回 reviewer；命中则用静态结论代替 `ReviewResult`；pass/reject/异常三条路径都记录 `review_mode` |
+| `bitlink/report.py` | `has_verifiable_evidence` 容忍字符串等非 dict 条目（旧产物仍是字符串数组） |
+| `bitlink/cli.py`、`bitlink/dashboard.py` | `show` 打印 `review_mode=`；看板尝试表加「方式」列；统计加「静态闸门判定」次数（`static_reviews`），CLI 同样输出 |
+
+验证：全量 314 条测试（`Ran 314 tests in 157.651s`）、`OK (skipped=1)`；新增 19 条（静态闸门 12、daemon 4、统计 2、repository 1）。真实 codex 小改动卡走闸门：单卡 36 秒、`review_session=None`、无 review 产物。

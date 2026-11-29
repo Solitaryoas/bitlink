@@ -220,3 +220,20 @@ OK (skipped=1)
 | `unit.test_router`（既有用例内的断言） | `say` 的 task 模式建卡漏写提示词版本 |
 
 `AC20` 映射：以上 8 条。
+
+### 静态闸门后的计数（第七轮）
+
+| 用例 | 防的回归 |
+| --- | --- |
+| `unit.test_staticgate.ParsePatchTest`（3 条） | 把文件头算进改动行数 |
+| `unit.test_staticgate.EvaluateTest`（7 条） | 未声明文件被放过、空 diff 判 pass、字符串证据被当可复核 |
+| `unit.test_staticgate.ShouldGateTest`（3 条） | 阈值为 0/非法时误开闸门；空 diff 进闸门 |
+| `integration.test_daemon.test_small_diff_gate_passes_without_starting_reviewer` | 闸门开着却仍然启动 reviewer |
+| `...test_small_diff_gate_rejects_undeclared_file` | 改了文件没声明却判 pass |
+| `...test_large_diff_still_uses_reviewer` | 超过阈值仍走闸门 |
+| `...test_gate_is_off_by_default` | 默认开启，静默跳过审查 |
+| `unit.test_dashboard_stats.test_static_reviews_are_counted_separately` | 静态判定被算成 reviewer 产出 |
+| `...test_missing_mode_column_counts_zero_not_error` | 旧库缺列时报错 |
+| `unit.test_repository.test_migration_from_v5_adds_review_mode` | v5 旧库迁移缺列 |
+
+`AC21` 映射：以上 19 条（含 CLI `stats` 与 `show` 的断言各 1 条并入既有用例）。

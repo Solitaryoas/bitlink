@@ -71,6 +71,7 @@ def summary_stats(conn):
     attempt_columns = _table_columns(conn, "attempts")
     has_score = "review_score" in attempt_columns
     has_category = "review_category" in attempt_columns
+    has_mode = "review_mode" in attempt_columns
 
     by_status = {
         row["status"]: row["count"]
@@ -101,6 +102,11 @@ def summary_stats(conn):
         )
     }
 
+    mode_expr = "review_mode" if has_mode else "NULL"
+    static_reviews = conn.execute(
+        "SELECT COUNT(*) AS count FROM attempts WHERE {0} = 'static'".format(mode_expr)
+    ).fetchone()["count"]
+
     timing_row = conn.execute(
         "SELECT AVG((julianday(ended_at) - julianday(started_at)) * 86400.0) AS avg_seconds"
         " FROM attempts WHERE ended_at IS NOT NULL AND started_at IS NOT NULL"
@@ -119,6 +125,7 @@ def summary_stats(conn):
         if score_row["avg_score"] is not None
         else None,
         "reviewed_without_score": score_row["missing"] or 0,
+        "static_reviews": static_reviews or 0,
         "reject_categories": reject_categories,
         "avg_attempt_seconds": round(timing_row["avg_seconds"], 1)
         if timing_row["avg_seconds"] is not None
@@ -149,6 +156,7 @@ def render_stats_html(stats):
         ("平均单次耗时", _number(stats["avg_attempt_seconds"], " 秒")),
         ("平均 review 分", _number(stats["avg_review_score"])),
         ("没给分的 review", str(stats["reviewed_without_score"])),
+        ("静态闸门判定", str(stats["static_reviews"])),
         ("打回归因", category_text),
     ]
     cells = "".join(
@@ -262,6 +270,7 @@ def render_detail_html(task):
             f"<td>{html.escape(str(attempt['review_verdict'] or ''))}</td>"
             f"<td>{html.escape(str(_attempt_value(attempt, 'review_category') or ''))}</td>"
             f"<td>{html.escape(_score_text(_attempt_value(attempt, 'review_score')))}</td>"
+            f"<td>{html.escape(str(_attempt_value(attempt, 'review_mode') or ''))}</td>"
             f"<td>{html.escape(str(attempt['review_reason'] or ''))}</td>"
             f"<td><code>{html.escape(str(attempt['exec_jsonl_path'] or ''))}</code></td>"
             f"<td><code>{html.escape(str(attempt['review_jsonl_path'] or ''))}</code></td>"
@@ -270,7 +279,8 @@ def render_detail_html(task):
         )
         attempts_table = (
             "<table><tr><th>#</th><th>phase</th><th>exit</th><th>报告摘要</th>"
-            "<th>review verdict</th><th>归因</th><th>分数</th><th>review 理由</th><th>events.jsonl</th>"
+            "<th>review verdict</th><th>归因</th><th>分数</th><th>方式</th>"
+            "<th>review 理由</th><th>events.jsonl</th>"
             f"<th>review.jsonl</th></tr>{attempt_rows}</table>"
         )
     else:

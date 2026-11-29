@@ -85,6 +85,29 @@ class StatsTest(unittest.TestCase):
         stats = dashboard.summary_stats(conn)
         self.assertEqual(stats["reject_categories"], {"unknown": 1})
 
+    def test_static_reviews_are_counted_separately(self):
+        """静态闸门的判定不算 reviewer 的产出，要能单独数出来。"""
+        conn = _conn(True)
+        self.addCleanup(conn.close)
+        conn.execute("ALTER TABLE attempts ADD COLUMN review_mode TEXT")
+        conn.executescript(
+            "INSERT INTO attempts VALUES ('a', 'passed', 'pass', '', NULL, NULL, -1, 'static');"
+            "INSERT INTO attempts VALUES ('b', 'passed', 'pass', '', NULL, NULL, 80, 'model');"
+        )
+        stats = dashboard.summary_stats(conn)
+        self.assertEqual(stats["static_reviews"], 1)
+        self.assertEqual(stats["avg_review_score"], 80.0)
+
+    def test_missing_mode_column_counts_zero_not_error(self):
+        """旧库没有 review_mode：静态判定数是 0，但不许因此报错或算进模型审查。"""
+        conn = _conn(True)
+        self.addCleanup(conn.close)
+        conn.executescript(
+            "INSERT INTO attempts VALUES ('a', 'passed', 'pass', '', NULL, NULL, 90);"
+        )
+        stats = dashboard.summary_stats(conn)
+        self.assertEqual(stats["static_reviews"], 0)
+
     def test_attempt_seconds_average(self):
         conn = _conn(True)
         self.addCleanup(conn.close)

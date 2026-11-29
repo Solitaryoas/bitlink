@@ -159,3 +159,19 @@ P1 第二条：产物说不清是哪一版契约/提示词/模板产出的。
 取舍：三个版本各自独立、只增不改；手写卡用空串而不是 `NULL`；版本由代码声明，不加进 `plan.schema.json`（模型自报版本不可信）。
 
 验证：`Ran 295 tests in 148.301s`、`OK (skipped=1)`，新增 5 条。AC 侧新增 AC20。
+
+## 第八轮增量（2026-11-29）：小 diff 静态闸门
+
+P1 第四条：审查成本与执行成本 1:1。
+
+| 层 | 改动 |
+| --- | --- |
+| `bitlink/staticgate.py` | 新增：数改动行、判三条（diff 非空 / 文件集一致 / 证据可复核）、管阈值 |
+| `bitlink/daemon.py` | `_static_gate()` 命中就用静态结论代替 reviewer；三条路径都记 `review_mode` |
+| `bitlink/db.py` | schema v6，`attempts.review_mode` |
+| `bitlink/config.py` | `review.small_diff_lines` 默认 0（关闭） |
+| `bitlink/cli.py`、`bitlink/dashboard.py` | `show` 与看板显示方式；统计加静态判定次数 |
+
+取舍：默认关闭（省成本的功能默认关）、空 diff 与不合约报告不进闸门、静态判定不给分。
+
+验证：`Ran 314 条测试（`Ran 314 tests in 157.651s`） tests`、`OK (skipped=1)`，新增 19 条；真实 codex 小改动卡 36 秒完成、`review_session=None`、无 review 产物。AC 侧新增 AC21。

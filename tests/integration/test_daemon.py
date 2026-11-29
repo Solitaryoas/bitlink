@@ -172,6 +172,124 @@ class DaemonTest(unittest.TestCase):
         self.assertEqual(task["status"], "failed")
         self.assertEqual(task["block_reason"], "worktree_setup_failed")
 
+    def test_small_diff_gate_passes_without_starting_reviewer(self):
+        """小 diff 走静态闸门：reviewer 一次都不该被启动。"""
+        report = {
+            "status": "completed",
+            "summary": "补一行说明",
+            "evidence": [{"command": "python -m unittest", "exit_code": 0, "output_digest": "19 passed"}],
+            "files_changed": ["README.md"],
+            "blockers": [],
+        }
+
+        def add_line(task, worktree_path, attempt_dir):
+            with open(os.path.join(worktree_path, "README.md"), "a", encoding="utf-8") as handle:
+                handle.write("补一行说明\n")
+
+        self.repo.create_cards([card("T")])
+        reviewer = FakeReviewer()
+        instance = self.make_daemon(
+            FakeExecutor(report=report, on_run=add_line),
+            reviewer,
+            max_iterations=1,
+            review={"model": None, "windows_sandbox": "service", "small_diff_lines": 40},
+        )
+        instance.run()
+
+        task = self.repo.get_task("T")
+        self.assertEqual(task["status"], "done")
+        self.assertEqual(reviewer.calls, [])
+        attempt = self.repo.list_attempts("T")[0]
+        self.assertEqual(attempt["review_mode"], "static")
+        self.assertEqual(attempt["review_verdict"], "pass")
+        self.assertIn("静态闸门通过", attempt["review_reason"])
+        # 静态闸门不给分：缺口要在数据里留痕，不能伪装成 0 分或高分
+        self.assertEqual(attempt["review_score"], review_module.SCORE_UNKNOWN)
+
+    def test_small_diff_gate_rejects_undeclared_file(self):
+        """改了文件却没写进 files_changed：静态闸门按「执行偏离」打回。"""
+        report = {
+            "status": "completed",
+            "summary": "只改 README",
+            "evidence": [{"command": "true", "exit_code": 0, "output_digest": "ok"}],
+            "files_changed": ["docs/other.md"],
+            "blockers": [],
+        }
+
+        def add_line(task, worktree_path, attempt_dir):
+            with open(os.path.join(worktree_path, "README.md"), "a", encoding="utf-8") as handle:
+                handle.write("偷偷改一行\n")
+
+        self.repo.create_cards([card("T")])
+        reviewer = FakeReviewer()
+        instance = self.make_daemon(
+            FakeExecutor(report=report, on_run=add_line),
+            reviewer,
+            max_iterations=1,
+            review={"model": None, "windows_sandbox": "service", "small_diff_lines": 40},
+        )
+        instance.run()
+
+        task = self.repo.get_task("T")
+        self.assertEqual(task["status"], "ready")
+        self.assertEqual(reviewer.calls, [])
+        attempt = self.repo.list_attempts("T")[0]
+        self.assertEqual(attempt["review_mode"], "static")
+        self.assertEqual(attempt["review_verdict"], "reject")
+        self.assertEqual(attempt["review_category"], "execute")
+        self.assertIn("未声明", attempt["review_reason"])
+
+    def test_large_diff_still_uses_reviewer(self):
+        """超过阈值就回到 reviewer：闸门只处理小改动。"""
+        report = {
+            "status": "completed",
+            "summary": "改了五行",
+            "evidence": [{"command": "true", "exit_code": 0, "output_digest": "ok"}],
+            "files_changed": ["README.md"],
+            "blockers": [],
+        }
+
+        def add_lines(task, worktree_path, attempt_dir):
+            with open(os.path.join(worktree_path, "README.md"), "a", encoding="utf-8") as handle:
+                handle.write("一\n二\n三\n四\n五\n")
+
+        self.repo.create_cards([card("T")])
+        reviewer = FakeReviewer()
+        instance = self.make_daemon(
+            FakeExecutor(report=report, on_run=add_lines),
+            reviewer,
+            max_iterations=1,
+            review={"model": None, "windows_sandbox": "service", "small_diff_lines": 3},
+        )
+        instance.run()
+
+        task = self.repo.get_task("T")
+        self.assertEqual(task["status"], "done")
+        self.assertEqual(reviewer.calls, ["T"])
+        self.assertEqual(self.repo.list_attempts("T")[0]["review_mode"], "model")
+
+    def test_gate_is_off_by_default(self):
+        """默认 small_diff_lines=0：一行改动也走 reviewer，跳过审查必须显式开启。"""
+        report = {
+            "status": "completed",
+            "summary": "补一行说明",
+            "evidence": [{"command": "true", "exit_code": 0, "output_digest": "ok"}],
+            "files_changed": ["README.md"],
+            "blockers": [],
+        }
+
+        def add_line(task, worktree_path, attempt_dir):
+            with open(os.path.join(worktree_path, "README.md"), "a", encoding="utf-8") as handle:
+                handle.write("一行\n")
+
+        self.repo.create_cards([card("T")])
+        reviewer = FakeReviewer()
+        instance = self.make_daemon(FakeExecutor(report=report, on_run=add_line), reviewer, 1)
+        instance.run()
+
+        self.assertEqual(reviewer.calls, ["T"])
+        self.assertEqual(self.repo.list_attempts("T")[0]["review_mode"], "model")
+
     def test_dependent_task_starts_from_dependency_commit(self):
         """依赖完成后，下游卡的 worktree 必须包含上游改动，diff 只含自己的改动。
 

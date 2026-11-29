@@ -327,6 +327,26 @@ class RepositoryTest(unittest.TestCase):
         self.assertIn("review_score", columns)
         self.assertEqual(version, str(db.SCHEMA_VERSION))
 
+    def test_migration_from_v5_adds_review_mode(self):
+        conn = db.connect(self.data_dir)
+        try:
+            conn.executescript(
+                "DELETE FROM meta WHERE key = 'schema_version';"
+                "INSERT INTO meta(key, value) VALUES('schema_version', '5');"
+                "ALTER TABLE attempts DROP COLUMN review_mode;"
+            )
+            db.migrate(conn)
+            columns = {
+                row["name"] for row in conn.execute("PRAGMA table_info(attempts)").fetchall()
+            }
+            version = conn.execute(
+                "SELECT value FROM meta WHERE key = 'schema_version'"
+            ).fetchone()["value"]
+        finally:
+            conn.close()
+        self.assertIn("review_mode", columns)
+        self.assertEqual(version, str(db.SCHEMA_VERSION))
+
     def test_create_cards_records_plan_schema_version(self):
         """P1-2：卡的契约版本要落库，否则事后分不清是哪版契约产出的。"""
         self.repo.create_cards([card("t1")])

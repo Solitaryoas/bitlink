@@ -28,7 +28,7 @@
   "next_stage": null,
   "awaiting_approval": null,
   "created_at": "2026-11-25T15:09:52+00:00",
-  "updated_at": "2026-11-29T11:05:00+00:00",
+  "updated_at": "2026-11-29T11:20:00+00:00",
   "stages": {
     "PHASE-0": {
       "status": "completed",
@@ -613,6 +613,18 @@
       "round": 7,
       "stage": "SUMMARY",
       "tests_total": 295
+    },
+    {
+      "at": "2026-11-29T11:20:00+00:00",
+      "type": "incremental_round_started",
+      "round": 8,
+      "stage": "REQUIREMENT"
+    },
+    {
+      "at": "2026-11-29T11:20:00+00:00",
+      "type": "incremental_round_completed",
+      "round": 8,
+      "stage": "SUMMARY"
     }
   ],
   "incremental_rounds": [
@@ -893,6 +905,49 @@
         }
       },
       "real_codex_verified": []
+    },
+    {
+      "round": 8,
+      "started_at": "2026-11-29T11:06:00+00:00",
+      "completed_at": "2026-11-29T11:20:00+00:00",
+      "trigger": "改进路线 P1-4：审查成本与执行成本 1:1，小 diff 应分流",
+      "status": "completed",
+      "stages": {
+        "REQUIREMENT": {
+          "status": "completed",
+          "note": "新增 AC21 小 diff 静态闸门"
+        },
+        "DESIGN": {
+          "status": "completed",
+          "note": "默认关闭、只判可机器判的三条、结论落 review_mode"
+        },
+        "IMPLEMENT": {
+          "status": "completed",
+          "files": 5,
+          "note": "staticgate.py + schema v6 + daemon 接入 + config 开关 + 展示"
+        },
+        "REVIEW": {
+          "status": "completed",
+          "note": "自审：空 diff 与不合约报告不进闸门，避免用闸门冒充检查"
+        },
+        "TEST": {
+          "status": "completed",
+          "tests": 314,
+          "skipped": 1,
+          "added": 19
+        },
+        "KNOWLEDGE": {
+          "status": "completed",
+          "artifact": "05-knowledge/knowledge-report.md#省成本的功能默认必须关"
+        },
+        "SUMMARY": {
+          "status": "completed",
+          "artifact": "workflow-summary.md#第八轮增量2026-11-29小-diff-静态闸门"
+        }
+      },
+      "real_codex_verified": [
+        "阈值 40 行 + README 追加一行：review_mode=static、review_session=None、attempt 目录无 review.json，单卡 36 秒"
+      ]
     }
   ]
 }

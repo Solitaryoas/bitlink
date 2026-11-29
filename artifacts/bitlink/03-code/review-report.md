@@ -315,3 +315,14 @@ bitlink say "这个仓库现在有几个任务卡？" --project <该仓库>
 | 落库时机是否合理 | 是。卡的结构版本在 `add` 落，提示词版本只在 planner 产出时落（否则手写卡会被误标），模板版本在执行开始时落 |
 
 顺带清理：`cmd_dashboard` 里与模块级 import 重复的局部 import 已删；`plan --apply`、`say` 的 task 模式、`add` 三条建卡路径都已确认传参一致。
+
+## 第九轮（自审）：小 diff 静态闸门（2026-11-29）
+
+| 检查项 | 结论 |
+| --- | --- |
+| 默认是否会偷偷降保证 | 否。`review.small_diff_lines` 默认 0，行为与升级前一致；开启必须显式改配置 |
+| 闸门能否证明验收达成 | 不能，只能证明改动自洽（文件集、证据、非空）。所以它只在小 diff 上生效，且记录 `review_mode=static` 以便回捞复核 |
+| 会不会误吞结构问题 | 不会。`load_report` 报错时直接退回 reviewer；空 diff 不进闸门 |
+| 有没有留下假数据 | 没有。静态判定 `review_score = -1`（显示 `unknown`），统计里单列 `static_reviews` |
+
+顺带修：`report.has_verifiable_evidence` 原先遇到字符串证据会 `AttributeError`，现改为跳过非 dict 条目（旧产物仍是字符串数组）。

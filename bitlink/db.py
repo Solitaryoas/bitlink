@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 
 from bitlink import versions
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 DB_FILENAME = "bitlink.db"
 
 STATUS_READY = "ready"
@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS attempts (
     review_reason TEXT,
     review_category TEXT,
     review_score INTEGER,
+    review_mode TEXT,
     template_version TEXT,
     review_session_id TEXT,
     review_jsonl_path TEXT,
@@ -124,6 +125,7 @@ _ATTEMPT_UPDATE_FIELDS = frozenset(
         "review_reason",
         "review_category",
         "review_score",
+        "review_mode",
         "template_version",
         "review_session_id",
         "review_jsonl_path",
@@ -229,6 +231,14 @@ def migrate(conn):
         }
         if "template_version" not in attempt_columns:
             conn.execute("ALTER TABLE attempts ADD COLUMN template_version TEXT")
+    if version < 6:
+        # v6：小 diff 走静态闸门，得能分出手判与机判，事后才知道哪些没经过 reviewer
+        columns = {
+            column["name"]
+            for column in conn.execute("PRAGMA table_info(attempts)").fetchall()
+        }
+        if "review_mode" not in columns:
+            conn.execute("ALTER TABLE attempts ADD COLUMN review_mode TEXT")
     if version < SCHEMA_VERSION:
         conn.execute(
             "UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(SCHEMA_VERSION),)

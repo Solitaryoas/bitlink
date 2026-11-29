@@ -147,6 +147,6 @@ def has_evidence(payload):
 def has_verifiable_evidence(payload):
     """至少一条带命令与退出码，review 才能复核而不是只复述摘要。"""
     return any(
-        item.get("command") and item.get("exit_code") is not None
+        isinstance(item, dict) and item.get("command") and item.get("exit_code") is not None
         for item in payload.get("evidence") or []
     )

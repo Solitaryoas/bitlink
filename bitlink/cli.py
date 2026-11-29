@@ -353,6 +353,7 @@ def cmd_stats(args):
         f"{name}={count}" for name, count in sorted(stats["reject_categories"].items())
     )
     print(f"打回归因：{categories or '（没有打回记录）'}")
+    print(f"静态闸门判定：{stats['static_reviews']} 次（未启动 reviewer）")
     return EXIT_OK
 
 
@@ -401,6 +402,7 @@ def cmd_show(args):
         print(f"    review_category={attempt['review_category'] or ''}")
         print(f"    review_score={_score_note(attempt['review_score'])}")
         print(f"    attempt_template={attempt['template_version'] or ''}")
+        print(f"    review_mode={attempt['review_mode'] or ''}")
         evidence_note = _evidence_note(attempt["report_path"])
         if evidence_note:
             print(f"    {evidence_note}")

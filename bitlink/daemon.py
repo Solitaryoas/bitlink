@@ -14,10 +14,10 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 
 from bitlink import config as config_module
-from bitlink import db, procs, running, versions, worktree
+from bitlink import db, procs, running, staticgate, versions, worktree
 from bitlink.executors.codex import CodexExecutor
 from bitlink.report import load_report
-from bitlink.review import VALID_CATEGORIES, CodexReviewer
+from bitlink.review import SCORE_UNKNOWN, VALID_CATEGORIES, CodexReviewer, ReviewResult
 BLOCKING_DEP_STATUSES = {db.STATUS_CANCELLED, db.STATUS_FAILED, db.STATUS_BLOCKED}
 MONITOR_INTERVAL_SECONDS = 0.5
 
@@ -402,16 +402,27 @@ class Daemon:
         current = self.repo.get_task(task_id)
         diff_path = os.path.join(attempt_dir, "diff.patch")
         diff_base = (current or {}).get("base_commit") or self.base_ref
+        review_mode = staticgate.MODE_MODEL
         try:
             worktree.make_diff(worktree_path, diff_base, diff_path)
-            review_result = self.reviewer.review(
-                current, worktree_path, attempt_dir, diff_path, result.report_path, timeout_seconds
-            )
+            gated = self._static_gate(current, result.report_path, diff_path)
+            if gated is not None:
+                review_mode, review_result = staticgate.MODE_STATIC, gated
+            else:
+                review_result = self.reviewer.review(
+                    current,
+                    worktree_path,
+                    attempt_dir,
+                    diff_path,
+                    result.report_path,
+                    timeout_seconds,
+                )
         except Exception as exc:  # noqa: BLE001 - Popen OSError / SQLite 锁 / 文件权限一律收敛成 reject
             self._apply_rejection(
                 task_id,
                 attempt_no,
                 f"review_error: {type(exc).__name__}: {exc}",
+                mode=review_mode,
             )
             return
 
@@ -438,6 +449,7 @@ class Daemon:
                     phase="passed",
                     review_verdict=review_result.verdict,
                     review_score=review_result.score,
+                    review_mode=review_mode,
                     review_reason=review_result.reason,
                     review_session_id=review_result.session_id,
                     review_jsonl_path=review_result.jsonl_path,
@@ -466,6 +478,7 @@ class Daemon:
             review_result.reason,
             review_result.category,
             review_result.score,
+            mode=review_mode,
         )
 
     # --- helpers --------------------------------------------------------
@@ -513,7 +526,46 @@ class Daemon:
             task_id, "daemon", "failed", {"reason": reason, "detail": detail}
         )
 
-    def _apply_rejection(self, task_id, attempt_no, reason, category="unknown", score=-1):
+    def _static_gate(self, task, report_path, diff_path):
+        """小 diff 时用静态闸门替代 reviewer；不满足条件返回 None。"""
+        threshold = (self.config.get("review") or {}).get("small_diff_lines", 0)
+        try:
+            threshold = int(threshold or 0)
+        except (TypeError, ValueError):
+            return None
+        if threshold <= 0:
+            return None
+        payload, error = load_report(report_path, persist=False)
+        if error is not None:
+            # 报告本身不合约：交给 reviewer 判，别让闸门替它下结论
+            return None
+        try:
+            with open(diff_path, "r", encoding="utf-8", errors="replace") as handle:
+                patch_text = handle.read()
+        except OSError:
+            return None
+        lines, _ = staticgate.parse_patch(patch_text)
+        if not staticgate.should_gate(lines, threshold):
+            return None
+        verdict = staticgate.evaluate(payload, patch_text)
+        detail = verdict["reason"] + f"（阈值 {threshold} 行，实际 {verdict['lines']} 行）"
+        return ReviewResult(
+            verdict=verdict["verdict"],
+            reason=detail,
+            findings=verdict["findings"],
+            category=verdict["category"],
+            score=SCORE_UNKNOWN,
+        )
+
+    def _apply_rejection(
+        self,
+        task_id,
+        attempt_no,
+        reason,
+        category="unknown",
+        score=-1,
+        mode=staticgate.MODE_MODEL,
+    ):
         """review 打回（含 review 异常兜底）：按尝试预算回 ready 或 blocked。
 
         attempt 终态与任务状态迁移同一事务提交，避免进程在中间被杀后留下
@@ -531,6 +583,7 @@ class Daemon:
                 review_reason=reason,
                 review_category=category,
                 review_score=score,
+                review_mode=mode,
                 ended_at=db.now_iso(),
             )
             current = self.repo.get_task(task_id)
@@ -549,6 +602,7 @@ class Daemon:
                             "reason": reason,
                             "category": category,
                             "score": score,
+                            "review_mode": mode,
                         },
                     )
                     return

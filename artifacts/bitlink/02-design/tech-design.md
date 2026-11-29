@@ -344,3 +344,20 @@ review 换不换模型：结论是**不强制换，模型名做成配置**。本
 | 落点 | `attempts.review_score` | 与 `review_category` 同表同粒度，趋势统计和归因统计可以一条 SQL 出来 |
 
 边界：分数只写不读，不参与重试预算、不影响 category 归一化。
+
+## 增量设计：小 diff 静态闸门（2026-11-29）
+
+路线里 P1 第四条：审查成本与执行成本 1:1（实测各约 3.5 分钟），改一行文档的卡也要付一次审查钱。
+
+| 决策 | 取值 | 理由 |
+| --- | --- | --- |
+| 默认开关 | `review.small_diff_lines = 0`（关闭） | 跳过 reviewer 等于放弃语义审查，必须是显式选择；升级后行为不变 |
+| 计口径 | 新增+删除行，不含 `+++`/`---`/`@@` | 数文件头会把「改一个字符」算成 4 行，阈值失去意义 |
+| 判什么 | diff 非空、`files_changed` 与 diff 文件集一致、至少一条可复核证据 | 三条都能机器判，且都属于「错了不该放过」 |
+| 不判什么 | 改得对不对、是否符合验收标准的精神 | 静态闸门替代不了 reviewer，所以只在小改动上省 |
+| 结论落库 | `attempts.review_mode = static/model`（schema v6） | 事后能回捞「哪些卡没经过 reviewer」，也能算省了多少次审查 |
+| 打分 | 静态判定不给分（`review_score = -1`） | 没跑 reviewer 就没有评分依据，给 0 或高分都是假数据 |
+
+边界：报告本身不合约（`load_report` 报错）时**不**交给闸门，仍走 reviewer —— 闸门只回答「改动是不是自洽的」，报告结构问题仍归 reviewer 判。空 diff 也不进闸门（交给 reviewer 或按契约失败），避免用「0 行改动」冒充「检查过了」。
+
+验证：单元 `tests/unit/test_staticgate.py`；集成 `tests/integration/test_daemon.py` 四条（小 diff 跳过 reviewer、未声明文件打回、超阈值仍走 reviewer、默认关闭）；真实 codex 一张卡（README 追加一行，阈值 40）—— `review_mode=static`、`review_session=None`、attempt 目录下没有 `review.json`/`review.jsonl`，单卡耗时 36 秒（同规模卡走 reviewer 约 100 秒）。
