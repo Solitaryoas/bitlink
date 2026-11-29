@@ -180,6 +180,23 @@ class CliTest(unittest.TestCase):
         self.assertIn("review_score=41", result.stdout)
         self.assertIn("evidence=1 条，可复核", result.stdout)
 
+    def test_stats_prints_summary(self):
+        """P2：终端也能看统计，不用为了一个数字去开看板。"""
+        self.add_card()
+        result = run_cli(["stats"], self.repo_path, self.data_dir)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("任务总数：1", result.stdout)
+        self.assertIn("一次通过率", result.stdout)
+        self.assertIn("打回归因", result.stdout)
+
+    def test_stats_json_matches_dashboard_contract(self):
+        self.add_card()
+        result = run_cli(["stats", "--json"], self.repo_path, self.data_dir)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        stats = json.loads(result.stdout)
+        self.assertEqual(stats["tasks_total"], 1)
+        self.assertIsNone(stats["first_pass_rate"])
+
     def test_commands_before_init_return_3(self):
         with tempfile.TemporaryDirectory() as fresh_dir:
             result = run_cli(["list"], self.repo_path, fresh_dir)

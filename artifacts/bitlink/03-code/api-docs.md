@@ -206,3 +206,35 @@
 - 解析规则：能转成 0-100 整数才采纳；`true`/非数字/越界/缺失一律记 `unknown`（库里 `review_score = -1`）。用 -1 而不是 0，是为了让「没给分」和「给 0 分」在统计里能分开。
 - 落库：`attempts.review_score`（数据库 schema v4，旧库打开时自动补列）。
 - 可见处：`bitlink show <id>` 的 `review_score=` 一行、看板任务页尝试时间线的「分数」列；两处都把缺分显示成 `unknown`。
+
+### 聚合统计接口与命令
+
+| 入口 | 形态 | 说明 |
+| --- | --- | --- |
+| `GET /api/stats` | JSON | 看板的统计接口，只读连接，与首页「统计」块同一份实现 |
+| `GET /` | HTML | 首页在任务表上方渲染「统计」块 |
+| `bitlink stats` | 终端文本 | 每次一行指标，便于 `grep` |
+| `bitlink stats --json` | JSON | 键名与 `/api/stats` 完全一致 |
+
+字段：
+
+```json
+{
+  "tasks_total": 8,
+  "by_status": {"done": 8},
+  "done": 8,
+  "first_pass": 7,
+  "first_pass_rate": 0.875,
+  "avg_attempts": 1.12,
+  "avg_review_score": null,
+  "reviewed_without_score": 9,
+  "reject_categories": {"unknown": 1},
+  "avg_attempt_seconds": 194.6
+}
+```
+
+- `first_pass_rate` = `attempt_count <= 1` 的 done 任务 / done 任务；没有 done 任务时为 `null`。
+- `avg_review_score` 只统计 `review_score >= 0` 的 attempt，`null` 表示这一列还没有数据（旧库或功能上线前）。
+- `reviewed_without_score` 统计已 review 但没给分的 attempt，用来发现提示词失效。
+- `reject_categories` 按 `review_category` 分组，缺列时全部归 `unknown`。
+- 旧库缺 `review_score` / `review_category` 列时不会报错，也不会把缺失渲染成 0。

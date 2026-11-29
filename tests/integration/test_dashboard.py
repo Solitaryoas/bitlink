@@ -109,6 +109,22 @@ class DashboardTest(unittest.TestCase):
         self.assertIn("C:/logs/events.jsonl", body)
         self.assertIn("C:/logs/review.jsonl", body)
 
+    def test_stats_json_reports_first_pass_rate(self):
+        """P2：明细之外要有统计，否则「一次通过率是多少」只能手算。"""
+        response, body = self.request("GET", "/api/stats")
+        self.assertEqual(response.status, 200)
+        stats = json.loads(body)
+        self.assertEqual(stats["tasks_total"], 1)
+        self.assertEqual(stats["done"], 1)
+        self.assertEqual(stats["first_pass_rate"], 1.0)
+        self.assertEqual(stats["avg_review_score"], 88.0)
+
+    def test_list_page_shows_stats_block(self):
+        response, body = self.request("GET", "/")
+        self.assertEqual(response.status, 200)
+        self.assertIn("<h2>统计</h2>", body)
+        self.assertIn("一次通过率", body)
+
     def test_ac8_json_list_api(self):
         response, body = self.request("GET", "/api/tasks")
         self.assertEqual(response.status, 200)

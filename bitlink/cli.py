@@ -16,6 +16,7 @@ from bitlink import config as config_module
 from bitlink import db
 from bitlink import hub as hub_module
 from bitlink import planner as planner_module
+from bitlink import dashboard as dashboard_module
 from bitlink import report as report_module
 from bitlink import router as router_module
 from bitlink import server as server_module
@@ -39,6 +40,7 @@ COMMANDS = (
     "dashboard",
     "serve",
     "say",
+    "stats",
 )
 
 CANCELLABLE = [
@@ -317,6 +319,37 @@ def cmd_list(args):
             f"{row['id'][:8]:<10}{row['status']:<12}"
             f"{str(row['attempt_count']) + '/' + str(row['max_attempts']):<10}{row['title']}"
         )
+    return EXIT_OK
+
+
+def cmd_stats(args):
+    """把看板首页的统计搬到终端：一次通过率、耗时、归因、评分。"""
+    config, repo = _open_repository(args)
+    try:
+        stats = dashboard_module.summary_stats(repo.conn)
+    finally:
+        repo.close()
+    if _is_json(args):
+        _print_json(stats)
+        return EXIT_OK
+
+    print(f"任务总数：{stats['tasks_total']}")
+    statuses = "、".join(
+        f"{name}={count}" for name, count in sorted(stats["by_status"].items())
+    )
+    print(f"按状态：{statuses or '（没有任务）'}")
+    rate = "—" if stats["first_pass_rate"] is None else f"{stats['first_pass_rate'] * 100:.0f}%"
+    print(f"一次通过率：{rate}（{stats['first_pass']}/{stats['done']}）")
+    avg_attempts = "—" if stats["avg_attempts"] is None else stats["avg_attempts"]
+    print(f"平均 attempts：{avg_attempts}")
+    seconds = "—" if stats["avg_attempt_seconds"] is None else f"{stats['avg_attempt_seconds']} 秒"
+    print(f"平均单次耗时：{seconds}")
+    score = "—" if stats["avg_review_score"] is None else stats["avg_review_score"]
+    print(f"平均 review 分：{score}（没给分的 review：{stats['reviewed_without_score']}）")
+    categories = "、".join(
+        f"{name}={count}" for name, count in sorted(stats["reject_categories"].items())
+    )
+    print(f"打回归因：{categories or '（没有打回记录）'}")
     return EXIT_OK
 
 
@@ -637,6 +670,7 @@ HANDLERS = {
     "dashboard": cmd_dashboard,
     "serve": cmd_serve,
     "say": cmd_say,
+    "stats": cmd_stats,
 }
 
 

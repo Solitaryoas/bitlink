@@ -131,3 +131,16 @@ OK (skipped=1)
 | `bitlink/cli.py`、`bitlink/dashboard.py` | `show` 与看板的尝试时间线都显示分数，缺分显示 `unknown` |
 
 验证：`Ran 280 tests in 143.366s`、`OK (skipped=1)`，新增 16 条。AC 侧新增 AC18。
+
+## 第六轮增量（2026-11-29）：聚合统计
+
+P2 第一条：看板有明细无统计。
+
+| 层 | 改动 |
+| --- | --- |
+| `bitlink/dashboard.py` | `summary_stats` + `render_stats_html` + `GET /api/stats`；首页渲染统计块 |
+| `bitlink/cli.py` | 新增 `bitlink stats [--json]`，与看板共用同一份实现 |
+
+口径：一次通过率分母是 done 任务（没有 done 时 `null`）、平均分只算 `review_score >= 0`、旧库缺列时返回 `null`/`unknown` 而不是 0。
+
+验证：`Ran 290 tests in 147.629s`、`OK (skipped=1)`，新增 10 条。AC 侧新增 AC19。真实数据第一份统计：8 个 done、一次通过率 87.5%、平均 attempts 1.12、平均单次耗时 194.6 秒、9 次 review 未给分。

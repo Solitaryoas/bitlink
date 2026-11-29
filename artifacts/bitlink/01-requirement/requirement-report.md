@@ -103,3 +103,4 @@ BitLink 是本地单人使用的任务编排器，把这条链路拆成「聊天
 
 AC11–AC16 的用例映射见 `04-test/test-report.md` 的「增量轮次」一节。
 - AC18 复审评分：review 输出 0-100 粗分 `score`；解析不出、越界或模型漏写时落 `unknown`（库里 `-1`，不是 `0`，避免和真判 0 分混淆）；分数随 attempt 落库（`attempts.review_score`，schema v4）；`bitlink show` 与看板都能看到分数，未给分显示 `unknown`。评分只用于趋势观察，判定仍以 verdict 为准。
+- AC19 聚合统计：看板首页与 `/api/stats`、`bitlink stats [--json]` 输出同一份统计——任务总数与状态分布、一次通过率（分母是 done 任务）、平均 attempts、平均单次耗时、平均 review 分、没给分的 review 条数、打回归因分布。旧库缺 `review_score`/`review_category` 列时对应指标为 `null`/`unknown`，不得渲染成 0；无 done 任务时一次通过率是 `null`。

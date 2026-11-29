@@ -360,3 +360,21 @@ OK (skipped=1)
 | `bitlink/dashboard.py` | 尝试时间线加「分数」列，`_score_text` 同样把缺分显示成 `unknown` |
 
 验证：全量 `Ran 280 tests in 143.366s`、`OK (skipped=1)`；新增 16 条（评分归一化 5、review 传播 4、提示词 1、repository 2、daemon 2、看板 2）。
+
+### 增量修正：聚合统计（P2-1）
+
+路线里 P2 第一条是「看板有明细无统计」。这一轮把统计做成一份共享实现，终端与看板同时用：
+
+| 位置 | 改动 |
+| --- | --- |
+| `bitlink/dashboard.py` | `summary_stats(conn)` 一次算出八项指标；`render_stats_html` 渲染到首页「统计」块；新增 `GET /api/stats` |
+| `bitlink/cli.py` | 新增 `bitlink stats [--json]`，打印同一份数据（走 `_open_repository`，连接会跑迁移） |
+| 归因与评分 | 打回归因按 `review_category` 分组；平均分只算 `review_score >= 0` 的，没给分的单独计数 |
+
+口径说明（写死在实现里，避免以后各算一套）：
+
+- 一次通过率 = `attempt_count <= 1` 的 done 任务 / done 任务；没有 done 任务时返回 `null` 而不是 0。
+- 平均分只统计「给了分」的 attempt；`reviewed_without_score` 单独计数，用来发现提示词失效。
+- 旧库缺列（只读连接不跑迁移）时，平均分是 `null`、归因归到 `unknown`，不伪装成 0。
+
+验证：全量 `Ran 290 tests in 147.629s`、`OK (skipped=1)`；新增 10 条（统计口径 6、看板 2、CLI 2）。真实数据上跑出的第一份统计：8 个 done 任务、一次通过率 87.5%（7/8）、平均 attempts 1.12、平均单次耗时 194.6 秒、9 次 review 没给分（评分功能是后加的）。

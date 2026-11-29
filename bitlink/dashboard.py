@@ -58,6 +58,106 @@ def _attempt_value(attempt, key):
     return attempt[key] if key in attempt.keys() else ""
 
 
+def _table_columns(conn, table):
+    return {row["name"] for row in conn.execute("PRAGMA table_info(%s)" % table).fetchall()}
+
+
+def summary_stats(conn):
+    """一次通过率、平均 attempts、平均耗时、打回归因与评分分布。
+
+    只读连接不跑迁移，旧库可能没有 review_score / review_category 列；缺列时
+    对应指标返回 None 或 0，但绝不把「没有这一列」伪装成「都是 0 分」。
+    """
+    attempt_columns = _table_columns(conn, "attempts")
+    has_score = "review_score" in attempt_columns
+    has_category = "review_category" in attempt_columns
+
+    by_status = {
+        row["status"]: row["count"]
+        for row in conn.execute("SELECT status, COUNT(*) AS count FROM tasks GROUP BY status")
+    }
+    done_row = conn.execute(
+        "SELECT COUNT(*) AS done,"
+        " SUM(CASE WHEN attempt_count <= 1 THEN 1 ELSE 0 END) AS first_pass,"
+        " AVG(attempt_count) AS avg_attempts"
+        " FROM tasks WHERE status = 'done'"
+    ).fetchone()
+    done = done_row["done"] or 0
+    first_pass = done_row["first_pass"] or 0
+
+    score_expr = "review_score" if has_score else "NULL"
+    score_row = conn.execute(
+        "SELECT AVG(CASE WHEN {0} >= 0 THEN {0} END) AS avg_score,"
+        " SUM(CASE WHEN {0} IS NULL OR {0} < 0 THEN 1 ELSE 0 END) AS missing"
+        " FROM attempts WHERE phase IN ('passed', 'rejected')".format(score_expr)
+    ).fetchone()
+
+    category_expr = "review_category" if has_category else "NULL"
+    reject_categories = {
+        row["category"]: row["count"]
+        for row in conn.execute(
+            "SELECT COALESCE({0}, 'unknown') AS category, COUNT(*) AS count"
+            " FROM attempts WHERE review_verdict = 'reject' GROUP BY category".format(category_expr)
+        )
+    }
+
+    timing_row = conn.execute(
+        "SELECT AVG((julianday(ended_at) - julianday(started_at)) * 86400.0) AS avg_seconds"
+        " FROM attempts WHERE ended_at IS NOT NULL AND started_at IS NOT NULL"
+    ).fetchone()
+
+    return {
+        "tasks_total": sum(by_status.values()),
+        "by_status": by_status,
+        "done": done,
+        "first_pass": first_pass,
+        "first_pass_rate": round(first_pass / done, 4) if done else None,
+        "avg_attempts": round(done_row["avg_attempts"], 2)
+        if done_row["avg_attempts"] is not None
+        else None,
+        "avg_review_score": round(score_row["avg_score"], 1)
+        if score_row["avg_score"] is not None
+        else None,
+        "reviewed_without_score": score_row["missing"] or 0,
+        "reject_categories": reject_categories,
+        "avg_attempt_seconds": round(timing_row["avg_seconds"], 1)
+        if timing_row["avg_seconds"] is not None
+        else None,
+    }
+
+
+def _percent(value):
+    return "—" if value is None else "%.0f%%" % (value * 100)
+
+
+def _number(value, unit=""):
+    return "—" if value is None else "%s%s" % (value, unit)
+
+
+def render_stats_html(stats):
+    category_text = "、".join(
+        "%s=%d" % (name, count) for name, count in sorted(stats["reject_categories"].items())
+    ) or "（没有打回记录）"
+    status_text = "、".join(
+        "%s=%d" % (name, count) for name, count in sorted(stats["by_status"].items())
+    ) or "（没有任务）"
+    rows = [
+        ("任务总数", str(stats["tasks_total"])),
+        ("按状态", status_text),
+        ("一次通过率", "%s（%d/%d）" % (_percent(stats["first_pass_rate"]), stats["first_pass"], stats["done"])),
+        ("平均 attempts", _number(stats["avg_attempts"])),
+        ("平均单次耗时", _number(stats["avg_attempt_seconds"], " 秒")),
+        ("平均 review 分", _number(stats["avg_review_score"])),
+        ("没给分的 review", str(stats["reviewed_without_score"])),
+        ("打回归因", category_text),
+    ]
+    cells = "".join(
+        "<tr><th>%s</th><td>%s</td></tr>" % (html.escape(name), html.escape(value))
+        for name, value in rows
+    )
+    return "<h2>统计</h2><table>%s</table>" % cells
+
+
 def list_tasks(conn, status=None):
     rows = conn.execute(_LIST_SQL, {"status": status}).fetchall()
     return [dict(row) for row in rows]
@@ -89,7 +189,7 @@ def _page(title, body):
     )
 
 
-def render_list_html(tasks):
+def render_list_html(tasks, stats=None):
     status_links = " ".join(
         ['<a href="/">全部</a>']
         + [
@@ -122,6 +222,8 @@ def render_list_html(tasks):
             )
         body = f"<table>{head}{''.join(rows)}</table>"
     body = links + body
+    if stats is not None:
+        body += render_stats_html(stats)
     body += (
         '<p class="muted">'
         f'共 {len(tasks)} 个任务 · 每 {REFRESH_SECONDS} 秒自动刷新 · '
@@ -196,6 +298,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         try:
             if path == "/":
                 return self._render_list(status)
+            if path == "/api/stats":
+                return self._render_stats_json()
             if path == "/api/tasks":
                 return self._render_list_json(status)
             if path.startswith("/api/tasks/"):
@@ -224,9 +328,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
         conn = _open_readonly(self.server.data_dir)
         try:
             tasks = list_tasks(conn, status)
+            stats = summary_stats(conn)
         finally:
             conn.close()
-        self._send(200, "text/html; charset=utf-8", render_list_html(tasks))
+        self._send(200, "text/html; charset=utf-8", render_list_html(tasks, stats))
+
+    def _render_stats_json(self):
+        conn = _open_readonly(self.server.data_dir)
+        try:
+            stats = summary_stats(conn)
+        finally:
+            conn.close()
+        self._send_json(200, stats)
 
     def _render_list_json(self, status=None):
         conn = _open_readonly(self.server.data_dir)

@@ -186,3 +186,22 @@ OK (skipped=1)
 | 看板分数列与 unknown 兜底 | `integration.test_dashboard.test_ac8_detail_page_shows_review_score`、`test_missing_score_shows_unknown_not_zero` | 缺分被渲染成 0 |
 
 `AC18` 映射：`test_score_is_propagated`、`test_update_attempt_records_review_score`、`test_ac8_detail_page_shows_review_score`、`test_missing_score_shows_unknown_not_zero`。
+
+### 聚合统计后的计数（2026-11-29，第五轮）
+
+全量回归 `Ran 290 tests in 147.629s`、`OK (skipped=1)`，比上一轮 280 条多 10 条：
+
+| 用例 | 位置 | 防的回归 |
+| --- | --- | --- |
+| 空库时指标为 null 而不是 0 | `unit.test_dashboard_stats.StatsTest.test_empty_database_returns_none_not_zero` | 把「没有数据」显示成「成绩是 0」 |
+| 一次通过率分母是 done | `...test_first_pass_rate_counts_tasks_done_in_one_attempt` | 把 failed 任务算进分母，通过率被拉低 |
+| 平均分跳过 -1 | `...test_scores_and_categories_are_aggregated` | 哨兵值被算进平均（曾出现 49.8 而非 66.7） |
+| 缺 review_score 列时是 null | `...test_missing_score_column_is_none_not_zero` | 旧库升级前把缺列当成 0 分 |
+| 缺 review_category 列归 unknown | `...test_missing_category_column_still_counts_as_unknown` | 缺列直接报错或静默丢条目 |
+| 耗时均值 | `...test_attempt_seconds_average` | 时间差按秒算错（julianday 单位） |
+| `/api/stats` 契约 | `integration.test_dashboard.test_stats_json_reports_first_pass_rate` | 接口字段改名/口径漂移 |
+| 首页统计块 | `...test_list_page_shows_stats_block` | 只加接口不加页面 |
+| CLI 文本摘要 | `integration.test_cli.test_stats_prints_summary` | 终端口径与看板不一致 |
+| CLI JSON | `...test_stats_json_matches_dashboard_contract` | `--json` 输出的键名与看板不同 |
+
+`AC19` 映射：以上 10 条。
