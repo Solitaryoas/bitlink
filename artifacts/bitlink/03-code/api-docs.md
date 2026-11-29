@@ -164,7 +164,7 @@
 ### CLI 对应
 
 - `bitlink serve [--host 127.0.0.1] [--port 8788]`：启动后先打印「中枢服务已启动：http://…」；端口占用等 `OSError` 转为退出码 3（环境不满足，得先腾出端口）并提示「中枢服务启动失败：…」。
-- `bitlink say "<文本>" [--file F] [--no-wait] [--timeout 1800] [--project P]`：默认同步等待直到 `done`/`failed` 并打印判定与结果，等待期间**只认领自己那条消息**（`hub.claim_message`），不会被队列里的其他消息顶掉；`--no-wait` 只入队（退出码 0）；等待超时与消息执行失败均返回退出码 4（`EXIT_STATE`：环境没问题，但没拿到可接受结果），与「环境不满足」的 3 区分开；`--json` 输出 `{"message", "decision"}` 或 `{"message_id", "status"}`；router 回传的 lint 警告以「警告：…」打印。
+- `bitlink say "<文本>" [--file F] [--no-wait] [--timeout 1800] [--project P]`：`--project` 是硬约束——判定器只会看到这一个项目（会话清单也过滤到该项目），`mode=task` 时执行目录同样是它；P 解析不到时立刻退出码 3 且不入队（`hub.sqlite` 都不会建）。候选项目 = `scan_projects()` 扫到的 + 显式 `--data-dir` 指向的那个（`init --data-dir X` 的库不在根目录下）。默认同步等待直到 `done`/`failed` 并打印判定与结果，等待期间**只认领自己那条消息**（`hub.claim_message`），不会被队列里的其他消息顶掉；`--no-wait` 只入队（退出码 0）；等待超时与消息执行失败均返回退出码 4（`EXIT_STATE`：环境没问题，但没拿到可接受结果），与「环境不满足」的 3 区分开；`--json` 输出 `{"message", "decision"}` 或 `{"message_id", "status"}`；router 回传的 lint 警告以「警告：…」打印。
 
 ### 已知边界（与实现和测试一致）
 

@@ -186,5 +186,38 @@ class HomeOverrideTest(HubTestBase):
             self.assertEqual([item["path"] for item in found], [repo_path])
 
 
+class ProjectForDataDirTest(HubTestBase):
+    """显式 `--data-dir` 指定的库不在扫描路径下，要能单独读出来。"""
+
+    def make_project(self, repo_path, data_dir):
+        os.makedirs(data_dir, exist_ok=True)
+        repo = db.Repository(db.connect(data_dir))
+        try:
+            db.migrate(repo.conn)
+            repo.set_meta("project_root", repo_path)
+            repo.set_meta("base_ref", "deadbeef")
+        finally:
+            repo.close()
+
+    def test_reads_project_registered_at_that_exact_directory(self):
+        with temp_repo() as repo_path:
+            data_dir = tempfile.mkdtemp(prefix="bitlink-explicit-")
+            self.addCleanup(shutil.rmtree, data_dir, True)
+            self.make_project(repo_path, data_dir)
+
+            self.assertEqual(hub.scan_projects(), [])  # 根目录之外的库扫不到
+            found = hub.project_for_data_dir(data_dir)
+            self.assertIsNotNone(found)
+            self.assertEqual(found["path"], repo_path)
+            self.assertEqual(found["data_dir"], data_dir)
+
+    def test_returns_none_when_directory_has_no_project(self):
+        empty = os.path.join(self.home, "empty")
+        os.makedirs(empty, exist_ok=True)
+
+        self.assertIsNone(hub.project_for_data_dir(empty))
+        self.assertIsNone(hub.project_for_data_dir(os.path.join(self.home, "missing")))
+
+
 if __name__ == "__main__":
     unittest.main()

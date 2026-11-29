@@ -334,3 +334,14 @@ OK (skipped=1)
 - 想重新开始：对仓库重新 `bitlink init`，旧目录可删除。
 
 不设 `BITLINK_HOME` 的用户不受影响（默认根目录仍是 `%LOCALAPPDATA%\BitLink`）。
+
+### 增量修正：`--project` 被静默忽略（真实冒烟）
+
+用临时仓库跑真实 `bitlink say ... --project <temp repo>` 时，回答来自 `D:\DevRepository\BitLink`：`project_hint` 只落库，判定器从未读过它。修法与验证见 `03-code/review-report.md` 第七轮，要点：
+
+- `router.process` 用 `project_hint` 约束候选项目与会话；解析不到就 `RouteError`，不退化成「随便挑一个」。
+- `cmd_say` 在入队前校验 `--project`，解析不到直接退出码 3 且不入队（环境没准备好，不是「没拿到结果」）。
+- `resolve_project` 改用 `os.path.realpath` 比较，兼容 Windows 8.3 短名（`SOLITA~1`）。
+- 新增 `hub.project_for_data_dir` 与 `cli._projects_for`：`init --data-dir X` 的库不在根目录下，`scan_projects()` 扫不到，显式数据目录要单独补进候选。
+
+真实链路复跑：`项目` 变为指定仓库、`模式 new`、退出码 0；未初始化目录退出码 3 且不入队。新增 8 条用例，全量 `Ran 264 tests in 137.313s`、`OK (skipped=1)`。

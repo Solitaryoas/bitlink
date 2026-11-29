@@ -100,3 +100,20 @@ OK (skipped=1)
 顺带：`reclaim_stale` 阈值 3600 → 5400（原值与「执行 1800 + 复审 1800」恰好相等，正在复审的消息会被抢回队列重复执行）；AC13 提示词里的「除非补丁已足以证明」例外删掉；`report` 的临时文件名带 pid；`test_hub` 的 `__main__` 保护从类中间挪到文件末尾。
 
 回归：`Ran 256 tests in 136.621s`，`OK (skipped=1)`。
+
+## 第四轮增量（2026-11-29）：真实 `say` 冒烟与 `--project`
+
+第三轮提交后跑了真实链路（真 codex，不是假执行器）：`bitlink say "这个仓库现在有几个任务卡？" --project <临时仓库>`。
+
+结果暴露一个会让执行落到错误仓库的缺陷：回答来自 `D:\DevRepository\BitLink`，而用户指的是临时仓库。`project_hint` 落了库却没人读，判定器扫全量项目让模型自己挑；`mode=task` 时后果更重，codex 会在挑错的项目里改代码。
+
+修完四处：
+
+| 位置 | 改动 |
+| --- | --- |
+| `bitlink/router.py` `process` | `project_hint` 能匹配就只喂这一个项目，会话清单同步过滤；匹配不上抛 `RouteError`，不退化成瞎挑 |
+| `bitlink/router.py` `build_classify_prompt` | 提示词加「## 约束：用户已指定项目，只能输出这个路径」 |
+| `bitlink/router.py` `resolve_project` | 改用 `os.path.realpath` 比较，兼容 Windows 8.3 短名 |
+| `bitlink/cli.py` `cmd_say` + `hub.project_for_data_dir` | 入队前校验 `--project`（不满足退出码 3、不入队）；`--data-dir` 指定的库也补进候选项目 |
+
+新增 AC17 与 8 条用例，回归 `Ran 264 tests in 137.313s`、`OK (skipped=1)`。真实链路复跑：`项目` 变为指定仓库、`模式 new`、退出码 0。

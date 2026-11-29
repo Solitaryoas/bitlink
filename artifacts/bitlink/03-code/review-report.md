@@ -218,7 +218,7 @@ RO_WITHOUT_SHM: OK
 
 ### P2（未修，留档）
 
-1. `hub.messages.project_hint` 写入后从不读取（`hub.py` 与 `router.py` 各一处）。
+1. ~~`hub.messages.project_hint` 写入后从不读取~~ —— 已在第七轮修掉：真实冒烟证明它会让执行落到错误仓库（见下）。
 2. `{"exit_code": 0}` 这类只有退出码、没有命令与摘要的条目被 `_normalize_evidence_item` 静默丢弃。
 3. 警告输出流不一致：`add` 走 stderr，`plan` 的「注意：」走 stdout。
 4. `serve --host 0.0.0.0` 无鉴权（本机服务定位下接受，未加）。
@@ -273,3 +273,33 @@ lint 三个入口齐全（add / plan / say）；`category` 语义自洽且与 at
 | `report.load_report` 在 review 里被读两次 | 一次判定可复核性，一次内联到提示词 | 两次读之间报告不会变（文件已落盘、本轮不再重写）；合并需要把「内联文本」提前到判定之前，反而把两件事耦合起来 |
 | `test_hub.ReclaimStaleTest.set_updated_at` | 直接拿 `store._lock` + UPDATE 造陈旧时间 | 生产代码没有「改 `updated_at`」的合法入口，为测试加一个公开 API 会让不该有的能力变成契约；`reclaim_stale` 本身仍通过公开 API 断言 |
 | `say` 判定与执行零重试；`project_hint` 写入后从不读；`{"exit_code": 0}` 条目被丢弃；警告输出流不一致；`--host 0.0.0.0` 无鉴权；人工 `reject` 不落 `category` | 见「P2（未修，留档）」六条 | 与本轮 AC 无关，改动面大于收益；已作为下一步候选记录 |
+
+### 第七轮（真实冒烟）：`--project` 被静默忽略
+
+第六轮把「`hub.messages.project_hint` 写入后从不读取」记为 P2（判断项：改动面大于收益）。同一天的 `bitlink say` 真实冒烟证明它不是理论问题，而是会让执行落到错误仓库的实际缺陷。
+
+**现象**：在临时仓库 `…\Temp\bitlink-say\repo` 上执行
+
+```
+bitlink say "这个仓库现在有几个任务卡？" --project <该仓库>
+```
+
+返回 `状态：done`、`模式：continue`，但 `项目：D:\DevRepository\BitLink`——回答的是另一个仓库。`project_hint` 落了库、也显示在 `GET /messages` 里，判定器却完全没看见它（`bitlink/router.py:160` 起只喂 `projects_provider()` 的全量项目）。
+
+**为什么危险**：`mode=task` 时 codex 会在判定出来的项目目录里改代码。用户指了 A，改了 B，命令还返回成功。
+
+**修法（四处）**
+
+| 层 | 改动 |
+| --- | --- |
+| `bitlink/router.py:161-186` | `process()` 先解析 `message["project_hint"]`：能匹配就只把这个项目喂给判定器，并把会话清单过滤到该项目；匹配不上直接 `RouteError`（不再退化成「随便挑一个」） |
+| `bitlink/router.py:31`、`build_classify_prompt` | 新增 `project_hint` 参数，提示词里加「## 约束：用户已用 --project 指定项目：…，只能输出这个路径」 |
+| `bitlink/router.py:79` `resolve_project` | 比较改用 `os.path.realpath`：Windows 的 `%TEMP%` 常以 8.3 短名（`SOLITA~1`）出现，与登记时的长名不是同一字符串但同一目录，用 `abspath` 会漏匹配 |
+| `bitlink/cli.py:486` `cmd_say` | 入队前先校验 `--project`：解析不到就抛 `CliError(EXIT_ENV, "指定的项目没有初始化：…")`，退出码 3 且**不入队**——不再让用户等 worker 异步判死（那是退出码 4，语义不同） |
+| `bitlink/hub.py:119` `project_for_data_dir` + `bitlink/cli.py:_projects_for` | `init --data-dir X` 的库不在根目录下，`scan_projects()` 扫不到；显式给了 `--data-dir` 时补一条候选，`say` 与 `serve` 的 `projects_provider` 都用它 |
+
+**验证**
+
+- 真实链路复跑同一条命令：`项目：C:\Users\…\Temp\bitlink-say\repo`、`模式：new`、退出码 0，回答「0 个任务卡」。
+- 指向未初始化目录：退出码 3、stderr 为「指定的项目没有初始化：…」，`hub.sqlite` 都没有生成（不入队）。
+- 新增 8 条用例：`unit.test_router.ProjectHintTest`（约束判定与执行、未初始化项目当场失败且不跑 codex、会话清单被过滤、8.3 短名匹配）、`unit.test_hub.ProjectForDataDirTest`（2 条）、`test_cli.test_say_unknown_project_returns_3`、`test_say_uses_the_project_it_was_given`。

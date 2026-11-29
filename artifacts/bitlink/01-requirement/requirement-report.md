@@ -98,6 +98,7 @@ BitLink 是本地单人使用的任务编排器，把这条链路拆成「聊天
 - AC13 证据可复核：`report.json` 的 `evidence` 为对象数组 `{command, exit_code, output_digest}`；字符串证据被包装（兼容旧产物）并判为不可复核；review 提示显式给出「本次报告的可复核证据：有/无」，并要求「无」时必须 reject。
 - AC14 中枢服务：`bitlink serve` 默认绑定 `127.0.0.1:8788`；`POST /say` 落库即返回 202；后台串行处理；未知路径 404；非预期异常回 500 `{"error":"internal"}`；worker 单次认领异常不退出。
 - AC15 投递语义：`bitlink say --no-wait` 只入队不执行；同步 `bitlink say` 只认领自己那条消息（不替队列里更早的消息执行），超时与执行失败退出码 4；router 回传的 lint 警告要打印。
+- AC17 指定项目：`bitlink say --project P` 的 P 必须约束判定与执行（`mode=task` 时 codex 也在 P 里跑），不许落到别的项目；P 没初始化时退出码 3、消息不入队；`--data-dir X` 指定的库要能被解析成候选项目。
 - AC16 中间态回收：进程崩在 `classifying`/`executing` 的消息，在 `serve` 下次启动时被 `reclaim_stale(5400)` 放回 `pending` 并记录原因；阈值内的中间态不动。阈值必须严格大于单轮最坏耗时（执行 1800 + 复审 1800 = 3600 秒），否则仍在复审的消息会被另一个 `serve` 抢走重复执行。
 
 AC11–AC16 的用例映射见 `04-test/test-report.md` 的「增量轮次」一节。

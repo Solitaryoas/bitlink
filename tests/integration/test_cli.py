@@ -1,5 +1,6 @@
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -522,6 +523,40 @@ class CliTest(unittest.TestCase):
         self.assertEqual(payload["status"], "pending")
         self.assertEqual(len(payload["message_id"]), 32)
         self.assertTrue(os.path.isfile(os.path.join(home, "hub.sqlite")))
+
+    def test_say_unknown_project_returns_3(self):
+        """`--project` 指向没 init 过的目录：当场失败（退出码 3），不入队等异步判死。"""
+        home = os.path.join(self.data_dir, "hub-home-miss")
+        missing = os.path.join(self.data_dir, "never-initialized")
+        result = run_cli(
+            ["say", "--no-wait", "发错地方了"],
+            missing,
+            self.data_dir,
+            extra_env={"BITLINK_HOME": home},
+        )
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertIn("指定的项目没有初始化", result.stderr)
+        self.assertFalse(os.path.isfile(os.path.join(home, "hub.sqlite")))
+
+    def test_say_uses_the_project_it_was_given(self):
+        """`--project` 是明确指令：落在消息的 project_hint 上，交给 router 约束判定。"""
+        home = os.path.join(self.data_dir, "hub-home-hint")
+        result = run_cli(
+            ["say", "--no-wait", "只在这个项目里说", "--json"],
+            self.repo_path,
+            self.data_dir,
+            extra_env={"BITLINK_HOME": home},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        message_id = json.loads(result.stdout)["message_id"]
+        connection = sqlite3.connect(os.path.join(home, "hub.sqlite"))
+        try:
+            row = connection.execute(
+                "SELECT project_hint FROM messages WHERE id = ?", (message_id,)
+            ).fetchone()
+        finally:
+            connection.close()
+        self.assertEqual(row[0], self.repo_path)
 
 
 if __name__ == "__main__":

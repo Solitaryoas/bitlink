@@ -28,7 +28,7 @@ class RouteError(ValueError):
     """消息无法完成路由（识别不出项目、会话不存在等）。"""
 
 
-def build_classify_prompt(text, projects, conversations):
+def build_classify_prompt(text, projects, conversations, project_hint=None):
     lines = [
         "你是 BitLink 的中枢调度器。判断下面这条消息属于哪个项目，以及应该",
         "继续一个已有对话、新开一个对话，还是拆成任务卡交给执行器。",
@@ -46,6 +46,12 @@ def build_classify_prompt(text, projects, conversations):
             )
     else:
         lines.append("- （无）")
+    if project_hint:
+        lines += [
+            "",
+            "## 约束",
+            f"用户已用 --project 指定项目：{project_hint}，只能输出这个路径。",
+        ]
     lines += [
         "",
         "## 消息",
@@ -80,9 +86,11 @@ def resolve_project(value, projects):
     if not isinstance(value, str) or not value.strip():
         return None
     raw = value.strip().strip('"').strip("'")
-    wanted = os.path.normcase(os.path.abspath(raw))
+    # realpath 而不是 abspath：Windows 上 `%TEMP%` 常带 8.3 短名（SOLITA~1），
+    # 与登记时用的长名不是同一个字符串，但指向同一个目录。
+    wanted = os.path.normcase(os.path.realpath(os.path.abspath(raw)))
     for project in projects:
-        if os.path.normcase(os.path.abspath(project["path"])) == wanted:
+        if os.path.normcase(os.path.realpath(os.path.abspath(project["path"]))) == wanted:
             return project
     lowered = raw.lower()
     by_name = [
@@ -158,9 +166,29 @@ class Router:
             projects = self.projects_provider()
             if not projects:
                 raise RouteError("没有任何已初始化的项目，先对目标仓库执行 bitlink init")
+            hint_path = None
+            hint = (message.get("project_hint") or "").strip()
+            if hint:
+                hinted = resolve_project(hint, projects)
+                if hinted is None:
+                    raise RouteError(
+                        f"指定的项目没有初始化：{hint}，先对该仓库执行 bitlink init"
+                    )
+                projects = [hinted]
+                hint_path = hinted["path"]
             conversations = self.store.list_conversations(limit=MAX_CONVERSATIONS)
+            if hint_path is not None:
+                conversations = [
+                    item
+                    for item in conversations
+                    if item["project_path"] == hint_path
+                ]
             payload = self.classify(
-                message["text"], projects, conversations, seed=f"{message_id}:classify"
+                message["text"],
+                projects,
+                conversations,
+                seed=f"{message_id}:classify",
+                project_hint=hint_path,
             )
             project = resolve_project(payload.get("project"), projects)
             if project is None:
@@ -208,8 +236,8 @@ class Router:
 
     # --- 判定 -----------------------------------------------------------
 
-    def classify(self, text, projects, conversations, seed="classify"):
-        prompt = build_classify_prompt(text, projects, conversations)
+    def classify(self, text, projects, conversations, seed="classify", project_hint=None):
+        prompt = build_classify_prompt(text, projects, conversations, project_hint)
         run_dir = self._run_dir(seed)
         outcome = self._run(
             ["exec", "--skip-git-repo-check", "-s", "read-only"],

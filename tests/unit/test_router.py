@@ -152,6 +152,88 @@ class RouterTestBase(unittest.TestCase):
         return message
 
 
+class ProjectHintTest(RouterTestBase):
+    """`--project` 是用户的明确指令，必须约束判定与执行，而不是只入库存着。"""
+
+    def make_router(self, replies, projects):
+        runner = FakeRunner(replies)
+        instance = router.Router(
+            self.store,
+            codex=["codex"],
+            projects_provider=lambda: projects,
+            runner=runner,
+            config_loader=self.config_loader,
+        )
+        return instance, runner
+
+    def test_hint_restricts_classification_and_execution(self):
+        with temp_repo() as repo_a, temp_repo() as repo_b:
+            projects = [
+                {"path": repo_a, "name": os.path.basename(repo_a), "data_dir": ""},
+                {"path": repo_b, "name": os.path.basename(repo_b), "data_dir": ""},
+            ]
+            instance, runner = self.make_router(
+                [classification(repo_b, "new"), "回答完了"], projects
+            )
+            message_id = self.store.add_message("只在 B 里回答这句", project_hint=repo_b)
+            self.store.claim_next_message()
+            message = self.store.get_message(message_id)
+
+            result = instance.process(message)
+
+            self.assertEqual(result["project"], repo_b)
+            self.assertEqual(runner.calls[1]["cwd"], repo_b)
+            classify_prompt = " ".join(runner.calls[0]["command"])
+            self.assertIn("指定项目", classify_prompt)
+            self.assertIn(repo_b, classify_prompt)
+            self.assertNotIn(repo_a, classify_prompt)
+
+    def test_short_8dot3_path_matches_long_registered_path(self):
+        """Windows 上同一目录可能以 8.3 短名出现，不能被当成「另一个项目」。"""
+        long_path = r"C:\Users\Somebody\AppData\Local\Temp\repo"
+        short_path = r"C:\Users\SOMEBO~1\AppData\Local\Temp\repo"
+        projects = [{"path": long_path, "name": "repo", "data_dir": ""}]
+        with mock.patch("os.path.realpath", side_effect=lambda p: long_path):
+            self.assertIs(router.resolve_project(short_path, projects), projects[0])
+
+    def test_hint_must_point_at_initialized_project(self):
+        with temp_repo() as repo_a:
+            projects = [{"path": repo_a, "name": os.path.basename(repo_a), "data_dir": ""}]
+            instance, runner = self.make_router([], projects)
+            missing = os.path.join(self.home, "not-initialized")
+            message_id = self.store.add_message("去一个没初始化的项目", project_hint=missing)
+            self.store.claim_next_message()
+            message = self.store.get_message(message_id)
+
+            with self.assertRaises(router.RouteError) as ctx:
+                instance.process(message)
+
+            self.assertIn("指定的项目没有初始化", str(ctx.exception))
+            self.assertEqual(runner.calls, [])  # 没有白跑一次 codex
+            stored = self.store.get_message(message_id)
+            self.assertEqual(stored["status"], hub.MESSAGE_FAILED)
+            self.assertIn("指定的项目没有初始化", stored["error"])
+
+    def test_hint_filters_conversations(self):
+        with temp_repo() as repo_a, temp_repo() as repo_b:
+            projects = [
+                {"path": repo_a, "name": os.path.basename(repo_a), "data_dir": ""},
+                {"path": repo_b, "name": os.path.basename(repo_b), "data_dir": ""},
+            ]
+            self.store.upsert_conversation("session-a", repo_a, repo_a, "A 的对话")
+            instance, runner = self.make_router(
+                [classification(repo_b, "new"), "好的"], projects
+            )
+            message_id = self.store.add_message("B 的问题", project_hint=repo_b)
+            self.store.claim_next_message()
+            message = self.store.get_message(message_id)
+
+            instance.process(message)
+
+            classify_prompt = " ".join(runner.calls[0]["command"])
+            self.assertNotIn("session-a", classify_prompt)
+
+
 class NewConversationTest(RouterTestBase):
     def test_new_mode_runs_codex_in_project_and_records_session(self):
         with temp_repo() as repo_path:

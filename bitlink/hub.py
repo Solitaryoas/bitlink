@@ -116,6 +116,24 @@ def scan_projects(home=None):
     return sorted(found.values(), key=lambda item: item["path"].lower())
 
 
+def project_for_data_dir(data_dir):
+    """从一个具体的数据目录读出项目信息。
+
+    `bitlink init --data-dir X` 把库建在 X 本身，而不是 `<根目录>/<hash>` 下，
+    所以 `scan_projects()` 扫不到它；显式给了 `--data-dir` 时用这个补一条。
+    """
+    if not data_dir or not os.path.isdir(data_dir):
+        return None
+    root = _read_project_root(data_dir)
+    if not root:
+        return None
+    return {
+        "path": root,
+        "name": os.path.basename(root.rstrip("\\/")),
+        "data_dir": data_dir,
+    }
+
+
 def _read_project_root(data_dir):
     try:
         conn = db.connect(data_dir, readonly=True)

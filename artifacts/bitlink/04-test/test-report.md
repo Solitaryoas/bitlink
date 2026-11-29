@@ -137,6 +137,7 @@ OK (skipped=1)
 | AC12 reject 必须带归因、缺失落 `unknown`、非 reject 为空 | `unit.test_review`（reject 传播 / 缺失→unknown / 拼错→unknown / pass 清空 / 输出缺失→unknown）、`test_daemon.test_reject_records_category_on_attempt`、`unit.test_repository.test_update_attempt_records_review_category`、`test_migration_from_v2_adds_review_category` | passed |
 | AC13 证据对象化与可复核判据 | `unit.test_report_parsing.ObjectEvidenceTest`（4 条）、`VerifiableEvidenceTest`（5 条）、`test_review.test_prompt_flags_unverifiable_evidence`、`test_prompt_marks_verifiable_evidence`、`test_missing_report_is_reported_as_unverifiable` | passed |
 | AC14 中枢服务接口契约 | `unit.test_server.ServerTest`（`/health`、`/projects`、`/say` 202 与校验、404、`test_unexpected_store_error_returns_500_json`、`test_worker_survives_claim_error`） | passed |
+| AC17 `--project` 约束判定与执行、未初始化项目退出码 3 不入队 | `unit.test_router.ProjectHintTest.test_hint_restricts_classification_and_execution`、`test_hint_must_point_at_initialized_project`、`test_hint_filters_conversations`、`test_short_8dot3_path_matches_long_registered_path`、`unit.test_hub.ProjectForDataDirTest`（2 条）、`test_cli.test_say_unknown_project_returns_3`、`test_say_uses_the_project_it_was_given` | passed |
 | AC15 只认领自己那条、超时与执行失败退出码 4 | `unit.test_cli_say.test_only_claims_its_own_message`、`test_already_claimed_message_times_out_without_stealing`、`test_router_failure_surfaces_real_error`、`test_failed_message_is_waited_out_not_raised`、`unit.test_cli_say.SayExitCodeTest`（失败→4、done→0、入队→0）、`test_cli.test_say_no_wait_writes_message_without_running` | passed |
 | AC16 中间态回收 | `unit.test_hub.test_reclaims_only_stale_middle_states`、`test_fresh_middle_state_is_kept`、`test_hub.test_claims_only_the_named_message` | passed |
 | 只读不改盘（AC13 的副作用面） | `unit.test_report_parsing.test_persist_false_does_not_touch_the_file`、`test_persist_normalizes_atomically` | passed |
@@ -159,3 +160,9 @@ OK (skipped=1)
 | `unit.test_cli_say.SayExitCodeTest.test_no_wait_enqueue_exits_0` | `--no-wait` 入队也是 0 |
 
 `unit.test_review.ReviewPromptTest.test_prompt_flags_unverifiable_evidence` 追加了两条断言：提示词必须含「必须 reject，不留例外」且不含「除非」，把 AC13 的例外口子堵死。`unit.test_hub` 的 `if __name__ == "__main__"` 保护也挪到了文件末尾——它原先挡在 `HomeOverrideTest` 前面，直接跑这个文件时那两条用例不会执行。
+
+### 真实冒烟后的计数（2026-11-29，第三轮）
+
+`--project` 修复带 8 条新用例，全量回归 `Ran 264 tests in 137.313s`、`OK (skipped=1)`。这 8 条的共同点：**它们都在断言「用户显式给出的东西没有被丢掉」**，而不是断言某个函数返回值——原先那类断言全绿，正是因为它只测了参数解包。
+
+另外这两条真实链路的用例没法自动化（要真跑 codex，约 100 秒一条），所以只在本轮手工验证并写进了 `03-code/review-report.md` 第七轮的「验证」小节：指定项目后回答来自该仓库；未初始化目录不入队。

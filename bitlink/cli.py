@@ -472,7 +472,9 @@ def cmd_serve(args):
     reclaimed = store.reclaim_stale()
     if reclaimed:
         print(f"已回收 {reclaimed} 条卡住的中间态消息", flush=True)
-    router = router_module.Router(store, codex=_codex_command())
+    router = router_module.Router(
+        store, codex=_codex_command(), projects_provider=lambda: _projects_for(args)
+    )
     print(f"中枢服务已启动：http://{args.host}:{args.port}", flush=True)
     try:
         server_module.serve(store, router, host=args.host, port=args.port)
@@ -494,11 +496,24 @@ def cmd_say(args):
             raise CliError(EXIT_ENV, f"无法读取消息文件：{args.file}（{exc}）") from exc
     if not text or not text.strip():
         raise CliError(EXIT_INPUT, "缺少消息内容：用位置参数或 --file 提供")
+    if args.project:
+        # 指定项目就当场校验：等 worker 异步判失败（退出码 4）会把「环境没准备好」
+        # 混成「操作没结果」，用户还得去翻消息才知道是没 init。
+        projects = _projects_for(args)
+        if not projects:
+            raise CliError(EXIT_ENV, "没有任何已初始化的项目，先对目标仓库执行 bitlink init")
+        if router_module.resolve_project(args.project, projects) is None:
+            raise CliError(
+                EXIT_ENV,
+                f"指定的项目没有初始化：{args.project}，先对该仓库执行 bitlink init",
+            )
 
     store = hub_module.HubStore.open()
     try:
         message_id = store.add_message(text, args.project)
-        router = router_module.Router(store, codex=_codex_command())
+        router = router_module.Router(
+            store, codex=_codex_command(), projects_provider=lambda: _projects_for(args)
+        )
         if args.no_wait:
             payload = {"message_id": message_id, "status": hub_module.MESSAGE_PENDING}
         else:
@@ -522,6 +537,18 @@ def _say_exit_code(payload):
     if isinstance(message, dict) and message.get("status") == hub_module.MESSAGE_FAILED:
         return EXIT_STATE
     return EXIT_OK
+
+
+def _projects_for(args):
+    """候选项目：根目录下扫到的 + 显式 `--data-dir` 指定的那个。"""
+    projects = list(hub_module.scan_projects())
+    if getattr(args, "data_dir", None):
+        extra = hub_module.project_for_data_dir(args.data_dir)
+        if extra is not None:
+            known = {os.path.normcase(os.path.abspath(item["path"])) for item in projects}
+            if os.path.normcase(os.path.abspath(extra["path"])) not in known:
+                projects.append(extra)
+    return projects
 
 
 def _wait_for_message(store, router, message_id, timeout):
