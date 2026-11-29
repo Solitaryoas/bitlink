@@ -100,8 +100,11 @@ def normalize_report(payload):
 
 
 def _write_report_atomic(path, payload):
-    """同目录临时文件 + os.replace：写一半被杀不会留下半截报告。"""
-    tmp_path = f"{path}.tmp"
+    """同目录临时文件 + os.replace：写一半被杀不会留下半截报告。
+
+    临时名带 pid：同一个报告被两个进程同时规范化时，不会互相覆盖对方的半成品。
+    """
+    tmp_path = f"{path}.{os.getpid()}.tmp"
     try:
         with open(tmp_path, "w", encoding="utf-8", newline="\n") as handle:
             json.dump(payload, handle, ensure_ascii=False, indent=2)

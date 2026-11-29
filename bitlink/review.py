@@ -67,7 +67,8 @@ def build_review_prompt(task, worktree_path, diff_path, report_path):
         "报告里的 evidence 每条是对象：command（执行的命令）、exit_code（退出码）、output_digest（输出摘要）。",
         "命令为空或退出码缺失的证据不可复核，不能仅凭它判 pass。",
         "本次报告的可复核证据：" + ("有（至少一条含命令与退出码）" if verifiable else "无"),
-        "可复核证据为「无」时按契约必须 reject，除非补丁本身已足以证明验收标准达成；"
+        "可复核证据为「无」时必须 reject，不留例外：补丁能看出来做了改动，"
+        "也不等于验收标准被证明达成。"
         "此时 category 选 execute（实现没给出可复核证据）或 criteria（验收标准无法用命令表达）。",
         "判定 reject 时必须给出 category，三选一：",
         "parse —— 任务卡本身有问题（验收标准不可测、缺项，或与仓库现状矛盾），照卡做也做不对；",

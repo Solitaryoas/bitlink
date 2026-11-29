@@ -162,9 +162,6 @@ class ReclaimStaleTest(HubTestBase):
         self.assertEqual(store.reclaim_stale(3600), 0)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 class HomeOverrideTest(HubTestBase):
     """`BITLINK_HOME` 必须同时搬走项目数据目录，否则中枢看不见项目。"""
 
@@ -188,3 +185,6 @@ class HomeOverrideTest(HubTestBase):
             found = hub.scan_projects()
             self.assertEqual([item["path"] for item in found], [repo_path])
 
+
+if __name__ == "__main__":
+    unittest.main()

@@ -245,7 +245,8 @@ class ReviewPromptTest(unittest.TestCase):
         prompt = review.build_review_prompt(TASK, self.dir, self.diff_path, self.report_path)
 
         self.assertIn("本次报告的可复核证据：无", prompt)
-        self.assertIn("按契约必须 reject", prompt)
+        self.assertIn("必须 reject，不留例外", prompt)
+        self.assertNotIn("除非", prompt)
 
     def test_prompt_marks_verifiable_evidence(self):
         self.write_report(

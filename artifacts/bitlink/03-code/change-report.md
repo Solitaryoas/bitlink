@@ -299,7 +299,7 @@ OK (skipped=1)
 | 问题 | 修法 |
 | --- | --- |
 | `bitlink say` 用 `worker.run_once()` 会认领队列里最早的一条，可能去执行别人的消息 | 新增 `hub.claim_message(message_id)`，`cli._wait_for_message` 只认领自己那条 |
-| 消息卡在 `classifying/executing` 后无回收入口（含 Ctrl+C） | 新增 `hub.reclaim_stale(max_age_seconds=3600)`，`serve` 启动时回收并打印条数 |
+| 消息卡在 `classifying/executing` 后无回收入口（含 Ctrl+C） | 新增 `hub.reclaim_stale(max_age_seconds=5400)`，`serve` 启动时回收并打印条数；阈值严格大于「执行 1800 + 复审 1800」，避免抢走仍在复审的消息 |
 | `load_report` 无条件写回，`bitlink show` 会改写历史证据；写入非原子 | `load_report(path, persist=True)`，show/review 传 `persist=False`；写回走 `.tmp` + `os.replace` |
 | `server` handler 只捕 ValueError，非预期异常客户端拿不到响应 | `do_GET`/`do_POST` 包一层，异常统一 500 `{"error": "internal"}` |
 | `Worker._loop` 无 try，一次认领失败线程静默退出（`/health` 仍 200） | 包 try/except 记 `last_error` 后继续循环 |
@@ -327,3 +327,10 @@ OK (skipped=1)
 - `bitlink/hub.py` 的 `home_dir()` 改成转发 `config.home_dir()`，`HOME_ENV` 也指向 config，避免两份实现再次漂移。
 
 验证：临时 home + 临时仓库里 `init` 后，`serve` 的 `GET /projects` 直接列出该项目（`data_dir` 在 home 内）；`tests/unit/test_hub.py` 新增 `HomeOverrideTest` 两条（数据目录落在 home 下、按默认路径建出的项目能被 `scan_projects` 找到）。
+
+**对既有用户的影响（迁移说明）**：此前若在环境里设了 `BITLINK_HOME` 并已用旧版本 `init` 过项目，项目数据目录仍留在 `%LOCALAPPDATA%\BitLink\<hash>`；升级后同一仓库的数据目录会变成 `<BITLINK_HOME>/<hash>`，旧任务记录不会被自动搬运。两种收尾方式：
+
+- 想继续用旧数据：把 `%LOCALAPPDATA%\BitLink` 下的对应哈希目录整体移到 `<BITLINK_HOME>` 下（哈希由仓库绝对路径决定，路径不变则哈希不变）。
+- 想重新开始：对仓库重新 `bitlink init`，旧目录可删除。
+
+不设 `BITLINK_HOME` 的用户不受影响（默认根目录仍是 `%LOCALAPPDATA%\BitLink`）。

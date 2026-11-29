@@ -1,6 +1,7 @@
 """命令行入口：init/add/plan/list/show/cancel/retry/approve/reject/daemon/dashboard/serve/say。
 
-退出码统一为：0 成功、2 输入非法、3 不存在或环境不满足、4 状态不允许当前操作。
+退出码统一为：0 成功、2 输入非法、3 不存在或环境不满足、
+4 没拿到可接受结果（状态不允许该操作、`say` 等待超时或消息执行失败）。
 """
 
 import argparse
@@ -510,11 +511,16 @@ def cmd_say(args):
         _print_json(payload)
     else:
         _print_say_result(payload)
-    if payload.get("status") == hub_module.MESSAGE_FAILED or (
-        isinstance(payload.get("message"), dict)
-        and payload["message"].get("status") == hub_module.MESSAGE_FAILED
-    ):
-        return EXIT_ENV
+    return _say_exit_code(payload)
+
+
+def _say_exit_code(payload):
+    """消息执行失败属于「没拿到可接受结果」，返回 4；入队与成功都算 0。"""
+    if payload.get("status") == hub_module.MESSAGE_FAILED:
+        return EXIT_STATE
+    message = payload.get("message")
+    if isinstance(message, dict) and message.get("status") == hub_module.MESSAGE_FAILED:
+        return EXIT_STATE
     return EXIT_OK
 
 
@@ -526,23 +532,30 @@ def _wait_for_message(store, router, message_id, timeout):
     """
     deadline = time.monotonic() + max(1, timeout)
     finished = (hub_module.MESSAGE_DONE, hub_module.MESSAGE_FAILED)
+    interval = server_module.WORKER_INTERVAL
     message = store.get_message(message_id)
     while message["status"] not in finished:
-        if time.monotonic() > deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             raise CliError(
-                EXIT_ENV,
-                f"等待执行结果超时（{timeout} 秒），消息仍在队列：{message_id}",
+                EXIT_STATE,
+                f"等待执行结果超时（{timeout} 秒），"
+                f"消息仍停在 {message['status']}：{message_id}",
             )
         claimed = store.claim_message(message_id)
         if claimed is not None:
             try:
                 router.process(claimed)
-            except Exception:  # noqa: BLE001 - 失败已由 Router 落库
-                pass
+            except Exception as exc:  # noqa: BLE001
+                # Router 自己会把失败写进 messages；能抛到这里说明连那一笔都没写成功，
+                # 把真实异常报给用户，比继续空等到超时更有用。
+                raise CliError(
+                    EXIT_STATE,
+                    f"处理消息时出错：{exc}（消息 {message_id} 停在 {claimed['status']}）",
+                ) from exc
         message = store.get_message(message_id)
-        if message["status"] in finished:
-            break
-        time.sleep(0.5)
+        if message["status"] not in finished:
+            time.sleep(min(interval, max(0.05, remaining)))
     return message
 
 

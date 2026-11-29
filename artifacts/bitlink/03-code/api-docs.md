@@ -130,7 +130,7 @@
 - 请求体：仅 `POST /say` 读取，上限 64 KiB（`bitlink/server.py:10` 的 `MAX_BODY`）；用 `utf-8-sig` 解码以容忍 BOM；顶层必须是对象。
 - 方法与路径：`GET` 查询、`POST /say` 投递；其他路径或其他方法一律 `404`（本服务不区分 405）。
 - 队列语义：`/say` 落库即返回 `202`，执行由 `Worker` 每 0.5 秒认领一条（`bitlink/server.py:9` 的 `WORKER_INTERVAL`），消息状态 `pending → classifying → executing → done | failed`；队列串行，前一条执行结束才处理下一条。
-- 中间态回收：`serve` 启动时调用 `hub.reclaim_stale(3600)`，把停在 `classifying`/`executing` 超过 1 小时的逾龄消息放回 `pending` 并写 `error="reclaimed: 上次执行未收尾，已放回队列"`，同时打印回收条数。
+- 中间态回收：`serve` 启动时调用 `hub.reclaim_stale(5400)`，把停在 `classifying`/`executing` 超过 1.5 小时的逾龄消息放回 `pending` 并写 `error="reclaimed: 上次执行未收尾，已放回队列"`，同时打印回收条数。
 - 错误响应：handler 捕获所有异常，统一回 `500` + `{"error": "internal"}`（不把 traceback 抛给客户端）；`Worker` 单次认领失败只记 `last_error` 并继续循环，不退出线程。
 
 ### GET /health
@@ -163,14 +163,14 @@
 
 ### CLI 对应
 
-- `bitlink serve [--host 127.0.0.1] [--port 8788]`：启动后先打印「中枢服务已启动：http://…」；端口占用等 `OSError` 转为退出码 4 并提示「中枢服务启动失败：…」。
-- `bitlink say "<文本>" [--file F] [--no-wait] [--timeout 1800] [--project P]`：默认同步等待直到 `done`/`failed` 并打印判定与结果，等待期间**只认领自己那条消息**（`hub.claim_message`），不会被队列里的其他消息顶掉；`--no-wait` 只入队；等待超时与执行失败均返回退出码 4；`--json` 输出 `{"message", "decision"}` 或 `{"message_id", "status"}`；router 回传的 lint 警告以「警告：…」打印。
+- `bitlink serve [--host 127.0.0.1] [--port 8788]`：启动后先打印「中枢服务已启动：http://…」；端口占用等 `OSError` 转为退出码 3（环境不满足，得先腾出端口）并提示「中枢服务启动失败：…」。
+- `bitlink say "<文本>" [--file F] [--no-wait] [--timeout 1800] [--project P]`：默认同步等待直到 `done`/`failed` 并打印判定与结果，等待期间**只认领自己那条消息**（`hub.claim_message`），不会被队列里的其他消息顶掉；`--no-wait` 只入队（退出码 0）；等待超时与消息执行失败均返回退出码 4（`EXIT_STATE`：环境没问题，但没拿到可接受结果），与「环境不满足」的 3 区分开；`--json` 输出 `{"message", "decision"}` 或 `{"message_id", "status"}`；router 回传的 lint 警告以「警告：…」打印。
 
 ### 已知边界（与实现和测试一致）
 
-- 认领只取 `pending`（`bitlink/hub.py` 的 `claim_next_message`）：进程若崩在 `classifying`/`executing`，消息会停在中间态；恢复靠 `serve` 启动时的 `reclaim_stale`（阈值为 `STALE_MESSAGE_SECONDS = 3600`），阈值以内仍可人工把状态改回 `pending`。用时间阈值而非 pid 判活，因为中枢库可能被另一个进程的 `serve` 共用。
+- 认领只取 `pending`（`bitlink/hub.py` 的 `claim_next_message`）：进程若崩在 `classifying`/`executing`，消息会停在中间态；恢复靠 `serve` 启动时的 `reclaim_stale`（阈值为 `STALE_MESSAGE_SECONDS = 5400`（严格大于执行 1800 + 复审 1800 的单轮最坏耗时）），阈值以内仍可人工把状态改回 `pending`。用时间阈值而非 pid 判活，因为中枢库可能被另一个进程的 `serve` 共用。
 - `Worker.run_once` 捕获异常只记 `last_error`（`bitlink/server.py`），不重试，因为 `Router` 已把失败写进 `messages`/`decisions`；循环体本身也包了 try，认领阶段的异常（如 DB 锁超时）不会让线程退出。
-- 中枢库是单连接 + 线程锁（`check_same_thread=False` + `HubStore._lock`，`bitlink/hub.py:77`、`bitlink/hub.py:138`），HTTP 线程与 worker 共享一个连接，靠锁串行；这会限制吞吐，但保证事务边界简单。
+- 中枢库是单连接 + 线程锁（`check_same_thread=False` + `HubStore._lock`，`bitlink/hub.py:82`、`bitlink/hub.py:143`），HTTP 线程与 worker 共享一个连接，靠锁串行；这会限制吞吐，但保证事务边界简单。
 - 覆盖测试：`tests/unit/test_hub.py`（落库、认领、并发认领单赢家、会话 upsert）、`tests/unit/test_server.py`（`/health`、`/projects`、`/say` 校验与 202、未知路径 404、worker 串行）、`tests/unit/test_router.py`（命令拼装、超时、模式解析）；CLI 侧由 `tests/integration/test_cli.py` 中 `say` 的入队、同步等待与失败退出码用例覆盖。
 
 ## 契约变更（2026-11-29，P0 三项）

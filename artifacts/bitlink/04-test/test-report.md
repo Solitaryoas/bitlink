@@ -115,7 +115,7 @@ OK (skipped=1)
 | `tests/unit/test_report_parsing.py` | `test_persist_false_does_not_touch_the_file` | `bitlink show` 通过 `load_report` 改写历史报告 |
 | `tests/unit/test_report_parsing.py` | `test_persist_normalizes_atomically` | 写回退化成原地截断写，中途被杀留下空报告被判非法；`.tmp` 残留 |
 | `tests/unit/test_review.py` | `test_prompt_flags_unverifiable_evidence`、`test_prompt_marks_verifiable_evidence`、`test_missing_report_is_reported_as_unverifiable` | review 提示不再告知证据是否可复核，模型继续凭字符串证据判 pass |
-| `tests/unit/test_cli_say.py` | `test_waits_for_its_own_message`、`test_times_out_when_another_worker_claimed` | `say` 又退回 `run_once()`：偷别人的消息、自己等到超时 |
+| `tests/unit/test_cli_say.py` | `test_only_claims_its_own_message`、`test_already_claimed_message_times_out_without_stealing` | `say` 又退回 `run_once()`：偷别人的消息、自己等到超时 |
 | `tests/integration/test_cli.py` | `test_say_no_wait_writes_message_without_running` | `say --no-wait` 真的去执行，或消息 id 由调用方而非 hub 生成 |
 
 ### 本轮顺带修正的测试自身问题
@@ -137,7 +137,7 @@ OK (skipped=1)
 | AC12 reject 必须带归因、缺失落 `unknown`、非 reject 为空 | `unit.test_review`（reject 传播 / 缺失→unknown / 拼错→unknown / pass 清空 / 输出缺失→unknown）、`test_daemon.test_reject_records_category_on_attempt`、`unit.test_repository.test_update_attempt_records_review_category`、`test_migration_from_v2_adds_review_category` | passed |
 | AC13 证据对象化与可复核判据 | `unit.test_report_parsing.ObjectEvidenceTest`（4 条）、`VerifiableEvidenceTest`（5 条）、`test_review.test_prompt_flags_unverifiable_evidence`、`test_prompt_marks_verifiable_evidence`、`test_missing_report_is_reported_as_unverifiable` | passed |
 | AC14 中枢服务接口契约 | `unit.test_server.ServerTest`（`/health`、`/projects`、`/say` 202 与校验、404、`test_unexpected_store_error_returns_500_json`、`test_worker_survives_claim_error`） | passed |
-| AC15 只认领自己那条、超时退出码 4 | `unit.test_cli_say.test_waits_for_its_own_message`、`test_times_out_when_another_worker_claimed`、`test_cli.test_say_no_wait_writes_message_without_running` | passed |
+| AC15 只认领自己那条、超时与执行失败退出码 4 | `unit.test_cli_say.test_only_claims_its_own_message`、`test_already_claimed_message_times_out_without_stealing`、`test_router_failure_surfaces_real_error`、`test_failed_message_is_waited_out_not_raised`、`unit.test_cli_say.SayExitCodeTest`（失败→4、done→0、入队→0）、`test_cli.test_say_no_wait_writes_message_without_running` | passed |
 | AC16 中间态回收 | `unit.test_hub.test_reclaims_only_stale_middle_states`、`test_fresh_middle_state_is_kept`、`test_hub.test_claims_only_the_named_message` | passed |
 | 只读不改盘（AC13 的副作用面） | `unit.test_report_parsing.test_persist_false_does_not_touch_the_file`、`test_persist_normalizes_atomically` | passed |
 
@@ -145,3 +145,17 @@ OK (skipped=1)
 
 - 全量：`Ran 251 tests in 146.020s`，`OK (skipped=1)`（比上一轮多 2 条，来自 `unit.test_hub.HomeOverrideTest`）。
 - 冒烟链路（临时 home + 临时仓库，不动真实数据）：`init` → `add`（模糊验收打警告、退出码 0）→ `say --no-wait` 返回 `pending` → `serve --port 8790` 的 `GET /projects` 列出该项目、`GET /health` 200、未知路径 404、`POST /say` 缺 text 400、正常 202。
+
+### 双轴复审后的计数修正（2026-11-29）
+
+`/code-review` 的双轴复审（见 `03-code/review-report.md` 第六轮）改了 12 处代码与文档，其中 5 处带新用例，全量回归现在是 `Ran 256 tests in 136.621s`、`OK (skipped=1)`（比上一条的 251 条多 5 条）：
+
+| 用例 | 守的是什么 |
+| --- | --- |
+| `unit.test_cli_say.test_router_failure_surfaces_real_error` | 处理链抛错必须变成「带真实异常」的 `CliError`（退出码 4），而不是被 `except: pass` 咽掉后空转到超时 |
+| `unit.test_cli_say.test_failed_message_is_waited_out_not_raised` | 消息被判 `failed` 属正常收尾，不抛异常，由退出码表达 |
+| `unit.test_cli_say.SayExitCodeTest.test_failed_message_exits_4` | AC15 的失败退出码锁在 4（旧用例把它锁在 3，掩盖了漂移） |
+| `unit.test_cli_say.SayExitCodeTest.test_done_message_exits_0` | 成功仍是 0 |
+| `unit.test_cli_say.SayExitCodeTest.test_no_wait_enqueue_exits_0` | `--no-wait` 入队也是 0 |
+
+`unit.test_review.ReviewPromptTest.test_prompt_flags_unverifiable_evidence` 追加了两条断言：提示词必须含「必须 reject，不留例外」且不含「除非」，把 AC13 的例外口子堵死。`unit.test_hub` 的 `if __name__ == "__main__"` 保护也挪到了文件末尾——它原先挡在 `HomeOverrideTest` 前面，直接跑这个文件时那两条用例不会执行。

@@ -209,8 +209,8 @@ RO_WITHOUT_SHM: OK
 
 | 编号 | 位置 | 问题 | 修法 | 固化用例 |
 | --- | --- | --- | --- | --- |
-| P1-1 | `bitlink/cli.py` 的 `cmd_say` | 用 `worker.run_once()` 反复认领，摘的是队列里最早一条：`say --no-wait B` 后执行 `say A`，A 会先跑 B，甚至改到别的项目，A 自己还可能等到 1800s 超时 | 新增 `hub.claim_message(message_id)`，`cli._wait_for_message` 只认领自己那条 | `test_cli_say.test_waits_for_its_own_message`、`test_times_out_when_another_worker_claimed`、`test_hub.test_claims_only_the_named_message` |
-| P1-2 | `bitlink/hub.py` | claim 后立刻提交，崩在 `classifying`/`executing`（含 Ctrl+C，`router.process` 只捕 `Exception`）消息永久卡住，无回收入口 | 新增 `hub.reclaim_stale(3600)`，`serve` 启动时回收并把 `error` 标成 `reclaimed: ...` | `test_hub.test_reclaims_only_stale_middle_states`、`test_fresh_middle_state_is_kept` |
+| P1-1 | `bitlink/cli.py` 的 `cmd_say` | 用 `worker.run_once()` 反复认领，摘的是队列里最早一条：`say --no-wait B` 后执行 `say A`，A 会先跑 B，甚至改到别的项目，A 自己还可能等到 1800s 超时 | 新增 `hub.claim_message(message_id)`，`cli._wait_for_message` 只认领自己那条 | `test_cli_say.test_only_claims_its_own_message`、`test_already_claimed_message_times_out_without_stealing`、`test_hub.test_claims_only_the_named_message` |
+| P1-2 | `bitlink/hub.py` | claim 后立刻提交，崩在 `classifying`/`executing`（含 Ctrl+C，`router.process` 只捕 `Exception`）消息永久卡住，无回收入口 | 新增 `hub.reclaim_stale(5400)`，`serve` 启动时回收并把 `error` 标成 `reclaimed: ...` | `test_hub.test_reclaims_only_stale_middle_states`、`test_reclaim_keeps_fresh_middle_states` |
 | P1-3 | `bitlink/report.py` | `load_report` 无条件写回 `report.json`，`bitlink show` 会改写历史证据；`open(path,"w")` 非原子，中途被杀留下空报告被判非法 | `load_report(path, persist=True)`；show 与 review 传 `persist=False`；写回改 `.tmp` + `os.replace` | `test_report_parsing.test_persist_false_does_not_touch_the_file`、`test_persist_normalizes_atomically` |
 | P1-4 | `bitlink/server.py` | handler 只捕 `ValueError`，`sqlite3.OperationalError`/`OSError` 时客户端拿不到响应，traceback 落 stderr | `do_GET`/`do_POST` 包一层，异常统一 500 `{"error": "internal"}` | `test_server.test_unexpected_store_error_returns_500_json` |
 | P1-5 | `bitlink/server.py` | `Worker._loop` 无 try，一次 claim 异常线程静默退出，`/health` 仍 200 但不再处理消息 | 循环体包 try/except 记 `last_error` 后继续 | `test_server.test_worker_survives_claim_error` |
@@ -241,3 +241,35 @@ lint 三个入口齐全（add / plan / say）；`category` 语义自洽且与 at
 | N1 | `bitlink/config.py:default_data_dir` | 只认 `LOCALAPPDATA`，`BITLINK_HOME` 不生效，导致中枢扫不到用同一 home 初始化出来的项目（`say` 202 后异步失败） | 新增 `config.home_dir()` 单点解析，`default_data_dir` 与 `hub.home_dir` 都走它 | `unit.test_hub.HomeOverrideTest`（2 条） |
 
 发现方式：用临时 home 起 serve 冒烟，`GET /messages` 里看到 `failed + 没有任何已初始化的项目`。全量单测当时是绿的——项目数据目录在测试里都是显式传入的。
+
+### 第六轮（双轴复审）：`/code-review` 的 19 条发现
+
+以 `a276c7b` 为固定基准，对 `ea921ed`、`9e9d462`、`97c577d` 三个提交（22 文件 +908/−35）做「标准轴 + 规格轴」并行复审。仓库没有 CODING_STANDARDS/CONTRIBUTING/AGENTS，标准轴按「本仓库既有做法是否自洽」判断；规格轴以 `01-requirement` 的 AC11–AC16 与 `02-design` 增量小节为准。
+
+**已修（本轮同步）**
+
+| 轴 | 位置 | 问题 | 修法 |
+| --- | --- | --- | --- |
+| 规格 | `bitlink/cli.py:479/516/532` | AC15 与 api-docs 都写「超时、执行失败返回 4」，代码却返回 `EXIT_ENV`(3)，而 `EXIT_STATE`(4) 只在 cancel 分支用过 | `say` 的执行失败与等待超时改 `EXIT_STATE`；`serve` 启动失败保持 3；`cli.py` 头部退出码说明写清 3/4 的边界 |
+| 标准 | `bitlink/cli.py:521-546` | `_wait_for_message` 里 `except Exception: pass`：处理链抛错后消息停在 `classifying`，`claim_message` 永远返回 `None`，循环空转到超时，最后报一句假的「消息仍在队列」 | 捕获后抛 `CliError(EXIT_STATE, "处理消息时出错：<真实异常>（消息 … 停在 <状态>）")`；超时提示改为「仍停在 `<status>`」而不是「仍在队列」 |
+| 标准 | `bitlink/cli.py:545` | 轮询间隔硬编码 `0.5`，与 `server.WORKER_INTERVAL` 两处独立 | 取 `server_module.WORKER_INTERVAL`，睡眠取 `min(interval, remaining)` |
+| 规格 | `bitlink/review.py:70` | AC13 说「可复核证据为无必须 reject」，提示词却加了「除非补丁本身已足以证明…」的例外，等于给 pass 留后门 | 删掉例外，改为「不留例外：补丁能看出来做了改动，也不等于验收标准被证明达成」 |
+| 规格 | `bitlink/hub.py:29-31` | 注释称阈值「大于单任务超时 1800 秒」，实际 `STALE_MESSAGE_SECONDS = 3600` 与「执行 1800 + 复审 1800」恰好相等，正在复审的消息会被抢回队列重复执行 | 阈值改 `5400` 并把口径写进注释与设计文档 |
+| 标准 | `bitlink/report.py:104` | `_write_report_atomic` 固定用 `<report>.tmp`，两个进程同时规范化会互相覆盖半成品 | 临时名带 pid：`f"{path}.{os.getpid()}.tmp"` |
+| 标准 | `bitlink/config.py:3` | 模块 docstring 仍描述「默认放在 `%LOCALAPPDATA%`」，与新增的 `BITLINK_HOME` 覆盖不符 | docstring 改为「根目录默认 `%LOCALAPPDATA%\BitLink`，可被 `BITLINK_HOME` 覆盖；中枢库与项目数据目录都只在这里解析一次」 |
+| 标准 | `tests/unit/test_hub.py:165` | `if __name__ == "__main__"` 写在 `HomeOverrideTest` 之前，直接跑该文件时新用例不执行 | 挪到文件末尾 |
+| 标准 | `tests/unit/test_cli_say.py:54` | 断言 `ctx.exception.code == EXIT_ENV`，把错误的退出码锁死，掩盖了规格轴的漂移 | 改为 `EXIT_STATE`；把「失败→4、done→0、入队→0」抽成 `_say_exit_code` 单独覆盖；新增「router 抛错带真实异常信息」「失败消息正常收尾不抛错」两条 |
+| 标准/规格 | `03-code/api-docs.md`、`04-test/test-report.md`、`03-code/review-report.md` | 引用了不存在的用例名（`test_waits_for_its_own_message` 等）、错位的行号引用（`hub.py:77`/`:138`）、`serve` 启动失败写成退出码 4 | 改成真名 `test_only_claims_its_own_message`、`test_already_claimed_message_times_out_without_stealing`；行号改 `hub.py:82`/`:143`；`serve` 改 3 并补边界说明 |
+| 规格 | `02-design/execution-plan.md:162` | 写「本轮没有新增验收标准」，但同批任务加了 AC11–AC16，也没记 `BITLINK_HOME` 修复 | 改为逐条对应（I1–I3→AC11–AC13、I4→AC14–AC15、I6→AC16），并登记 `BITLINK_HOME` 属既有契约的 bug 修复 |
+| 规格 | `03-code/change-report.md`（`BITLINK_HOME` 节） | 没有说明既有用户升级后数据目录会变、旧数据不自动迁移 | 补「对既有用户的影响（迁移说明）」两条收尾方式 |
+
+**未修（留档，判断项）**
+
+| 位置 | 观察 | 为什么不改 |
+| --- | --- | --- |
+| `hub.claim_message` 与 `claim_next_message` | 两者的 UPDATE…WHERE status='pending' 骨架重复 | 一个是按 id 单条、一个是取最早一条（带排序与 `LIMIT 1`），合并后要引入参数化的策略分支，反而更难读；等出现第三种认领方式再抽 |
+| `hub.home_dir` 转发 `config.home_dir` | 中间人函数 | 保留是为了让调用方不用同时 import 两个模块；删掉会把 config 的依赖泄漏到 router/server |
+| `server` 的 500 分支 | 不记 `Worker._last_error` | 500 来自请求线程，`_last_error` 是 worker 线程的字段，写进去会污染「worker 是否还活着」的判断；错误已通过响应体暴露 |
+| `report.load_report` 在 review 里被读两次 | 一次判定可复核性，一次内联到提示词 | 两次读之间报告不会变（文件已落盘、本轮不再重写）；合并需要把「内联文本」提前到判定之前，反而把两件事耦合起来 |
+| `test_hub.ReclaimStaleTest.set_updated_at` | 直接拿 `store._lock` + UPDATE 造陈旧时间 | 生产代码没有「改 `updated_at`」的合法入口，为测试加一个公开 API 会让不该有的能力变成契约；`reclaim_stale` 本身仍通过公开 API 断言 |
+| `say` 判定与执行零重试；`project_hint` 写入后从不读；`{"exit_code": 0}` 条目被丢弃；警告输出流不一致；`--host 0.0.0.0` 无鉴权；人工 `reject` 不落 `category` | 见「P2（未修，留档）」六条 | 与本轮 AC 无关，改动面大于收益；已作为下一步候选记录 |

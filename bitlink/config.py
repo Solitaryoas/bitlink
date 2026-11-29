@@ -1,7 +1,8 @@
 """项目路径推导、数据目录定位与配置合并。
 
-数据目录默认放在项目之外（%LOCALAPPDATA%\\BitLink\\<项目路径哈希前 12 位>），
-保证任务执行期间目标仓库的 `git status` 保持干净。
+数据目录默认放在项目之外（<BitLink 根目录>/<项目路径哈希前 12 位>），保证任务
+执行期间目标仓库的 `git status` 保持干净。根目录默认是 `%LOCALAPPDATA%\\BitLink`，
+可用 `BITLINK_HOME` 覆盖；中枢库与项目数据目录都只在这里解析一次。
 """
 
 import hashlib

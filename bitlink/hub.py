@@ -25,9 +25,10 @@ MESSAGE_EXECUTING = "executing"
 MESSAGE_DONE = "done"
 MESSAGE_FAILED = "failed"
 
-# 中间态多久没更新就认为执行进程已经消失；默认大于单任务超时（1800 秒），
-# 避免把仍在跑的消息抢回队列导致重复执行。
-STALE_MESSAGE_SECONDS = 3600
+# 中间态多久没更新就认为执行进程已经消失。单轮最坏耗时 = 执行超时 1800 秒 +
+# 复审超时 1800 秒 = 3600 秒，阈值必须严格大于它，否则还在跑复审的消息会被
+# 另一个 serve 抢回队列，造成同一消息被执行两次。多出的 1800 秒是收尾余量。
+STALE_MESSAGE_SECONDS = 5400
 STALE_MESSAGE_ERROR = "reclaimed: 上次执行未收尾，已放回队列"
 
 _SCHEMA = """

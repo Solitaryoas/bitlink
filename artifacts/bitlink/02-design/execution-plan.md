@@ -159,4 +159,4 @@ git --version
 | I6 | 独立复审六条 P1 修复 | I4 | `bitlink/hub.py`、`bitlink/server.py`、`bitlink/report.py`、`bitlink/review.py`、`bitlink/cli.py` |
 | I7 | 流程产物对齐（03/04/05、api-docs、summary、workflow-state） | I1–I6 | `artifacts/bitlink/*` |
 
-与上一轮的差异：本轮没有新增验收标准（沿用 AC1–AC10），I1–I3 属于把「可测、可归因、可复核」三条隐式契约显式化；I4 是范围扩张，已在设计文档的增量小节说明取舍；I6 来自复审而不是原计划。
+与上一轮的差异：本轮新增 AC11–AC16 六条增量验收标准（见需求报告「增量验收标准」小节）——I1–I3 把「可测、可归因、可复核」三条隐式契约显式化成 AC11–AC13，I4 对话层落成 AC14–AC15，I6 的中间态回收落成 AC16；I4 是范围扩张，已在设计文档的增量小节说明取舍；I6 来自复审而不是原计划。另有 I5 冒烟暴露的 `BITLINK_HOME` 缺陷修复（`config.home_dir()` 统一根目录解析，`hub.home_dir()` 只转发），它修复的是「按文档设了 `BITLINK_HOME` 却看不见项目」的实际故障，属既有契约的 bug 修复而非新增标准。

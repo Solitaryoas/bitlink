@@ -205,7 +205,7 @@ with self.repo.transaction():          # BEGIN IMMEDIATE
 
 `claim` 是「先写 status=classifying 再干活」，崩在中间（含 Ctrl+C，`router.process` 只捕 `Exception`）消息就停在中间态：既不是 pending 也不是 done，没有任何代码会再碰它。
 
-修法：`hub.reclaim_stale(max_age_seconds=3600)` 把超龄的 `classifying/executing` 放回 pending 并写 `error="reclaimed: ..."`，`bitlink serve` 启动时调用。用「时间阈值」而不是「pid 判活」，因为 hub 库可能被另一个进程的 serve 使用，pid 归属不可靠。
+修法：`hub.reclaim_stale(max_age_seconds=5400)` 把超龄的 `classifying/executing` 放回 pending 并写 `error="reclaimed: ..."`，`bitlink serve` 启动时调用。用「时间阈值」而不是「pid 判活」，因为 hub 库可能被另一个进程的 serve 使用，pid 归属不可靠。阈值定 5400 秒而不是 3600 秒：单轮最坏耗时正好是 3600 秒（执行 1800 + 复审 1800），取等号会在复审进行中误回收，必须严格大于。
 
 教训：**每个中间态都要回答「谁会把它推走」**。设计状态机时先把「崩溃点」列出来，再给每个点配一个回收者；没有回收者的中间态等于数据黑洞。
 

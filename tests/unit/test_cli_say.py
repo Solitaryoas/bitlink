@@ -51,9 +51,52 @@ class SayScopeTest(unittest.TestCase):
         with self.assertRaises(cli.CliError) as ctx:
             cli._wait_for_message(self.store, router, mine, timeout=0)
 
-        self.assertEqual(ctx.exception.code, cli.EXIT_ENV)
+        self.assertEqual(ctx.exception.code, cli.EXIT_STATE)
         self.assertEqual(router.processed, [])
         self.assertEqual(self.store.get_message(mine)["status"], hub.MESSAGE_CLASSIFYING)
+
+    def test_router_failure_surfaces_real_error(self):
+        mine = self.store.add_message("处理会炸的消息")
+
+        class BrokenRouter:
+            def process(self, message):
+                raise RuntimeError("codex 不可用")
+
+        with self.assertRaises(cli.CliError) as ctx:
+            cli._wait_for_message(self.store, BrokenRouter(), mine, timeout=5)
+
+        self.assertEqual(ctx.exception.code, cli.EXIT_STATE)
+        self.assertIn("codex 不可用", str(ctx.exception))
+        self.assertIn("classifying", str(ctx.exception))
+
+    def test_failed_message_is_waited_out_not_raised(self):
+        mine = self.store.add_message("执行失败的消息")
+
+        class FailingRouter:
+            def process(self, message):
+                self.store_ref.set_message(message["id"], hub.MESSAGE_FAILED)
+
+        failing = FailingRouter()
+        failing.store_ref = self.store
+
+        message = cli._wait_for_message(self.store, failing, mine, timeout=5)
+
+        self.assertEqual(message["status"], hub.MESSAGE_FAILED)
+        self.assertEqual(cli._say_exit_code({"message": message}), cli.EXIT_STATE)
+
+
+class SayExitCodeTest(unittest.TestCase):
+    def test_failed_message_exits_4(self):
+        payload = {"message": {"id": "x", "status": hub.MESSAGE_FAILED}}
+        self.assertEqual(cli._say_exit_code(payload), cli.EXIT_STATE)
+
+    def test_done_message_exits_0(self):
+        payload = {"message": {"id": "x", "status": hub.MESSAGE_DONE}}
+        self.assertEqual(cli._say_exit_code(payload), cli.EXIT_OK)
+
+    def test_no_wait_enqueue_exits_0(self):
+        payload = {"message_id": "x", "status": hub.MESSAGE_PENDING}
+        self.assertEqual(cli._say_exit_code(payload), cli.EXIT_OK)
 
 
 if __name__ == "__main__":
