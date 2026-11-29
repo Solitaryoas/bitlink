@@ -422,3 +422,37 @@ OK (skipped=1)
 | 真实进程与视觉 | CDP 启动 `Start-Sleep -Seconds 60`，真实点击停止；工具卡「停止」、过程卡「已停止 · 1 步未完成」、消息「已停止生成」；排除检查器自身后无匹配残留进程 |
 
 实测：后端 `Ran 411 tests in 173.493s / OK (skipped=1)`；前端 `npx vitest run` 6 文件 24 条通过，`npx tsc -b` 与 `npx vite build --outDir dist` 成功。E2E 输出 `cancelled=true`、`stoppedTool=true`、`runningTool=false`、`stopButton=false`、`exceptions=[]`；截图 `D:/tmp/ui8/chat-stop-running.png` 与 `chat-stop-cancelled.png` 已目视核对。
+
+## AC37 刷新连续性验收（第二十轮，2026-11-29）
+
+### 用例映射
+
+`web/src/components/Chat.persistence.test.tsx`，8 条：
+
+| 验收点 | 用例 | 防的回归 |
+| --- | --- | --- |
+| 按项目恢复消息与草稿 | `按项目恢复已完成消息和草稿，并继续保存修改` | 刷新后丢失上下文，或草稿保存不到 localStorage |
+| 未完成输出恢复为「中断」 | `刷新前未完成的输出恢复为中断，而不是成功或已停止` | 把半截回答伪装成成功，或误显示为「已停止」 |
+| pagehide 停止当前轮次 | `pagehide 用 sendBeacon 停止当前 turn` | 关页/刷新时只断前端读取，agent 继续跑 |
+| 刷新只停本标签页轮次 | `刷新恢复时只停止本标签页记录的活动轮次` | 恢复时不去停旧轮次，或停错轮次 |
+| 跨标签页不误停 | `其它标签页没有本标签页的活动轮次，不会误停别人的 turn` | 新标签页把别的标签页正在跑的 turn 停掉 |
+| 看板快照不误停 | `看板快照换新对象时不会误停本标签页正在生成的轮次` | SSE 快照换新 project 对象，mount effect 把正在生成的轮次停掉 |
+| 超长输出截断 | `超长工具输出写入历史记录时截断，避免撑爆存储配额` | 大输出撑爆 localStorage，后续写入全失败 |
+| 流异常保留轮次记录 | `流异常中断时保留轮次记录，交给下次加载停止` | `finally` 先清 key，pagehide/恢复都找不到 turn_id |
+
+### 计数与构建
+
+- 前端：`cd web && pnpm test` → `7 passed` 文件、`32 passed` 条；`pnpm build`（`tsc -b` + `vite build`）通过。
+- 后端：未改，回归 `Ran 411 tests in 172s / OK (skipped=1)`。
+
+### 真实浏览器验收
+
+| 检查 | 结果 |
+| --- | --- |
+| 刷新触发停止请求 | netwatch 捕获 `POST /api/chat/stop`，body `{"project":"C:\\Users\\Solitaryoas\\AppData\\Local\\BitLink\\6ecae993f44f","turn_id":"m1795946657212-1"}`，响应 `200` |
+| 刷新后界面 | `D:/tmp/ui9/r20b-after-refresh.png`：过程卡「已中断 · 1 步未完成」、工具行「中断 运行命令」、消息「页面刷新，输出未完整接收」、发送按钮可用 |
+| 进程清理 | 排除检查器自身后，无 `powershell.exe Start-Sleep -Seconds 60`、无 `cmd.exe *BitLink*_chat*` 残留 |
+| 存储清理 | 刷新后该 turn 的 sessionStorage key 已删除 |
+| 运行态对照 | `D:/tmp/ui9/r20b-before-refresh.png` 显示「正在处理 · 1 步 / 正在 运行命令 Start-Sleep -Seconds 60 / 停止生成」 |
+
+说明：早前 `r20-before-refresh.png` / `r20-after-refresh.png` 暴露了停止请求根本没发出的时序 bug，已修复并用 r20b 重新跑通；旧截图只作为问题证据，不作为最终验收。

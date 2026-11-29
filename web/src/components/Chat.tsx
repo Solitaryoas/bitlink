@@ -16,7 +16,7 @@ import { Markdown } from "./Markdown";
  * 用 fetch + ReadableStream 读 SSE（EventSource 只能 GET，这里要 POST 带消息体）。
  */
 
-type ToolStatus = "running" | "completed" | "error" | "cancelled";
+type ToolStatus = "running" | "completed" | "error" | "cancelled" | "interrupted";
 
 interface ToolCard {
   callId: string;
@@ -33,6 +33,7 @@ interface ChatMessage {
   tools: ToolCard[];
   error?: string;
   cancelled?: boolean;
+  interrupted?: boolean;
   done: boolean;
   attachments?: string[]; // 用户消息附带的文件名（仅展示）
 }
@@ -89,15 +90,121 @@ function nextId() {
   return `m${Date.now()}-${seq}`;
 }
 
+const CHAT_STORAGE_PREFIX = "bitlink.chat.v1:";
+const TURN_STORAGE_PREFIX = "bitlink.turn.v1:";
+const MAX_STORED_MESSAGES = 100;
+const MAX_STORED_RESULT_CHARS = 4000;
+
+interface StoredChat {
+  messages: ChatMessage[];
+  draft: string;
+  attachments: UploadedAttachment[];
+}
+
+function chatStorageKey(project: ProjectEntry | null) {
+  return project ? `${CHAT_STORAGE_PREFIX}${project.data_dir}` : "";
+}
+
+function turnStorageKey(project: ProjectEntry | null) {
+  return project ? `${TURN_STORAGE_PREFIX}${project.data_dir}` : "";
+}
+
+/** 活动轮次放 sessionStorage：同一标签页刷新能找回，其它标签页看不到，避免互停。 */
+function readActiveTurn(project: ProjectEntry | null) {
+  const key = turnStorageKey(project);
+  if (!key) return null;
+  try {
+    return window.sessionStorage.getItem(key) || null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberActiveTurn(project: ProjectEntry | null, turnId: string) {
+  const key = turnStorageKey(project);
+  if (!key) return;
+  try {
+    window.sessionStorage.setItem(key, turnId);
+  } catch {
+    /* 隐私模式下不持久化轮次，停止仍由当前实例负责 */
+  }
+}
+
+function forgetActiveTurn(project: ProjectEntry | null, turnId?: string) {
+  const key = turnStorageKey(project);
+  if (!key) return;
+  try {
+    if (!turnId || window.sessionStorage.getItem(key) === turnId) {
+      window.sessionStorage.removeItem(key);
+    }
+  } catch {
+    /* 同上 */
+  }
+}
+
+/** 历史记录只用于恢复显示，单个工具输出不无限占配额。 */
+function compactForStorage(messages: ChatMessage[]): ChatMessage[] {
+  return messages.slice(-MAX_STORED_MESSAGES).map((msg) => ({
+    ...msg,
+    tools: msg.tools.map((tool) => (
+      tool.result && tool.result.length > MAX_STORED_RESULT_CHARS
+        ? { ...tool, result: `${tool.result.slice(0, MAX_STORED_RESULT_CHARS)}\n…（历史记录已截断）` }
+        : tool
+    )),
+  }));
+}
+
+/** 本地记录只用于恢复显示；刷新前未完成的流必须标成中断，不能伪装成功或已停止。 */
+function loadStoredChat(project: ProjectEntry | null): StoredChat {
+  const empty: StoredChat = { messages: [], draft: "", attachments: [] };
+  const key = chatStorageKey(project);
+  if (!key) return empty;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as Partial<StoredChat>;
+    const messages = (Array.isArray(parsed.messages) ? parsed.messages : [])
+      .filter((msg): msg is ChatMessage => Boolean(
+        msg && (msg.role === "user" || msg.role === "assistant")
+        && typeof msg.id === "string" && typeof msg.text === "string" && Array.isArray(msg.tools),
+      ))
+      .slice(-MAX_STORED_MESSAGES)
+      .map((msg) => {
+        const interrupted = msg.role === "assistant" && (!msg.done || msg.interrupted === true);
+        return {
+          ...msg,
+          done: msg.role === "user" ? true : msg.done || interrupted,
+          interrupted,
+          tools: msg.tools.map((tool) =>
+            interrupted && tool.status === "running" ? { ...tool, status: "interrupted" as ToolStatus } : tool,
+          ),
+        };
+      });
+    const attachments = (Array.isArray(parsed.attachments) ? parsed.attachments : [])
+      .filter((att): att is UploadedAttachment => Boolean(
+        att && typeof att.path === "string" && typeof att.name === "string",
+      ));
+    return {
+      messages,
+      draft: typeof parsed.draft === "string" ? parsed.draft : "",
+      attachments,
+    };
+  } catch {
+    return empty;
+  }
+}
+
 export function Chat({ project }: { project: ProjectEntry | null }) {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [draft, setDraft] = useState("");
+  // App 以项目 path 作为 Chat 的 key，所以一个组件实例只对应一个本地会话。
+  const [initial] = useState(() => loadStoredChat(project));
+  const [messages, setMessages] = useState<ChatMessage[]>(initial.messages);
+  const [draft, setDraft] = useState(initial.draft);
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [notice, setNotice] = useState("");
   const [model, setModel] = useState("");
   const [permission, setPermission] = useState("workspace-write");
-  const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
+  const [attachments, setAttachments] = useState<UploadedAttachment[]>(initial.attachments);
   const [options, setOptions] = useState<ChatOptions | null>(null);
   const [uploading, setUploading] = useState(false);
   const [showJump, setShowJump] = useState(false);
@@ -126,12 +233,54 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
     };
   }, []);
 
+  // pagehide 与旧流断开存在时序竞争；恢复页面时再幂等停止一次，确保旧 agent 不继续跑。
+  // 依赖 data_dir 而不是 project 对象：看板快照每次推送都会换新对象，按对象身份重跑会误停正在生成的轮次。
   useEffect(() => {
-    // 切项目就清空对话（不同项目是不同的 dsh 会话）
-    setMessages([]);
-    setNotice("");
-    setAttachments([]);
-  }, [project?.path]);
+    const turnId = readActiveTurn(project);
+    if (!project || !turnId) return;
+    void fetch("/api/chat/stop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project: project.data_dir, turn_id: turnId }),
+      keepalive: true,
+    }).then(() => {
+      // 请求已送达就清掉记录；404 也表示该轮已经结束，不必下次再发。
+      forgetActiveTurn(project, turnId);
+    }).catch(() => {
+      // 旧轮次可能已正常结束或刚被 pagehide 停止；恢复显示不依赖该请求成功。
+    });
+  }, [project?.data_dir]);
+
+  useEffect(() => {
+    const key = chatStorageKey(project);
+    if (!key) return;
+    try {
+      window.localStorage.setItem(key, JSON.stringify({
+        version: 1,
+        messages: compactForStorage(messages),
+        draft,
+        attachments,
+      }));
+    } catch {
+      // 隐私模式或配额不足时仍允许对话，只是不承诺刷新后恢复。
+    }
+  }, [project, messages, draft, attachments, busy]);
+
+  useEffect(() => {
+    const onPageHide = () => {
+      const turnId = readActiveTurn(project) ?? activeTurnRef.current;
+      if (!project || !turnId || typeof navigator.sendBeacon !== "function") return;
+      // pagehide 中普通 fetch 不可靠；sendBeacon 会随页面卸载把真实停止请求交给服务端。
+      navigator.sendBeacon(
+        "/api/chat/stop",
+        new Blob([JSON.stringify({ project: project.data_dir, turn_id: turnId })], {
+          type: "application/json",
+        }),
+      );
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
+  }, [project]);
 
   useEffect(() => {
     const node = scrollRef.current;
@@ -164,6 +313,7 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
     setStopping(false);
     const turnId = nextId();
     activeTurnRef.current = turnId;
+    rememberActiveTurn(project, turnId);
     followOutputRef.current = true;
     setShowJump(false);
     const sentAttachments = attachments.map((a) => a.path);
@@ -176,6 +326,7 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
     setAttachments([]);
 
     let failure = "";
+    let finished = false;
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
@@ -210,6 +361,7 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
           sep = buffer.indexOf("\n\n");
         }
       }
+      finished = true;
     } catch (err) {
       failure = err instanceof Error ? err.message : String(err);
     } finally {
@@ -226,6 +378,9 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
       setBusy(false);
       setStopping(false);
       activeTurnRef.current = null;
+      // 流异常中断（含刷新卸载）时保留轮次记录，交给下一次挂载或 pagehide 去真正停止。
+      if (finished) forgetActiveTurn(project, turnId);
+      else rememberActiveTurn(project, turnId);
     }
   };
 
@@ -560,6 +715,9 @@ function MessageRow({ msg }: { msg: ChatMessage }) {
       {msg.cancelled && (
         <div className="text-[12px] text-[color:var(--color-muted)]">已停止生成</div>
       )}
+      {msg.interrupted && (
+        <div className="text-[12px] text-[color:var(--color-muted)]">页面刷新，输出未完整接收</div>
+      )}
       {msg.error && (
         <div className="rounded-[8px] border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[12px] text-rose-600 dark:text-rose-300">
           {msg.error}
@@ -579,6 +737,7 @@ function ProcessGroup({ tools }: { tools: ToolCard[] }) {
   const running = tools.filter((t) => t.status === "running").length;
   const failed = tools.filter((t) => t.status === "error").length;
   const cancelled = tools.filter((t) => t.status === "cancelled").length;
+  const interrupted = tools.filter((t) => t.status === "interrupted").length;
   const header =
     running > 0
       ? `正在处理 · ${count} 步`
@@ -586,7 +745,9 @@ function ProcessGroup({ tools }: { tools: ToolCard[] }) {
         ? `处理完成 · ${failed} 步失败`
         : cancelled > 0
           ? `已停止 · ${cancelled} 步未完成`
-          : `处理完成 · ${count} 步`;
+          : interrupted > 0
+            ? `已中断 · ${interrupted} 步未完成`
+            : `处理完成 · ${count} 步`;
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center gap-1.5 text-[11px] text-[color:var(--color-faint)]">
@@ -594,7 +755,7 @@ function ProcessGroup({ tools }: { tools: ToolCard[] }) {
           <span className="size-1.5 animate-pulse rounded-full bg-amber-500" />
         ) : failed > 0 ? (
           <span className="size-1.5 rounded-full bg-rose-500" />
-        ) : cancelled > 0 ? (
+        ) : cancelled > 0 || interrupted > 0 ? (
           <span className="size-1.5 rounded-full bg-[color:var(--color-faint)]" />
         ) : (
           <span className="size-1.5 rounded-full bg-emerald-500" />
@@ -618,7 +779,7 @@ function ToolRow({ tool, first }: { tool: ToolCard; first: boolean }) {
       ? "bg-amber-500 animate-pulse"
       : tool.status === "error"
         ? "bg-rose-500"
-        : tool.status === "cancelled"
+        : tool.status === "cancelled" || tool.status === "interrupted"
           ? "bg-[color:var(--color-faint)]"
           : "bg-emerald-500";
   const verb =
@@ -628,7 +789,9 @@ function ToolRow({ tool, first }: { tool: ToolCard; first: boolean }) {
         ? "失败"
         : tool.status === "cancelled"
           ? "停止"
-          : "完成";
+          : tool.status === "interrupted"
+            ? "中断"
+            : "完成";
   const summary = toolSummary(tool.input);
   return (
     <div className={first ? "" : "border-t-[0.5px] border-[color:var(--color-edge)]"}>

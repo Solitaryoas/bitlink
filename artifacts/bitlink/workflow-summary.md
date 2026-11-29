@@ -330,3 +330,11 @@ P2 第三条：启动时会警告 bypass 失去沙箱，但事后无法核对某
 - 后端启用 active-turn 注册表；Windows 清理进程树、POSIX 清理进程组，停止/超时/客户端断开共用进程清理。取消以 cancelled 事件收尾，不伪造 final。
 - 发送按钮原位变停止；取消后工具、过程卡、消息和 composer 同步进入取消态，可继续发送。
 - 验证：后端 `Ran 411 tests in 173.493s / OK (skipped=1)`；前端 6 文件 24 条通过，`tsc -b` 与 `vite build` 成功；CDP 真实停止 60 秒工具命令，取消 UI 正确且系统无残留 agent/工具进程。
+
+## 第二十轮（2026-11-29）：对话刷新连续性（AC37）
+
+- 每个项目的消息、草稿、附件写入 `localStorage`，刷新后恢复；只保留最近 100 条消息，单个工具输出最多 4000 字符，超出截断并标注「历史记录已截断」。
+- 刷新前未完成的助手消息恢复为「中断」：过程卡「已中断 · N 步未完成」、运行工具「中断」、消息「页面刷新，输出未完整接收」，发送可用；不伪装成成功或已停止。
+- 活动 `turn_id` 改存本标签页 `sessionStorage`：同标签页刷新能补发幂等 `/api/chat/stop`，其它标签页看不到、不会误停。`pagehide` 用 `sendBeacon` 兜底。
+- 修复真实浏览器验证抓到的时序 bug：SSE `reader.read()` 被刷新中断时，`send` 的 `finally` 先清掉记录，导致 pagehide/mount 都找不到 turn_id。改为 `finished` 标志只在正常读完流时清除，异常中断保留记录交给下一次停止。
+- 验证：前端 7 文件 32 条通过、`tsc -b` / `vite build` 成功；后端回归 411 条 `OK (skipped=1)`；真实 headless Chrome 刷新时 netwatch 捕获 `POST /api/chat/stop` 返回 200，刷新后 UI 正确且无残留 `Start-Sleep` 进程，截图 `D:/tmp/ui9/r20b-before-refresh.png`、`D:/tmp/ui9/r20b-after-refresh.png`。

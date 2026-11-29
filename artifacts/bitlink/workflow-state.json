@@ -28,7 +28,7 @@
   "next_stage": null,
   "awaiting_approval": null,
   "created_at": "2026-11-25T15:09:52+00:00",
-  "updated_at": "2026-11-29T17:15:00+00:00",
+  "updated_at": "2026-11-29T18:15:00+00:00",
   "stages": {
     "PHASE-0": {
       "status": "completed",
@@ -706,6 +706,16 @@
       "at": "2026-11-29T16:05:00+00:00",
       "type": "incremental_round_completed",
       "round": 17
+    },
+    {
+      "at": "2026-11-29T17:45:00+00:00",
+      "type": "incremental_round_started",
+      "round": 20
+    },
+    {
+      "at": "2026-11-29T18:15:00+00:00",
+      "type": "incremental_round_completed",
+      "round": 20
     }
   ],
   "incremental_rounds": [
@@ -1571,6 +1581,73 @@
           "note": "停止是进程生命周期，不是前端按钮；取消不是失败"
         }
       },
+      "outcome": "completed"
+    },
+    {
+      "round": 20,
+      "started_at": "2026-11-29T17:45:00+00:00",
+      "completed_at": "2026-11-29T18:15:00+00:00",
+      "trigger": "AC36 后遗留的对话刷新连续性：本地保留各项目消息与草稿，刷新时如实标记未完成输出，并幂等停止旧轮次",
+      "scope": "对话刷新连续性：localStorage 消息/草稿/附件恢复、未完成输出标中断、sessionStorage 活动 turn、pagehide sendBeacon、恢复时幂等 /api/chat/stop、工具输出存储截断（AC37）",
+      "stages": {
+        "REQUIREMENT": {
+          "status": "completed",
+          "artifacts": [
+            "01-requirement/requirement-report.md"
+          ],
+          "note": "新增 AC37"
+        },
+        "DESIGN": {
+          "status": "completed",
+          "artifacts": [
+            "02-design/tech-design.md"
+          ],
+          "note": "历史/活动轮次分层存储、卸载时序与三重停止兜底、存储配额上限"
+        },
+        "IMPLEMENT": {
+          "status": "completed",
+          "artifacts": [
+            "03-code/change-report.md"
+          ],
+          "note": "Chat.tsx 存储/恢复/停止链路 + Chat.persistence.test.tsx"
+        },
+        "TEST": {
+          "status": "completed",
+          "artifacts": [
+            "04-test/test-report.md"
+          ],
+          "note": "前端 7 文件 32 条（+8）；后端 411 回归；真实 Chrome 刷新捕获 POST /api/chat/stop 200 且无残留进程"
+        },
+        "KNOWLEDGE": {
+          "status": "completed",
+          "artifacts": [
+            "05-knowledge/knowledge-report.md"
+          ],
+          "note": "localStorage 与 sessionStorage 的生命周期；卸载 finally 先执行；恢复态是第三种真实状态"
+        },
+        "SUMMARY": {
+          "status": "completed",
+          "artifacts": [
+            "workflow-summary.md"
+          ],
+          "note": "第二十轮增量"
+        }
+      },
+      "frontend_tests": {
+        "total": 32,
+        "added": 8,
+        "runner": "vitest + jsdom"
+      },
+      "tests": {
+        "total": 411,
+        "added": 0,
+        "skipped": 1
+      },
+      "real_verification": [
+        "刷新时 netwatch 捕获 POST /api/chat/stop，body 含 project 与 turn_id，响应 200",
+        "刷新后截图 D:/tmp/ui9/r20b-after-refresh.png 显示已中断 · 1 步未完成 / 中断 运行命令 / 页面刷新，输出未完整接收 / 发送可用",
+        "排除检查器自身后无 powershell.exe Start-Sleep -Seconds 60、无 cmd.exe *BitLink*_chat* 残留"
+      ],
       "outcome": "completed"
     }
   ]

@@ -528,3 +528,12 @@ payload 在库里是 JSON 字符串，接口解码成对象返回；解不出来
 - **进程树**：Windows 使用 `taskkill /PID <pid> /T /F`；POSIX 使用 `start_new_session=True` 与 `os.killpg`。超时或 `OSError` 回退 `proc.kill()`。stdout 读取或 `proc.wait()` 区域发生 `BaseException` 时先清理进程再继续抛错，覆盖 SSE 客户端断开。
 - **事件契约**：`/api/chat` 接收并透传 `turn_id`；取消后事件流以 `cancelled` 收尾，不伪造 `final`。`POST /api/chat/stop` 返回 stopping，未知 turn 404、空 turn 400。`_ACTIVE` 在 finally 中只删除同一 entry，避免误删新轮注册。
 - **界面 settling**：composer 发送/停止共用位置；停止请求与 SSE cancelled 都把运行工具转为 cancelled、清除 busy 和流式光标。用户主动停止不显示连接错误，也不把工具标成失败。
+
+## 增量设计：对话刷新连续性（2026-11-29，AC37）
+
+- **两套存储按生命周期分开**：消息、草稿、附件属于「项目的历史」，放 `localStorage`（key `bitlink.chat.v1:<data_dir>`），所有标签页共享；活动 `turn_id` 属于「这一页正在跑的事」，放 `sessionStorage`（key `bitlink.turn.v1:<data_dir>`）。如果把 turn_id 也塞进 localStorage，新开一个标签页会读到别的标签页正在跑的轮次，一挂载就把它停掉——这是本轮刻意避免的跨标签页误杀。sessionStorage 同标签页刷新保留、跨标签页隔离，正好对应「刷新恢复」的语义。
+- **恢复要如实，不美化**：`loadStoredChat` 把 `done=false` 的助手消息标 `interrupted=true`，其中 `status="running"` 的工具改 `interrupted`。UI 分别显示「页面刷新，输出未完整接收」「已中断 · N 步未完成」「中断 运行命令」。不能把它恢复成成功（会伪造已完成），也不能恢复成「已停止」（用户没点停止，停止是主动行为）。
+- **卸载时序是核心难点**：页面刷新会中断 SSE 的 `reader.read()`，`send` 的 `finally` 在卸载过程中先执行。首版在这里无条件 `forgetActiveTurn`，结果 pagehide 与下一次 mount 都读不到 turn_id，后端进程继续跑——真实浏览器验证抓到的正是这个 bug。修正为 `finished` 标志：只有 `while` 正常读到 EOF 才 `finished=true` 并清除；异常/中断路径改为 `rememberActiveTurn`，把停止责任交给 pagehide 或下一次挂载。
+- **三重停止兜底**：① 用户点「停止生成」直接 POST；② `pagehide` 用 `navigator.sendBeacon`（`fetch` 在卸载中不可靠）；③ 恢复页面时 mount effect 再幂等 POST 一次，成功后清记录。未知/已结束的 turn 返回 404 也视为「已结束」，请求 `.then` 即清 key，避免每次刷新重复请求。
+- **存储配额要有上限**：localStorage 约 5MB，工具输出是最容易失控的部分。历史只保留最近 `MAX_STORED_MESSAGES=100` 条，单条 `tool.result` 最多 `MAX_STORED_RESULT_CHARS=4000` 字符，超出截断并追加「…（历史记录已截断）」。截断只发生在写入存储的副本上，当前会话内存里的完整输出不受影响。
+- **读取顺序防御**：pagehide 先 `readActiveTurn(project)` 再回退 `activeTurnRef.current`，因为卸载时 `finally` 可能已把 ref 置空；mount 只读 sessionStorage，不读 ref。

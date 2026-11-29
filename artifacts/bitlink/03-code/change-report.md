@@ -595,3 +595,24 @@ OK (skipped=1)
 - 测试：`tests/unit/test_chat.py` +3、`tests/unit/test_server.py` +3（含原有用例透传断言）、新增 `web/src/components/Chat.test.tsx`；前端总数 6 文件 24 条，后端总数 411。
 
 验证：后端 `Ran 411 tests in 173.493s / OK (skipped=1)`；前端 `tsc -b`、24 条 vitest、`vite build` 全过；CDP 真实停止 60 秒工具命令，取消 UI 正确，系统进程检查无残留 headless agent 或 Start-Sleep 子进程。
+
+## 第二十轮增量（2026-11-29）：对话刷新连续性（AC37）
+
+### 改动
+
+| 文件 | 改动 |
+| --- | --- |
+| `web/src/components/Chat.tsx` | 新增 `TURN_STORAGE_PREFIX = "bitlink.turn.v1:"`、`MAX_STORED_MESSAGES = 100`、`MAX_STORED_RESULT_CHARS = 4000`；`StoredChat` 去掉 `activeTurnId`；新增 `turnStorageKey/readActiveTurn/rememberActiveTurn/forgetActiveTurn` 与 `compactForStorage`；mount effect 读 sessionStorage 并幂等 POST `/api/chat/stop`；持久化 effect 写 `compactForStorage(messages)`；pagehide 先读 sessionStorage 再回退 ref；`send` 记录活动轮次，`finally` 仅在流正常读完时清除，异常/刷新卸载保留记录交给下次停止。 |
+| `web/src/components/Chat.persistence.test.tsx`（新增） | 8 条前端行为用例：按项目恢复消息与草稿、未完成输出恢复为中断、pagehide sendBeacon、刷新只停本标签页轮次、跨标签页不误停、看板快照换对象不误停、超长工具输出截断、流异常保留轮次。 |
+
+### 关键修复（真实浏览器验证抓到）
+
+- 首版在刷新时 UI 正确但后端进程未停：`reader.read()` 被卸载中断 → `send` 的 `finally` 先清掉 sessionStorage → pagehide/mount 均无 turn_id 可停。
+- 改为 `let finished = false`，仅正常 EOF 置 true；`finally` 中 `finished ? forgetActiveTurn(...) : rememberActiveTurn(...)`。pagehide 读取顺序改为「存储优先、ref 兜底」，mount 停止成功后才清记录。
+- 自审补一处：mount 停止 effect 的依赖从 `project` 对象改为 `project?.data_dir`。看板 SSE 每次快照都会换新对象，按对象身份重跑会在生成中途误停当前轮次；新增回归用例锁住。
+- 真实验证：临时 headless Chrome 发送 `Start-Sleep -Seconds 60`，刷新时 netwatch 捕获 `POST /api/chat/stop`，body 含 `project=C:\Users\Solitaryoas\AppData\Local\BitLink\6ecae993f44f`、`turn_id=m1795946657212-1`，响应 200；刷新后截图 `D:/tmp/ui9/r20b-after-refresh.png` 显示「已中断 · 1 步未完成 / 中断 运行命令 / 页面刷新，输出未完整接收 / 发送」，sessionStorage 已清空；系统进程检查无残留 `powershell.exe Start-Sleep -Seconds 60` / `cmd.exe *BitLink*_chat*`。
+
+### 验证
+
+- `cd web && pnpm test` → 7 文件 32 条通过；`pnpm build`（`tsc -b` + `vite build`）通过。
+- 后端未改，回归 `Ran 411 tests / OK (skipped=1)`（172s）。
