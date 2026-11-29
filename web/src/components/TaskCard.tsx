@@ -51,9 +51,9 @@ export function TaskCard({
       }}
       onClick={() => onOpen(task)}
       className={[
-        "w-full cursor-grab rounded-lg border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-3 text-left",
-        "transition-colors hover:border-[color:var(--color-accent)]/40 hover:bg-[color:var(--color-panel-2)] active:cursor-grabbing",
-        selected ? "ring-2 ring-[color:var(--color-accent)]/70" : "",
+        "w-full cursor-grab rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-3 text-left",
+        "shadow-[0_1px_2px_rgba(20,20,19,0.04)] transition-colors hover:border-[color:var(--color-edge-2)] active:cursor-grabbing",
+        selected ? "ring-2 ring-[color:var(--color-accent)]/60" : "",
       ].join(" ")}
     >
       <div className="flex items-start justify-between gap-2">
@@ -87,11 +87,11 @@ export function TaskCard({
         </p>
       )}
       {task.block_reason && (
-        <p className="mt-1 line-clamp-2 text-[12px] leading-4 text-amber-300/80">{task.block_reason}</p>
+        <p className="mt-1 line-clamp-2 text-[12px] leading-4 text-amber-700 dark:text-amber-300/80">{task.block_reason}</p>
       )}
 
-      <div className="mt-2 flex items-center justify-between text-[11px] text-[color:var(--color-muted)]/80">
-        <code className="truncate">{task.id.slice(0, 10)}</code>
+      <div className="mt-2.5 flex items-center justify-between text-[11px] text-[color:var(--color-faint)]">
+        <code className="truncate font-mono">{task.id.slice(0, 10)}</code>
         <span>{formatTime(task.updated_at)}</span>
       </div>
     </button>

@@ -99,7 +99,7 @@ function payloadSummary(payload: unknown): string {
 function AttemptRow({ attempt }: { attempt: Attempt }) {
   const staticGate = attempt.review_mode === "static";
   return (
-    <li className="rounded-lg border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-3">
+    <li className="rounded-[10px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <Badge tone="neutral">#{attempt.attempt_no}</Badge>
@@ -247,7 +247,7 @@ export function TaskDetail({
         <div className="flex-1 space-y-4 px-5 py-4">
           {loading && <p className="text-[12px] text-[color:var(--color-muted)]">读取中…</p>}
           {error && (
-            <p className="rounded-md bg-rose-500/10 px-3 py-2 text-[12px] text-rose-500 dark:text-rose-300">
+            <p className="rounded-[8px] bg-rose-500/10 px-3 py-2 text-[12px] text-rose-600 dark:text-rose-300">
               {error}
             </p>
           )}
@@ -266,14 +266,14 @@ export function TaskDetail({
               {task.acceptance && (
                 <section>
                   <h3 className="mb-1 text-[12px] font-medium text-[color:var(--color-muted)]">验收标准</h3>
-                  <pre className="overflow-x-auto rounded-md border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-2.5 text-[12px] leading-5 whitespace-pre-wrap text-[color:var(--color-ink)]">
+                  <pre className="overflow-x-auto rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-2.5 text-[12px] leading-5 whitespace-pre-wrap text-[color:var(--color-ink)]">
                     {task.acceptance}
                   </pre>
                 </section>
               )}
 
               {task.block_reason && (
-                <p className="rounded-md bg-amber-500/10 px-3 py-2 text-[12px] text-amber-600 dark:text-amber-300">
+                <p className="rounded-[8px] bg-amber-500/12 px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300">
                   {task.block_reason}
                 </p>
               )}
@@ -307,7 +307,7 @@ export function TaskDetail({
                     <p className="text-[12px] text-[color:var(--color-muted)]">读取动态…</p>
                   )}
                   {eventsError && (
-                    <p className="rounded-md bg-rose-500/10 px-3 py-2 text-[12px] text-rose-500 dark:text-rose-300">
+                    <p className="rounded-[8px] bg-rose-500/10 px-3 py-2 text-[12px] text-rose-600 dark:text-rose-300">
                       {eventsError}
                     </p>
                   )}
@@ -370,7 +370,7 @@ export function TaskDetail({
                 {dependencies.map((id) => (
                   <code
                     key={id}
-                    className="rounded bg-black/5 px-1.5 py-0.5 text-[11px] dark:bg-white/5"
+                    className="rounded-[4px] bg-[color:var(--color-hover)] px-1.5 py-0.5 text-[11px]"
                   >
                     {id.slice(0, 10)}
                   </code>

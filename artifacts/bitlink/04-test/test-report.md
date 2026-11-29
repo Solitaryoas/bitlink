@@ -386,3 +386,9 @@ OK (skipped=1)
 
 后端全量：`Ran 389 tests / OK (skipped=1)`（原 378，+11）。前端 `tsc -b` 0 错误、`vitest` 15 条通过、`vite build` 通过。
 真实点击验证（headless Chrome CDP，1440×900）：点 rail「对话」→ `?view=chat`；输入并回车 → 流式出现工具卡「完成 查找文件」「完成 运行命令」+ 助手文本；点开工具卡见完整命令与输出；浅色/暗色两套截图均正确。截图 `D:/tmp/ui5/chat-page.png`、`chat-expand.png`、`chat-dark.png`。
+
+## 视觉重做后的计数（第十七轮，AC34）
+
+- 后端：`Ran 405 tests / OK (skipped=1)`（视觉重做不动后端逻辑；相较 AC33 的 389 条，增量为 composer 四项的 chat/upload/options 单测）。
+- 前端：`vitest run` 2 文件 15 条通过；`tsc -b` 0 错误；`vite build --outDir dist` 成功。
+- 端到端：headless Chrome（CDP）真实点击图标轨四页（看板/收件箱/对话/统计/设置），`?view=` 正确切换且内容区确实换页；浅色与系统暗色各截一轮；对话页实发一条消息，过程卡「处理完成 · 1 步 / 完成 查找文件 bitlink/**/*.py」渲染正确。

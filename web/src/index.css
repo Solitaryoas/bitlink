@@ -1,31 +1,66 @@
 @import "tailwindcss";
 
-/* 浅色（纸面）为默认；@theme 内给出默认值作为工具类来源与初值 */
+/*
+ * 设计令牌 · 参照 DSH（DeepSeek Harness）dsh-claude-style 的 DeepSeek 品牌卡
+ * docs/STYLE.md（node_modules/dsh-claude-style/docs/STYLE.md）。
+ *
+ * 取 DeepSeek 卡的五色种子：accent #4d6bfe（品牌蓝）、浅画布 #fbfcff、
+ * 深画布 #13161d、浅文字 #131416、深文字 #f4f9ff；侧栏浅 #f7f9ff / 深 #13161d，
+ * 读者气泡浅 #ecf0ff / 深 #262b36。其余阶梯（border/ink/card/hover）按卡的
+ * tone 规则给出，保持「永不纯黑、永不冷灰」的家族一致性。
+ *
+ * 语义名与旧代码兼容（surface/panel/panel-2/edge/ink/muted/faint/accent/
+ * accent-ink），只是把值换成 DeepSeek 卡；另加若干语义令牌供新组件使用。
+ */
+
 @theme {
-  --color-surface: #f4f4f5;
-  --color-panel: #ffffff;
-  --color-panel-2: #fafafa;
-  --color-edge: #e4e4e4;
-  --color-ink: #1a1a1a;
-  --color-muted: #6b7280;
-  --color-faint: #9ca3af;
-  --color-accent: #5b8cff;
-  --color-accent-ink: #ffffff;
+  /* —— 浅色（DeepSeek 卡）—— */
+  --color-surface: #fbfcff;      /* canvas */
+  --color-panel: #ffffff;        /* layer-1 / card */
+  --color-panel-2: #f7f9ff;      /* sidebar / 次级面 */
+  --color-edge: #e6ebf5;         /* border-l1 */
+  --color-edge-2: #d6deee;       /* border-l2 */
+  --color-ink: #131416;          /* label-primary */
+  --color-muted: #646871;        /* label-secondary */
+  --color-faint: #a7abb3;        /* label-caption */
+  --color-accent: #4d6bfe;       /* brand-primary */
+  --color-accent-hover: #3d56e9;
+  --color-accent-ink: #fbfcff;   /* on-accent */
+  --color-accent-tint: #dce4f7;  /* state-business-tertiary */
+  --color-hover: #f0f1f4;        /* hover-plate */
+  --color-bubble: #ecf0ff;       /* reader bubble */
+  --color-code-bg: #0f1115;      /* 深色代码块底，浅暗一致 */
+  --color-code-ink: #e6e9f2;
 }
 
-/* 系统暗色时覆盖自定义属性（写在 @theme 之外，覆盖到 :root） */
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-surface: #0b0d10;
-    --color-panel: #12151a;
-    --color-panel-2: #171b21;
-    --color-edge: #232a33;
-    --color-ink: #e6e9ee;
-    --color-muted: #8b95a3;
-    --color-faint: #5b6472;
-    --color-accent: #5b8cff;
-    --color-accent-ink: #ffffff;
+    /* —— 深色（DeepSeek 卡）—— */
+    --color-surface: #13161d;
+    --color-panel: #1b1e26;
+    --color-panel-2: #13161d;
+    --color-edge: #23262e;
+    --color-edge-2: #2c3038;
+    --color-ink: #f4f9ff;
+    --color-muted: #acb5c0;
+    --color-faint: #656e79;
+    --color-accent: #6a84ff;
+    --color-accent-hover: #8ba0ff;
+    --color-accent-ink: #0b0d10;
+    --color-accent-tint: #252f4c;
+    --color-hover: #2b2f37;
+    --color-bubble: #262b36;
+    --color-code-bg: #0e1117;
+    --color-code-ink: #e6e9f2;
   }
+}
+
+:root {
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 16px;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Consolas, monospace;
 }
 
 html,
@@ -38,23 +73,93 @@ body {
   margin: 0;
   background: var(--color-surface);
   color: var(--color-ink);
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-family: var(--font-sans);
   font-size: 14px;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
+/* 选中色：平台蓝，与品牌 accent 无关（STYLE.md「Text selection」） */
 ::selection {
-  background: color-mix(in oklab, var(--color-accent) 40%, transparent);
+  background: color-mix(in srgb, #2a78d6 28%, transparent);
 }
 
-/* 看板横向滚动条压细一点，颜色跟令牌走 */
-.board-scroll::-webkit-scrollbar {
+/* 细滚动条，跟随令牌 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--color-faint) 55%, transparent) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
   height: 10px;
 }
-.board-scroll::-webkit-scrollbar-thumb {
-  background: color-mix(in oklab, var(--color-muted) 45%, transparent);
+*::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--color-faint) 50%, transparent);
   border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
 }
-.board-scroll::-webkit-scrollbar-track {
+*::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--color-muted) 70%, transparent);
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* 代码块（对话与详情共用） */
+.bl-code {
+  background: var(--color-code-bg);
+  color: var(--color-code-ink);
+  border-radius: var(--radius-md);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-x: auto;
+}
+.bl-inline-code {
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  border-radius: var(--radius-sm);
+  padding: 0.1em 0.35em;
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+/* 流式光标 */
+.bl-caret::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: var(--color-accent);
+  border-radius: 1px;
+  animation: bl-blink 1.05s steps(2, start) infinite;
+}
+@keyframes bl-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* 运行中的奶油色微光（过程行） */
+@keyframes bl-shimmer {
+  0% {
+    background-position: -180% 0;
+  }
+  100% {
+    background-position: 180% 0;
+  }
+}
+.bl-shimmer {
+  background-image: linear-gradient(
+    100deg,
+    transparent 20%,
+    color-mix(in srgb, var(--color-accent) 12%, transparent) 50%,
+    transparent 80%
+  );
+  background-size: 200% 100%;
+  animation: bl-shimmer 1.6s ease-in-out infinite;
 }

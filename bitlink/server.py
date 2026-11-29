@@ -17,6 +17,7 @@ from bitlink import live as live_module
 
 WORKER_INTERVAL = 0.5
 MAX_BODY = 64 * 1024
+MAX_UPLOAD = 20 * 1024 * 1024  # 单个附件上限 20MB
 SSE_HEARTBEAT_SECONDS = 15
 
 
@@ -137,6 +138,12 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
             path = self.path.split("?", 1)[0].rstrip("/") or "/"
             if path == "/health":
                 return self._send(200, {"ok": True})
+            if path == "/api/chat/options":
+                return self._send(200, {
+                    "models": chat_module.available_models(),
+                    "permission_modes": list(chat_module.PERMISSION_MODES),
+                    "default_permission_mode": chat_module.DEFAULT_PERMISSION_MODE,
+                })
             if path == "/projects":
                 return self._send(
                     200,
@@ -360,6 +367,17 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 config = dict(config_module.DEFAULTS)
             session_id = self._chat_sessions.get(chat_module.conversation_key(cwd))
 
+            model = payload.get("model")
+            permission_mode = payload.get("permission_mode")
+            attachments = payload.get("attachments") or []
+            if not isinstance(attachments, list):
+                attachments = []
+            attachments = [a for a in attachments if isinstance(a, str) and a]
+            # 附件放在项目外的 _chat 目录，read-only 等模式下 agent 读不到；
+            # 把每个附件所在目录作为 --add-dir 授权进来，任何权限模式都能读。
+            extra_dirs = sorted({os.path.dirname(a) for a in attachments if a})
+            user_text = chat_module.compose_user_text(text, attachments)
+
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -378,7 +396,11 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                     raise _ChatAborted()
 
             try:
-                final, resolved = chat_module.run_turn(config, cwd, session_id, text, emit)
+                final, resolved = chat_module.run_turn(
+                    config, cwd, session_id, user_text, emit,
+                    model=model, permission_mode=permission_mode,
+                    extra_dirs=extra_dirs,
+                )
             except _ChatAborted:
                 return
             except Exception as exc:  # noqa: BLE001 - 对话失败要如实回给前端
@@ -391,6 +413,43 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 self._chat_sessions[chat_module.conversation_key(cwd)] = resolved
             return
 
+        def _chat_upload(self):
+            """附件上传：收原始字节，存到项目 _chat/attachments/ 下，回绝对路径。
+
+            dsh headless 没有传图参数，但 agent 能 read 文本里的文件路径；前端把返回
+            的绝对路径放进下一条 /api/chat 的 attachments 里即可。
+            """
+            allowed, reason = self._write_allowed()
+            if not allowed:
+                return self._send(403, {"error": "write.forbidden", "detail": reason})
+            from urllib.parse import parse_qs, urlparse
+            import uuid as _uuid
+
+            query = parse_qs(urlparse(self.path).query)
+            project = self._find_project((query.get("project") or [""])[0])
+            if project is None:
+                return self._send(400, {"error": "project.required"})
+            filename = (query.get("name") or ["upload.bin"])[0]
+            # 只留 basename，防路径穿越
+            filename = os.path.basename(filename) or "upload.bin"
+            length = int(self.headers.get("Content-Length") or 0)
+            if length <= 0:
+                return self._send(400, {"error": "empty.body"})
+            if length > MAX_UPLOAD:
+                return self._send(413, {"error": "upload.too_large", "detail": "单个附件上限 %d 字节" % MAX_UPLOAD})
+            raw = self.rfile.read(length)
+            dest_dir = os.path.join(
+                chat_module.scratch_dir_for(project["path"]), "attachments", _uuid.uuid4().hex[:8]
+            )
+            os.makedirs(dest_dir, exist_ok=True)
+            dest = os.path.join(dest_dir, filename)
+            try:
+                with open(dest, "wb") as handle:
+                    handle.write(raw)
+            except OSError as exc:
+                return self._send(500, {"error": "upload.write_failed", "detail": str(exc)})
+            return self._send(200, {"path": os.path.abspath(dest), "name": filename, "size": len(raw)})
+
         def _handle_post(self):
             path = self.path.split("?", 1)[0].rstrip("/") or "/"
             if path.startswith("/api/tasks/") and path.endswith("/actions"):
@@ -398,6 +457,8 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 return self._task_action(task_id)
             if path == "/api/chat":
                 return self._chat()
+            if path == "/api/chat/upload":
+                return self._chat_upload()
             if path != "/say":
                 return self._send(404, {"error": "not_found"})
             try:

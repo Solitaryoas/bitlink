@@ -306,3 +306,11 @@ P2 第三条：启动时会警告 bypass 失去沙箱，但事后无法核对某
 - 后端 `bitlink/chat.py`：NDJSON 事件→回调；`POST /api/chat` SSE 逐事件回推；按项目缓存 dsh session 实现多轮。
 - 前端 `Chat.tsx`：fetch+ReadableStream 读 SSE，text 流式气泡、工具卡片可展开、错误条。
 - 关键决策：dsh headless 无真审批握手，不做假审批卡，只做真实工具卡并如实告知。
+
+## 第十七轮（2026-11-29）：整体视觉重做（DeepSeek 品牌卡，AC34）
+
+- 参照 DSH `dsh-claude-style` 插件的 DeepSeek 品牌卡（accent `#4d6bfe`、浅 `#fbfcff`/深 `#13161d` 画布、气泡 `#ecf0ff`/`#262b36`），把整套前端令牌换掉；组件本来就只用语义令牌，故主要改 `index.css` 一处色值 + 圆角阶梯。
+- 三区壳：56px 图标轨（品牌蓝 B 标 + 线性图标）+ 268px 项目侧栏 + 40px 顶栏，直接坐满窗口、去掉圆角浮层。
+- 对话页按 STYLE.md「Process rows · Column」把一组工具调用收成一张过程卡（8px 圆角、36px 行高、0.5px 行分隔、行尾 chevron），读者气泡改卡片洗色而非品牌实心。
+- 同轮一并提交上一轮已完成未提交的 composer 四项后端（model / permission / attachments + `/api/chat/upload` + `/api/chat/options`）。
+- 验证：后端 405 条 OK(skipped=1)、前端 vitest 15、`tsc -b`+`vite build` 通过；headless Chrome 真实点击四页 + 暗色逐页截图核对。

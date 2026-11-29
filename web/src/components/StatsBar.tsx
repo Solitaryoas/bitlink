@@ -6,9 +6,9 @@ function percent(value: number | null) {
 
 function metric(label: string, value: string, hint?: string) {
   return (
-    <div key={label} className="flex shrink-0 flex-col gap-0.5">
+    <div key={label} className="flex shrink-0 flex-col gap-1">
       <span className="text-[11px] leading-none text-[color:var(--color-faint)]">{label}</span>
-      <span className="text-[18px] font-semibold leading-tight tabular-nums" title={hint}>
+      <span className="text-[18px] font-semibold leading-none tabular-nums" title={hint}>
         {value}
       </span>
     </div>
@@ -18,7 +18,7 @@ function metric(label: string, value: string, hint?: string) {
 export function StatsBar({ stats }: { stats: Stats | null }) {
   if (!stats) {
     return (
-      <div className="border-b border-[color:var(--color-edge)] px-4 py-2 text-[12px] text-[color:var(--color-muted)]">
+      <div className="border-b border-[color:var(--color-edge)] px-4 py-2.5 text-[12px] text-[color:var(--color-muted)]">
         这个项目还没有统计（库未初始化或不可读）
       </div>
     );
@@ -27,7 +27,7 @@ export function StatsBar({ stats }: { stats: Stats | null }) {
     .map(([name, count]) => `${name}=${count}`)
     .join(" · ") || "无打回";
   return (
-    <div className="flex h-[56px] items-center gap-6 overflow-x-auto whitespace-nowrap border-b border-[color:var(--color-edge)] px-4">
+    <div className="flex h-[60px] items-center gap-7 overflow-x-auto whitespace-nowrap border-b border-[color:var(--color-edge)] px-4">
       {metric("任务", String(stats.tasks_total))}
       {metric(
         "一次通过率",
@@ -47,7 +47,7 @@ export function StatsBar({ stats }: { stats: Stats | null }) {
         String(stats.unsandboxed_executions),
         "exec_sandbox = bypass 的尝试数",
       )}
-      <div className="ml-auto flex shrink-0 flex-col gap-0.5">
+      <div className="ml-auto flex shrink-0 flex-col gap-1">
         <span className="text-[11px] leading-none text-[color:var(--color-faint)]">打回归因</span>
         <span className="text-[12px] text-[color:var(--color-muted)]">{categories}</span>
       </div>

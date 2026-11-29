@@ -28,7 +28,7 @@
   "next_stage": null,
   "awaiting_approval": null,
   "created_at": "2026-11-25T15:09:52+00:00",
-  "updated_at": "2026-11-29T07:22:24+00:00",
+  "updated_at": "2026-11-29T16:05:00+00:00",
   "stages": {
     "PHASE-0": {
       "status": "completed",
@@ -701,6 +701,11 @@
       "at": "2026-11-29T07:22:24+00:00",
       "type": "incremental_round_completed",
       "round": 16
+    },
+    {
+      "at": "2026-11-29T16:05:00+00:00",
+      "type": "incremental_round_completed",
+      "round": 17
     }
   ],
   "incremental_rounds": [
@@ -1432,6 +1437,51 @@
           "note": "三条经验"
         }
       }
+    },
+    {
+      "round": 17,
+      "started_at": "2026-11-29T15:50:00+00:00",
+      "completed_at": "2026-11-29T16:05:00+00:00",
+      "trigger": "用户要求整体视觉重做：参考 DSH 设计 / dsh-claude-style 插件（m04084）",
+      "scope": "前端整体换 DSH DeepSeek 品牌卡令牌：index.css 令牌层 + ui/button·badge + Rail/Sidebar/App 三区壳 + Chat（过程卡/composer 卡片/气泡）+ Board/TaskCard/StatsBar/Inbox/TaskDetail/ActionBar/SearchPalette（AC34）；连同上一轮未提交的 composer 四项后端（chat.py/server.py 的 model/permission/attachments + upload/options）一并提交",
+      "stages": {
+        "REQUIREMENT": {
+          "status": "completed",
+          "artifacts": [
+            "01-requirement/requirement-report.md"
+          ],
+          "note": "新增 AC34"
+        },
+        "DESIGN": {
+          "status": "completed",
+          "artifacts": [
+            "02-design/tech-design.md"
+          ],
+          "note": "DeepSeek 卡令牌映射 + 三区壳 + 过程行卡"
+        },
+        "IMPLEMENT": {
+          "status": "completed",
+          "artifacts": [
+            "03-code/change-report.md"
+          ],
+          "note": "index.css / ui / Rail / Sidebar / App / Chat / Board / StatsBar / Inbox / TaskDetail"
+        },
+        "TEST": {
+          "status": "completed",
+          "artifacts": [
+            "04-test/test-report.md"
+          ],
+          "note": "后端 405 OK(skipped=1)；前端 vitest 15；tsc -b + vite build 通过；CDP 真实点击四页 + 暗色逐张截图核对"
+        },
+        "KNOWLEDGE": {
+          "status": "completed",
+          "artifacts": [
+            "05-knowledge/knowledge-report.md"
+          ],
+          "note": "过程行卡与读者气泡洗色的取舍"
+        }
+      },
+      "outcome": "completed"
     }
   ]
 }

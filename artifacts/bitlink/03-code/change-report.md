@@ -563,3 +563,15 @@ OK (skipped=1)
 3. `bitlink/config.py`：DEFAULTS 加 `chat`（dsh 路径 / provider=magpie / model / approval_policy / timeout）。
 4. 前端：新增 `Chat.tsx`（fetch+ReadableStream 读 SSE，text 流式气泡、tool_call/tool_result 工具卡片可展开、error 条）；`Rail` 加「对话」项，`App` 挂载并加入 `VALID_VIEWS`。
 5. 决策：dsh headless 没有交互式审批握手，不做「点 Allow 才放行」的假审批卡，只做真实工具卡；如实告知用户。
+
+## 第十七轮 · 视觉重做（DeepSeek 品牌卡，AC34）
+
+- `web/src/index.css`：令牌层整体换成 DSH DeepSeek 品牌卡（accent `#4d6bfe`、浅 `#fbfcff`/深 `#13161d` 画布、气泡 `#ecf0ff`/`#262b36`、hover `#f0f1f4`/`#2b2f37` 等），加 4/8/16 圆角变量、`bl-code`/`bl-inline-code`/`bl-caret`/`bl-shimmer` 工具类；浅色默认 + `prefers-color-scheme` 暗色。
+- `web/src/components/ui/button.tsx`、`ui/badge.tsx`：按新令牌重写（primary 实心蓝、default 描边、ghost、danger 四档；badge pill + 状态色）。
+- `web/src/components/Rail.tsx`：改成 56px 图标轨，品牌蓝 B 标 + 手写线性图标（看板/收件箱/对话/统计/设置），激活项 accent 洗色 + accent 图标。
+- `web/src/components/Sidebar.tsx`：项目侧栏 268px，选中行 accent 洗色 + 项目色点 + 计数。
+- `web/src/App.tsx`：返回结构改为「左（轨+栏） | 内容区」两列直接坐满窗口（去掉圆角浮层），选中任务时整页详情；顶栏 40px，居中搜索 pill；统计页/设置页卡片改用 16px 圆角与令牌。
+- `web/src/components/Chat.tsx`：新增 `ProcessGroup` + `ToolRow`（一组工具调用收成一张过程卡：8px 圆角、36px 行高、0.5px 行分隔、行尾 chevron、输出可点开全展开），读者气泡改 `--color-bubble` 洗色，composer 改实体卡片（`rounded-16` + 轻投影 + focus 加强），空状态居中徽标。
+- `web/src/components/Board.tsx`/`TaskCard.tsx`/`StatsBar.tsx`/`Inbox.tsx`/`TaskDetail.tsx`/`ActionBar.tsx`/`SearchPalette.tsx`：rounded/描边/hover/浅暗适配统一到新令牌；任务卡 12px 圆角带轻投影，统计条 60px。
+- 同轮一并提交上一轮已完成但未提交的 composer 四项后端：`bitlink/chat.py`（`--permission-mode`/`--add-dir`/model 不透明 id/`CURATED_MODELS`/`available_models`/`compose_user_text`/`scratch_dir_for`）、`bitlink/server.py`（`/api/chat` 透传 model/permission/attachments + `POST /api/chat/upload` + `GET /api/chat/options`）、`tests/unit/test_chat.py`、`tests/unit/test_server.py`。
+- 验证：后端 `Ran 405 tests / OK (skipped=1)`；前端 `tsc -b` 0 错、`vitest run` 15 条、`vite build` 通过（index-OJRoSN2j.css 32.83KB / index-CbuviZc-.js 311KB）；CDP 真实点击四页 + 暗色逐页截图核对。

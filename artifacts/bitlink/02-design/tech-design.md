@@ -503,3 +503,12 @@ payload 在库里是 JSON 字符串，接口解码成对象返回；解不出来
 **服务端**：`POST /api/chat`（body `{project, text}`）校验项目后，直接以 `text/event-stream` 逐事件回推，`Connection: close` 让流式响应在 final 后正常结束（否则客户端 `read()` 一直等 EOF）。session id 存在 `Handler._chat_sessions`（按 realpath 归一）。
 
 **前端 `Chat.tsx`**：`fetch` POST + `ReadableStream` 读 SSE（EventSource 只能 GET）。按事件类型更新最后一条助手消息：text 追加、tool_call 追加卡片、tool_result 按 callId 更新卡片状态与输出、error 显示错误条。工具卡片可点开看命令与输出。
+
+## 增量设计：视觉系统（DeepSeek 品牌卡，2026-11-29，AC34）
+
+- **令牌来源**：取 DSH `dsh-claude-style` 插件 `docs/STYLE.md` 的 DeepSeek 品牌卡。前端所有组件只消费语义令牌（surface/panel/panel-2/edge/ink/muted/faint/accent/accent-ink + bubble/code-bg/hover），换主题只改 `web/src/index.css` 一处。
+- **色值**（浅 / 深）：surface `#fbfcff`/`#13161d`、panel `#ffffff`/`#1b1e26`、panel-2 `#f7f9ff`/`#13161d`、edge `#e6ebf5`/`#23262e`、ink `#131416`/`#f4f9ff`、muted `#646871`/`#acb5c0`、faint `#a7abb3`/`#656e79`、accent `#4d6bfe`/`#6a84ff`、accent-ink `#fbfcff`/`#0b0d10`、bubble `#ecf0ff`/`#262b36`、hover `#f0f1f4`/`#2b2f37`。
+- **形状**：圆角阶梯 4/8/16px；行内元素 6px、任务卡 12px、composer/统计卡 16px、badge pill。深色分隔线 0.5px（`border-t-[0.5px]`），浅色 1px 描边。
+- **过程行（对话）**：一组 tool_call 收成一张卡——1px 外框、8px 圆角、每行 36px、12px 内缩、行间 0.5px 分隔、行首状态点（无图标）、行尾 chevron；输出展开可点到全展开。设计理由：每行一张独立卡会把"一次动作的步骤"读成"多条日志"，收成一张卡更接近 Claude Code / Orca。
+- **气泡**：读者用卡片 `bubble` 洗色而非 accent 实心（accent 用量需 <10% 可见元素，实心蓝会压过正文）。
+- **布局**：左（56px 轨 + 268px 栏）| 右（40px 顶栏 + 内容区）；选中任务整页详情，侧栏收起。

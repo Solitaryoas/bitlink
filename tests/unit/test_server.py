@@ -526,7 +526,7 @@ class ChatApiTest(unittest.TestCase):
         self.assertEqual(status, 400)
 
     def test_streams_events_and_stores_session(self):
-        def fake_run_turn(config, cwd, session_id, text, emit):
+        def fake_run_turn(config, cwd, session_id, text, emit, **kwargs):
             emit({"type": "session", "sessionId": "session-1", "cwd": cwd})
             emit({"type": "tool_call", "callId": "c1", "tool": "read", "input": {"file_path": "a"}})
             emit({"type": "text", "text": "ok"})
@@ -540,7 +540,7 @@ class ChatApiTest(unittest.TestCase):
         # 第二轮应带上上一轮的 session id
         captured = {}
 
-        def capture(config, cwd, session_id, text, emit):
+        def capture(config, cwd, session_id, text, emit, **kwargs):
             captured["session"] = session_id
             emit({"type": "final", "text": "ok"})
             return {"type": "final"}, session_id
@@ -550,7 +550,7 @@ class ChatApiTest(unittest.TestCase):
         self.assertEqual(captured["session"], "session-1")
 
     def test_run_turn_exception_becomes_error_event(self):
-        def boom(config, cwd, session_id, text, emit):
+        def boom(config, cwd, session_id, text, emit, **kwargs):
             raise RuntimeError("dsh exploded")
 
         with mock.patch.object(server.chat_module, "run_turn", side_effect=boom):
@@ -558,6 +558,91 @@ class ChatApiTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("error", self._events(raw))
         self.assertIn("dsh exploded", raw)
+
+    def test_chat_options_lists_models_and_modes(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            conn.request("GET", "/api/chat/options")
+            response = conn.getresponse()
+            payload = json.loads(response.read().decode("utf-8"))
+        finally:
+            conn.close()
+        self.assertEqual(response.status, 200)
+        self.assertGreaterEqual(len(payload["models"]), 1)
+        self.assertIn("workspace-write", payload["permission_modes"])
+        self.assertIn(payload["default_permission_mode"], payload["permission_modes"])
+
+    def test_chat_upload_saves_file_and_returns_abs_path(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            body = b"PNGDATA"
+            conn.request(
+                "POST",
+                "/api/chat/upload?project=%s&name=pic.png" % self.data_dir,
+                body=body,
+                headers={"Content-Length": str(len(body))},
+            )
+            response = conn.getresponse()
+            payload = json.loads(response.read().decode("utf-8"))
+        finally:
+            conn.close()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(payload["name"], "pic.png")
+        self.assertTrue(os.path.isabs(payload["path"]))
+        self.assertTrue(os.path.exists(payload["path"]))
+        with open(payload["path"], "rb") as handle:
+            self.assertEqual(handle.read(), body)
+
+    def test_chat_upload_rejects_unknown_project(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            conn.request(
+                "POST",
+                "/api/chat/upload?project=/nonexistent&name=x.png",
+                body=b"x",
+                headers={"Content-Length": "1"},
+            )
+            response = conn.getresponse()
+            response.read()
+        finally:
+            conn.close()
+        self.assertEqual(response.status, 400)
+
+    def test_chat_passes_model_and_permission_mode_to_run_turn(self):
+        captured = {}
+
+        def capture(config, cwd, session_id, text, emit, **kwargs):
+            captured.update(kwargs)
+            captured["text"] = text
+            emit({"type": "final", "text": "ok"})
+            return {"type": "final"}, session_id
+
+        with mock.patch.object(server.chat_module, "run_turn", side_effect=capture):
+            self._chat({
+                "project": self.data_dir,
+                "text": "hi",
+                "model": "workbuddy/glm-5.4",
+                "permission_mode": "read-only",
+            })
+        self.assertEqual(captured["model"], "workbuddy/glm-5.4")
+        self.assertEqual(captured["permission_mode"], "read-only")
+
+    def test_chat_composes_attachments_into_text(self):
+        captured = {}
+
+        def capture(config, cwd, session_id, text, emit, **kwargs):
+            captured["text"] = text
+            emit({"type": "final", "text": "ok"})
+            return {"type": "final"}, session_id
+
+        with mock.patch.object(server.chat_module, "run_turn", side_effect=capture):
+            self._chat({
+                "project": self.data_dir,
+                "text": "这是什么",
+                "attachments": [r"D:\tmp\a.png"],
+            })
+        self.assertIn(r"D:\tmp\a.png", captured["text"])
+        self.assertIn("这是什么", captured["text"])
 
 
 if __name__ == "__main__":

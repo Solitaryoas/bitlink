@@ -3,12 +3,18 @@ import type { ButtonHTMLAttributes } from "react";
 import { cn } from "../../lib/utils";
 
 const variants = {
-  default:
-    "bg-black/5 text-[color:var(--color-ink)] hover:bg-black/10 dark:bg-white/8 dark:hover:bg-white/12",
-  ghost:
-    "text-[color:var(--color-muted)] hover:text-[color:var(--color-ink)] hover:bg-black/5 dark:hover:bg-white/5",
+  /* 实心主按钮：DeepSeek 品牌蓝填充，走 --dsw-alias-button-primary-* 语义 */
   primary:
-    "bg-[color:var(--color-accent)] text-[color:var(--color-accent-ink)] hover:brightness-110",
+    "bg-[color:var(--color-accent)] text-[color:var(--color-accent-ink)] hover:bg-[color:var(--color-accent-hover)] shadow-[0_1px_2px_rgba(20,20,19,0.08)]",
+  /* 次按钮：hover 底板 + 1px 描边，圆角 8px */
+  default:
+    "border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] text-[color:var(--color-ink)] hover:bg-[color:var(--color-hover)]",
+  /* 纯文字：只染色与 hover 洗色 */
+  ghost:
+    "text-[color:var(--color-muted)] hover:text-[color:var(--color-ink)] hover:bg-[color:var(--color-hover)]",
+  /* 危险：打回 / 取消 */
+  danger:
+    "border border-[color:var(--color-edge)] bg-transparent text-[color:#e40014] hover:bg-[color:color-mix(in_srgb,#e40014_10%,transparent)] dark:text-[#ff6568]",
 } as const;
 
 export function Button({
@@ -19,7 +25,7 @@ export function Button({
   return (
     <button
       className={cn(
-        "inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium transition-colors",
+        "inline-flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13px] font-medium transition-colors",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-accent)]",
         "disabled:pointer-events-none disabled:opacity-50",
         variants[variant],

@@ -423,3 +423,11 @@ daemon 早就会在启动时警告「bypass 模式下 agent 拥有当前用户�
 - **一次性 CLI 没有审批握手，就别硬造审批卡**：`dsh headless` 的 `--approval-policy` 只有 `ask|never`，没有从 stdin/HTTP 读 yes/no 的通道。「点 Allow 才放行」在它上面做不成真的，硬做只会是视觉假象。工具卡片（真实命令 + 真实输出 + 真实状态）才是这类事件流能诚实提供的价值。
 - **续会话的 id 语义要先探明再写**：`--session-id <新 id>` 会报 "does not exist"，必须首轮省略、从 session 事件回填。这类「参数到底能不能带」用一条命令就能探清楚，比读文档可靠。
 - **SSE 用 POST 发消息时，收尾要 close_connection**：`fetch` + `ReadableStream` 读流时，若服务端不关连接、又不给 Content-Length，客户端 `read()` 会一直等 EOF 挂住。`Connection: close` + `self.close_connection = True` 是让 final 之后流自然结束的关键。
+
+## 视觉重做：抄对"设计令牌"比抄布局更省事（2026-11-29，AC34）
+
+- **做法**：不重画每个组件，只把 9 个语义令牌（surface/panel/panel-2/edge/ink/muted/faint/accent/accent-ink）的值从通用灰蓝换成 DSH `dsh-claude-style` 的 DeepSeek 品牌卡数值，其余组件因为本来就只用语义令牌，自动跟着变；再补圆角阶梯（4/8/16）与几处结构性改动（三区壳、过程行卡、composer 卡片）。
+- **教训一**：令牌化的收益在这里兑现——400+ 行前端只改了 index.css 一处色值 + 若干 rounded 类，观感直接从"通用后台"变成"品牌产品"。
+- **教训二（过程行卡 vs 每行一张卡）**：一组工具调用如果每行一张独立描边卡，视觉噪声大、像日志；收成一张卡（1px 外框 + 0.5px 行分隔线 + 36px 行高 + 行尾 chevron）后，读起来像"一次动作的几个步骤"，接近 Claude Code / Orca 的观感。行首不放图标（状态点已足够），减少装饰。
+- **教训三（读者气泡用洗色而非品牌实心）**：品牌蓝实心气泡把 accent 用量推到 >10%，违反 STYLE.md 的 palette 规则、也压过正文；换成卡片自带的 bubble 洗色（浅 `#ecf0ff`/深 `#262b36`），正文（ink 色）成为唯一高对比元素，阅读重心回到回答本身。
+- **验证**：改视觉不动逻辑，后端 405 条 / 前端 15 条全绿；四页 + 暗色用 headless Chrome 真实点击逐页截图核对（导航 URL 与内容区都确实切换），不是只看深链静态图。

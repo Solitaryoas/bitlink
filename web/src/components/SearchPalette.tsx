@@ -70,7 +70,7 @@ export function SearchPalette({
       role="presentation"
     >
       <div
-        className="w-full max-w-[560px] overflow-hidden rounded-xl border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] shadow-2xl"
+        className="w-full max-w-[560px] overflow-hidden rounded-[16px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] shadow-[0_12px_40px_rgba(20,20,19,0.20)]"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center gap-2 border-b border-[color:var(--color-edge)] px-3.5 py-3">

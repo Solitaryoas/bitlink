@@ -57,7 +57,7 @@ export function ActionBar({
   };
 
   return (
-    <section className="rounded-lg border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-3">
+    <section className="rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-3">
       <div className="flex flex-wrap items-center gap-2">
         {actions.map((action) => {
           if (action === "approve") {
@@ -110,7 +110,7 @@ export function ActionBar({
             onChange={(event) => setReason(event.target.value)}
             rows={2}
             placeholder="打回原因（会写进事件，供慢环回流）"
-            className="w-full resize-y rounded-md border border-[color:var(--color-edge)] bg-black/30 px-2 py-1.5 text-[12px] outline-none focus:border-[color:var(--color-accent)]"
+            className="w-full resize-y rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-surface)] px-2 py-1.5 text-[12px] outline-none focus:border-[color:var(--color-accent)]"
           />
           <div className="flex items-center gap-2">
             <Button

@@ -50,10 +50,10 @@ function TaskRow({
   return (
     <li
       className={[
-        "flex items-center gap-2 rounded-lg border px-3 py-2",
+        "flex items-center gap-2 rounded-[10px] border px-3 py-2",
         active
-          ? "border-[color:var(--color-accent)]/70 bg-[color:var(--color-accent)]/10"
-          : "border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)]",
+          ? "border-[color:var(--color-accent)]/55 bg-[color:var(--color-accent-tint)] dark:bg-[color:color-mix(in_srgb,var(--color-accent)_15%,transparent)]"
+          : "border-[color:var(--color-edge)] bg-[color:var(--color-panel)]",
       ].join(" ")}
     >
       <button type="button" onClick={() => onOpen(task)} className="min-w-0 flex-1 text-left">
@@ -182,7 +182,7 @@ export function Inbox({
                         event.stopPropagation();
                         snooze(task.id);
                       }}
-                      className="rounded px-1.5 py-0.5 text-[11px] text-[color:var(--color-muted)] hover:bg-black/5 hover:text-[color:var(--color-ink)] dark:hover:bg-white/5"
+                      className="rounded px-1.5 py-0.5 text-[11px] text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
                       title="稍后再说"
                     >
                       稍后
@@ -194,7 +194,7 @@ export function Inbox({
                         event.stopPropagation();
                         unsnooze(task.id);
                       }}
-                      className="rounded px-1.5 py-0.5 text-[11px] text-[color:var(--color-muted)] hover:bg-black/5 hover:text-[color:var(--color-ink)] dark:hover:bg-white/5"
+                      className="rounded px-1.5 py-0.5 text-[11px] text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
                       title="移回收件箱"
                     >
                       移回

@@ -95,5 +95,72 @@ class RunTurnTest(unittest.TestCase):
         self.assertIn("dsh", seen[0]["message"])
 
 
+class ModelAndModeTest(unittest.TestCase):
+    def test_default_model_from_config(self):
+        config = {"chat": {"provider": "magpie", "model": "wb/default"}}
+        cmd = chat.build_command(config, r"D:\repo", None, "hi")
+        self.assertEqual(cmd["model"], "wb/default")
+        self.assertIn("model: wb/default", cmd["patch_text"])
+
+    def test_explicit_model_overrides(self):
+        cmd = chat.build_command({}, r"D:\repo", None, "hi", model="workbuddy/glm-5.4")
+        self.assertEqual(cmd["model"], "workbuddy/glm-5.4")
+        self.assertIn("model: workbuddy/glm-5.4", cmd["patch_text"])
+        # provider 仍来自配置，不被 model 里的斜杠带偏
+        self.assertIn("provider: magpie", cmd["patch_text"])
+
+    def test_permission_mode_in_argv(self):
+        cmd = chat.build_command({}, r"D:\repo", None, "hi", permission_mode="read-only")
+        idx = cmd["argv"].index("--permission-mode")
+        self.assertEqual(cmd["argv"][idx + 1], "read-only")
+
+    def test_illegal_permission_mode_falls_back_to_default(self):
+        cmd = chat.build_command({}, r"D:\repo", None, "hi", permission_mode="root")
+        idx = cmd["argv"].index("--permission-mode")
+        self.assertEqual(cmd["argv"][idx + 1], chat.DEFAULT_PERMISSION_MODE)
+
+    def test_empty_model_falls_back_to_config(self):
+        config = {"chat": {"provider": "magpie", "model": "wb/default"}}
+        cmd = chat.build_command(config, r"D:\repo", None, "hi", model="   ")
+        self.assertEqual(cmd["model"], "wb/default")
+
+    def test_extra_dirs_added(self):
+        cmd = chat.build_command({}, r"D:\repo", None, "hi", extra_dirs=[r"D:\repo\.git"])
+        self.assertIn("--add-dir", cmd["argv"])
+        idx = cmd["argv"].index("--add-dir")
+        self.assertEqual(cmd["argv"][idx + 1], r"D:\repo\.git")
+
+
+class ComposeUserTextTest(unittest.TestCase):
+    def test_no_attachments_returns_text(self):
+        self.assertEqual(chat.compose_user_text("hi", []), "hi")
+        self.assertEqual(chat.compose_user_text("hi", None), "hi")
+
+    def test_attachments_prefixed_with_paths(self):
+        out = chat.compose_user_text("描述这张图", [r"D:\tmp\a.png", r"D:\tmp\b.png"])
+        self.assertIn("描述这张图", out)
+        self.assertIn(r"D:\tmp\a.png", out)
+        self.assertIn(r"D:\tmp\b.png", out)
+        self.assertTrue(out.index(r"D:\tmp\a.png") < out.index("描述这张图"))
+
+    def test_blank_attachment_paths_ignored(self):
+        out = chat.compose_user_text("hi", ["", None, r"D:\tmp\a.png"])
+        self.assertIn(r"D:\tmp\a.png", out)
+        self.assertEqual(out.count("- "), 1)
+
+
+class AvailableModelsTest(unittest.TestCase):
+    def test_default_model_marked(self):
+        models = chat.available_models({"chat": {"provider": "magpie", "model": "workbuddy/glm-5.4"}})
+        defaults = [m for m in models if m["default"]]
+        self.assertEqual(len(defaults), 1)
+        self.assertEqual(defaults[0]["id"], "workbuddy/glm-5.4")
+
+    def test_all_have_id_and_label(self):
+        for m in chat.available_models():
+            self.assertTrue(m["id"])
+            self.assertTrue(m["label"])
+
+
 if __name__ == "__main__":
     unittest.main()
