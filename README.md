@@ -1,0 +1,46 @@
+# BitLink
+
+本地任务编排器：把「一句话/一批卡」变成由 `codex exec` 执行、独立 worktree 隔离、复审把关的提交。核心是三条契约——**验收标准可机检**、**报告五字段 + 证据可复核**、**复审独立进程**。
+
+## 快速开始
+
+```bash
+python3 -m bitlink init --project .     # 初始化（数据目录在 %LOCALAPPDATA%\BitLink\<hash>）
+python3 -m bitlink add --file cards.json # 建卡
+python3 -m bitlink serve                # 起看板：打开 http://127.0.0.1:8788/
+python3 -m bitlink daemon               # 另开一个终端，派发并执行
+```
+
+Windows 上第一次跑 daemon 前，要在数据目录的 `config.json` 里选沙箱模式：
+
+```json
+{"exec": {"windows_sandbox": "bypass"}}
+```
+
+`bypass` = 不套沙箱（产物可读，隔离边界只有 worktree）；`service` = 用系统沙箱服务（更严，但产物可能读不出来）。
+
+## 看板
+
+`bitlink serve` 同时托管浏览器看板：按状态分列的卡片、单卡抽屉（描述/验收标准/尝试时间线，含复审结论、分数、归因、执行与复审沙箱）、项目切换与统计。状态变化走 SSE 推送，不用刷新。
+
+改前端：`cd web && pnpm install && pnpm build`，然后重开页面（`pnpm dev` 走 5173 并代理到 8788）。
+
+## 常用命令
+
+| 命令 | 作用 |
+| --- | --- |
+| `bitlink init` / `add` / `plan` / `list` / `show` | 建库、建卡、让 planner 拆卡、看列表与单卡详情 |
+| `bitlink daemon` | 派发并执行（独立 worktree，pass 后提交） |
+| `bitlink serve` / `say` | 看板服务；把一句话交给 router 判定并执行 |
+| `bitlink stats` / `lessons` | 聚合统计；当前会注入 planner 的历史打回经验 |
+| `bitlink cancel` / `retry` / `approve` / `reject` | 人工干预（daemon 不覆盖人工结果） |
+
+退出码：`0` 成功、`2` 输入非法、`3` 环境不满足、`4` 没拿到可接受结果（超时、消息失败、状态不允许）。
+
+## 测试
+
+```bash
+PYTHONUTF8=1 PYTHONPATH=tests python3 -m unittest discover -s tests -t .
+```
+
+产物与设计记录在 `artifacts/bitlink/`（需求、设计、代码报告、测试报告、知识沉淀）。

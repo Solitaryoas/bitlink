@@ -6,11 +6,14 @@ import os
 import shutil
 import sqlite3
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
 
-from bitlink import hub, server
+from urllib.parse import quote
+
+from bitlink import db, hub, server
 
 
 class StubRouter:
@@ -45,6 +48,7 @@ class ServerTest(unittest.TestCase):
     def _shutdown(self):
         self.httpd.shutdown()
         self.httpd.worker.stop()
+        self.httpd.watcher.stop()
         self.httpd.server_close()
         self.store.close()
 
@@ -93,6 +97,60 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(payload["messages"], [])
 
+    def test_board_endpoint_returns_snapshot(self):
+        status, payload = self.request("GET", "/api/board")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["projects"], [])
+        self.assertIn("generated_at", payload)
+
+    def test_events_stream_starts_with_snapshot(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.request("GET", "/api/events")
+            response = conn.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertEqual(
+                response.getheader("Content-Type"), "text/event-stream; charset=utf-8"
+            )
+            first = response.readline().decode("utf-8")
+            self.assertEqual(first.strip(), "event: snapshot")
+            data = response.readline().decode("utf-8")
+            self.assertTrue(data.startswith("data: "))
+            payload = json.loads(data[len("data: ") :])
+            self.assertEqual(payload["type"], "snapshot")
+        finally:
+            conn.close()
+
+    def test_task_detail_requires_known_project(self):
+        status, payload = self.request("GET", "/api/tasks/abc")
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"], "project.required")
+
+    def test_task_detail_reads_project_database(self):
+        repo = tempfile.mkdtemp(prefix="bitlink-live-repo-")
+        self.addCleanup(shutil.rmtree, repo, True)
+        data_dir = os.path.join(self.home, "live001")
+        os.makedirs(data_dir)
+        conn = db.connect(data_dir)
+        db.migrate(conn)
+        conn.execute("INSERT INTO meta(key, value) VALUES('project_root', ?)", (repo,))
+        conn.execute(
+            "INSERT INTO tasks(id, title, description, acceptance, status, blocked_by,"
+            " attempt_count, max_attempts, created_at, updated_at) VALUES"
+            "('t9', '看板上的卡', '描述', '{\"items\": []}', 'ready', '[]', 0, 3,"
+            " '2026-11-29T00:00:00+00:00', '2026-11-29T00:00:00+00:00')"
+        )
+        conn.close()
+
+        status, payload = self.request("GET", "/api/tasks/t9?project=%s" % quote(repo, safe=""))
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["task"]["id"], "t9")
+        self.assertEqual(payload["project"]["name"], os.path.basename(repo))
+        self.assertEqual(payload["task"]["attempts"], [])
+
+        status, _ = self.request("GET", "/api/tasks/nope?project=%s" % quote(repo, safe=""))
+        self.assertEqual(status, 404)
+
     def test_unexpected_store_error_returns_500_json(self):
         with mock.patch.object(
             self.store, "list_messages", side_effect=sqlite3.OperationalError("database is locked")
@@ -122,6 +180,81 @@ class ServerTest(unittest.TestCase):
 
         self.assertEqual(self.store.get_message(message_id)["status"], hub.MESSAGE_DONE)
         self.assertIn("OperationalError", self.httpd.worker.last_error)
+
+
+class StaticSiteTest(unittest.TestCase):
+    """`web/dist` 存在时 `/` 就是看板；不存在时退回 JSON 404，不能 500。"""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="bitlink-home-")
+        patcher = mock.patch.dict(os.environ, {hub.HOME_ENV: self.home})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(shutil.rmtree, self.home, True)
+
+        self.root = tempfile.mkdtemp(prefix="bitlink-web-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        os.makedirs(os.path.join(self.root, "assets"))
+        with open(os.path.join(self.root, "index.html"), "w", encoding="utf-8") as handle:
+            handle.write("<!doctype html><title>board</title>")
+        with open(os.path.join(self.root, "assets", "app.js"), "w", encoding="utf-8") as handle:
+            handle.write("console.log('board')")
+
+        self.store = hub.HubStore.open()
+        self.httpd = server.make_server(
+            self.store, StubRouter(self.store), port=0, web_root=self.root
+        )
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(
+            target=self.httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+        )
+        self.thread.start()
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.worker.stop()
+        self.httpd.watcher.stop()
+        self.httpd.server_close()
+        self.store.close()
+
+    def _get(self, path):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.request("GET", path)
+            response = conn.getresponse()
+            return response.status, response.getheader("Content-Type"), response.read()
+        finally:
+            conn.close()
+
+    def test_root_serves_index_without_cache(self):
+        status, content_type, body = self._get("/")
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, "text/html; charset=utf-8")
+        self.assertIn(b"<title>board</title>", body)
+
+    def test_assets_are_served_with_long_cache(self):
+        status, content_type, body = self._get("/assets/app.js")
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, "text/javascript; charset=utf-8")
+        self.assertIn(b"console.log", body)
+
+    def test_unknown_route_falls_back_to_index_but_missing_asset_404s(self):
+        status, _, body = self._get("/board/anything")
+        self.assertEqual(status, 200)
+        self.assertIn(b"<title>board</title>", body)
+
+        status, _, body = self._get("/assets/missing.js")
+        self.assertEqual(status, 404)
+        self.assertIn(b"not_found", body)
+
+    def test_api_still_wins_over_static(self):
+        status, _, body = self._get("/api/board")
+        self.assertEqual(status, 200)
+        self.assertIn(b"projects", body)
+
+    def test_path_traversal_is_refused(self):
+        status, _, _ = self._get("/../bitlink/config.py")
+        self.assertEqual(status, 404)
 
 
 if __name__ == "__main__":

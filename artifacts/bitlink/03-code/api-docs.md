@@ -277,3 +277,25 @@ Python 侧唯一来源是 `bitlink/versions.py`；`versions.as_dict()` 给需要
 | `review_sandbox` | `service` / 空串 | 复审进程的沙箱模式；静态闸门判定（未启动 reviewer）为空串 |
 
 `bitlink show` 逐条打印 `exec_sandbox=` / `review_sandbox=`；`bitlink stats` 与看板统计给「无沙箱执行」次数（`exec_sandbox = 'bypass'` 的尝试数）。非 Windows 下两者为空串、计数为 0。
+
+## 看板接口与静态托管（2026-11-29，AC25）
+
+`bitlink serve` 同时是看板服务：静态站点在 `web/dist`，接口在 `/api/` 下，全部只读。
+
+| 入口 | 说明 |
+| --- | --- |
+| `GET /`、`GET /<任意前端路由>` | 回 `web/dist/index.html`（`no-store`）；`web/dist` 不存在时退回 JSON 404 |
+| `GET /assets/*` | 构建产物，`Cache-Control: public, max-age=31536000, immutable`；文件不存在回 404 JSON |
+| `GET /api/board` | 全量快照：`{generated_at, projects:[{path,name,data_dir,tasks[],stats,error}]}` |
+| `GET /api/events` | SSE，首帧即当前快照；内容有变化再推一份完整快照（`event: snapshot`），空闲时每 15 秒发 `: keep-alive` |
+| `GET /api/tasks/<id>?project=<path\|data_dir\|name>` | 单卡详情：`{project, task:{...,attempts[]}}`；缺 `project` 或识别不到回 400 `project.required`，卡不存在回 404 `tasks.not_found` |
+
+JSON 细节：
+- `tasks[]` 是 `tasks` 表的整行加上 `last_summary`（最近一次有摘要的 attempt）与 `last_verdict`（最近一次复审结论）；旧库缺列时字段为空，不补默认值。
+- `stats` 与 `GET /api/stats`、`bitlink stats` 同一份实现（`dashboard.summary_stats`）。
+- 单个项目库不可读时该项目的 `error` 有值、`tasks` 为空，其余项目不受影响；接口仍是 200。
+
+前端行为约定：
+- 连接态三档：`connecting` / `live` / `offline`（EventSource 自身重连，`offline` 时界面显示并给「重连」按钮）。
+- `?sse=0` 改为 2 秒轮询 `GET /api/board`，用于代理掐断长连接的场景。
+- `?project=<path>` 与 `?task=<id>` 支持深链：换项目、看某张卡都能直接给链接（选择同时记进 `localStorage`）。

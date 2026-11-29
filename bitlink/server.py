@@ -1,13 +1,20 @@
 """本地 HTTP 入口：消息先落库即返回，后台单线程串行判定与执行。"""
 
 import json
+import mimetypes
+import os
+import queue
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 
+from bitlink import dashboard as dashboard_module
 from bitlink import hub as hub_module
+from bitlink import live as live_module
 
 WORKER_INTERVAL = 0.5
 MAX_BODY = 64 * 1024
+SSE_HEARTBEAT_SECONDS = 15
 
 
 class Worker:
@@ -61,9 +68,11 @@ def _json_bytes(payload):
     return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
 
-def make_handler(store):
+def make_handler(store, watcher=None, web_root=None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "BitLinkHub/1.0"
+        _watcher = watcher
+        _web_root = web_root
 
         def log_message(self, fmt, *args):  # 不往 stderr 刷访问日志
             return
@@ -126,7 +135,112 @@ def make_handler(store):
                     200,
                     {"message": message, "decision": store.get_decision(message_id)},
                 )
+            if path == "/api/board":
+                return self._send(200, self._board_snapshot())
+            if path == "/api/events":
+                return self._stream_events()
+            if path.startswith("/api/tasks/"):
+                return self._send_task_detail(path[len("/api/tasks/") :])
+            if not path.startswith("/api/") and path != "/health":
+                if self._serve_static(path):
+                    return
             return self._send(404, {"error": "not_found"})
+
+        def _board_snapshot(self):
+            snapshot = self._watcher.current()
+            if snapshot.get("generated_at") is None:
+                snapshot = live_module.board_snapshot()
+            return snapshot
+
+        def _send_task_detail(self, task_id):
+            query = self.path.split("?", 1)[1] if "?" in self.path else ""
+            params = parse_qs(query)
+            wanted = (params.get("project") or [""])[0]
+            project = self._find_project(wanted)
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project 参数"})
+            try:
+                conn = live_module._open_readonly(project["data_dir"])
+            except Exception:  # noqa: BLE001 - 库打不开是环境问题，兜成 500
+                return self._send_internal_error()
+            try:
+                detail = dashboard_module.task_detail(conn, task_id)
+            finally:
+                conn.close()
+            if detail is None:
+                return self._send(404, {"error": "tasks.not_found"})
+            return self._send(200, {"project": project, "task": detail})
+
+        @staticmethod
+        def _find_project(wanted):
+            if not wanted:
+                return None
+            target = os.path.normcase(os.path.realpath(os.path.abspath(wanted)))
+            for project in hub_module.scan_projects():
+                candidates = (project["path"], project["data_dir"], project["name"])
+                for candidate in candidates:
+                    if os.path.normcase(os.path.realpath(os.path.abspath(candidate))) == target:
+                        return project
+            return None
+
+        def _stream_events(self):
+            """SSE：先推当前快照，之后每次变更推一份新快照。"""
+            watcher = self._watcher
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "keep-alive")
+            self.end_headers()
+            channel = watcher.subscribe()
+            try:
+                while True:
+                    try:
+                        event = channel.get(timeout=SSE_HEARTBEAT_SECONDS)
+                    except queue.Empty:
+                        self.wfile.write(b": keep-alive\n\n")
+                        self.wfile.flush()
+                        continue
+                    body = json.dumps(event, ensure_ascii=False)
+                    self.wfile.write(
+                        ("event: %s\ndata: %s\n\n" % (event.get("type", "message"), body)).encode("utf-8")
+                    )
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            finally:
+                watcher.unsubscribe(channel)
+
+        def _serve_static(self, path):
+            """把 `web/dist` 当静态站点；没构建时返回 False，让调用方回 404 JSON。"""
+            root = self._web_root
+            if not root:
+                return False
+            relative = path.lstrip("/")
+            if not relative:
+                relative = "index.html"
+            candidate = os.path.normpath(os.path.join(root, relative))
+            if not candidate.startswith(os.path.abspath(root) + os.sep) and candidate != os.path.abspath(root):
+                return False
+            if not os.path.isfile(candidate):
+                # 前端路由（如 /board/xxx）回 index.html，交给客户端路由
+                if "." in os.path.basename(relative):
+                    return False
+                candidate = os.path.join(root, "index.html")
+                if not os.path.isfile(candidate):
+                    return False
+            mime, _ = mimetypes.guess_type(candidate)
+            with open(candidate, "rb") as handle:
+                body = handle.read()
+            self.send_response(200)
+            self.send_header("Content-Type", (mime or "application/octet-stream") + ("; charset=utf-8" if (mime or "").startswith("text/") or mime == "application/javascript" else ""))
+            self.send_header("Content-Length", str(len(body)))
+            # 前端包名带 hash，但 index.html 不带：index 不能缓存，否则改了前端看不到
+            self.send_header(
+                "Cache-Control", "no-store" if candidate.endswith("index.html") else "public, max-age=31536000, immutable"
+            )
+            self.end_headers()
+            self.wfile.write(body)
+            return True
 
         def do_POST(self):
             try:
@@ -154,21 +268,27 @@ def make_handler(store):
     return Handler
 
 
-def make_server(store, router, host="127.0.0.1", port=8788):
-    handler = make_handler(store)
+def make_server(store, router, host="127.0.0.1", port=8788, watcher=None, web_root=None):
+    if watcher is None:
+        watcher = live_module.Watcher().start()
+    if web_root is None:
+        web_root = live_module.static_root()
+    handler = make_handler(store, watcher=watcher, web_root=web_root)
     server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
     worker = Worker(store, router).start()
     server.worker = worker
+    server.watcher = watcher
     return server
 
 
-def serve(store, router, host="127.0.0.1", port=8788):
-    server = make_server(store, router, host, port)
+def serve(store, router, host="127.0.0.1", port=8788, web_root=None):
+    server = make_server(store, router, host, port, web_root=web_root)
     try:
         server.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
         pass
     finally:
         server.worker.stop()
+        server.watcher.stop()
         server.server_close()

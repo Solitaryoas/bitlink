@@ -447,3 +447,21 @@ OK (skipped=1)
 | `bitlink/dashboard.py` | `summary_stats` 增 `unsandboxed_executions`（`exec_sandbox = 'bypass'` 计数，缺列时 0），首页统计块展示 |
 
 验证：全量 339 条、`OK (skipped=1)`；真实 codex 冒烟——`show` 打印 `exec_sandbox=bypass` / `review_sandbox=service`，`stats` 的「无沙箱执行」为 1；新增 4 条（迁移 1、统计 2、per-attempt 记录 1），另在既有 show 用例里补断言。
+
+## 增量修正：浏览器看板（2026-11-29，AC25）
+
+`bitlink serve` 现在同时托管前端与只读 API，打开 `127.0.0.1:8788/` 就是看板。
+
+| 层 | 改动 |
+| --- | --- |
+| 后端 | 新增 `bitlink/live.py`：`board_snapshot()` 拼全量快照、`fingerprint()` 按内容判变化、`Watcher` 后台每 1 秒重算并向订阅者广播、`static_root()` 定位 `web/dist` |
+| 服务 | `bitlink/server.py` 新增 `GET /api/board`、`GET /api/events`（SSE）、`GET /api/tasks/<id>?project=`，以及 `web/dist` 静态托管（`index.html` 不缓存、hash 资源长缓存、禁止路径穿越、未知前端路由回 index） |
+| 前端 | 新增 `web/`（Vite + React 19 + TS + Tailwind 4，组件按 shadcn 风格手写）：状态分列看板、单卡抽屉（描述/验收/依赖/时间线/分数/归因/沙箱）、项目切换、聚合统计条、连接态与重连 |
+| 交互 | `?project=` / `?task=` 深链 + `localStorage` 记忆选择；`?sse=0` 退化为 2 秒轮询；默认项目选「最近有动静」的那个而不是路径排序第一个 |
+
+取舍：
+- **整份快照而非增量事件**：几十条卡的数据量不值得换「漏事件就永久错」的风险；客户端只做替换。
+- **详情单独取**：attempts 里有终端摘要，塞进每秒的快照会把推送撑大。
+- **不让前端写**：所有连接都是 `mode=ro`，拖拽改状态、审批这类写操作等「谁有权改」定下来再做。
+
+验证：全量测试通过（新增 13 条）；真 codex 无关，但用真实项目库跑通了「`bitlink add` 加卡 → 已打开的页面 1 秒内出现新卡」与抽屉读取 `attempts`；headless Chrome 截图确认看板与抽屉渲染。

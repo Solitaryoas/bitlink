@@ -113,3 +113,5 @@ AC11–AC16 的用例映射见 `04-test/test-report.md` 的「增量轮次」一
 - AC23 派发优先级：卡可以带 `priority`（整数，缺省 0，允许负数）。daemon 认领 ready 卡时按 `priority` 降序、其次 `created_at` 升序；优先级只改派发顺序，不改依赖门控（被阻塞的卡无论多高优先级都不派发）。`priority` 必须是整数，非整数（含 `true/false`）在 `add`/`plan` 阶段以退出码 2 拒绝。`list`/`show`/看板必须看得见优先级；旧库（v6）升级后所有卡按 0 处理且不报错。
 
 - AC24 隔离强度可核对：每次尝试必须留下执行与复审各自使用的沙箱模式（`exec_sandbox` / `review_sandbox`），`bitlink show` 逐条打印，`bitlink stats` 与看板给出「无沙箱执行」次数。静态闸门判定没有启动 reviewer 时，`review_sandbox` 必须为空串而不是沿用复审配置，避免把「没跑」记成「跑过且是 service」。旧库（v7）升级后两列为空且各展示端不报错。
+
+- AC25 浏览器看板（客户端）：`bitlink serve` 同时托管 `web/dist` 与只读 JSON API。打开 `http://127.0.0.1:<port>/` 即为看板：按状态分列的卡片、单卡抽屉（描述/验收标准/依赖/尝试时间线，含复审结论、分数、归因、执行与复审沙箱）、项目切换与聚合统计。状态变化必须在 1–2 秒内反映到已打开的页面（SSE 推送整份快照，不用手动刷新）。API：`GET /api/board`（快照，客户端首屏与断线兜底）、`GET /api/events`（SSE，首帧即当前快照）、`GET /api/tasks/<id>?project=<path|data_dir|name>`（卡片详情，含全部 attempts）。约束：所有数据走只读连接，前端不能写；`/api/` 优先于静态资源；`web/dist` 不存在时 `/` 退回 JSON 404 而不是 500；静态资源禁止路径穿越；`index.html` 不缓存、带 hash 的资源长缓存。代理环境掐断 SSE 时可用 `?sse=0` 退化为 2 秒轮询。

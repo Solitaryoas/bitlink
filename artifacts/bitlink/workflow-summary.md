@@ -218,3 +218,21 @@ P2 第三条：启动时会警告 bypass 失去沙箱，但事后无法核对某
 取舍：不阻断 bypass（Windows 上常是唯一可跑选项），只让代价可见。
 
 验证：全量 339 条 in 169.612s、`OK (skipped=1)`；真实冒烟记录到 `exec_sandbox=bypass`、`review_sandbox=service`、无沙箱执行 1 次，新增 4 条。AC 侧新增 AC24。
+
+## 第十二轮增量（2026-11-29）：浏览器看板
+
+原先的看板是「每 5 秒整页刷新的只读 HTML」，看一张卡要另开页面。这一轮把它换成真正的客户端：`bitlink serve` 同时托管前端与 API，打开 8788 就是看板。
+
+| 层 | 改动 |
+| --- | --- |
+| 后端 | `bitlink/live.py`：全量快照 + 内容指纹 + 每 1 秒重算的广播线程 |
+| 服务 | `/api/board`、`/api/events`（SSE）、`/api/tasks/<id>`、`web/dist` 静态托管 |
+| 前端 | `web/`（Vite + React 19 + TS + Tailwind 4）：状态分列、单卡抽屉、项目切换、统计条、连接态 |
+| 交互 | `?project=` / `?task=` 深链、选择记忆、`?sse=0` 轮询退路 |
+
+设计要求与取舍见 `02-design/tech-design.md`「增量设计：浏览器看板」；接口契约见 `03-code/api-docs.md`「看板接口与静态托管」；验收标准新增 AC25。
+
+验证：
+- 全量 `Ran 356 tests in 162.805s`、`OK (skipped=1)`，新增 17 条（快照 8、服务 4、静态托管 5）。
+- 真实链路：`bitlink add` 加一张卡，已打开的页面在 1 秒内出现新卡（脚本直连 SSE 断言，不靠肉眼）；用 headless Chrome 截图确认看板与抽屉渲染。
+- 仍未做：看板只读，不支持拖拽改状态或审批；项目很多时每秒轮询各库会有可观 IO。

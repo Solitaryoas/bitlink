@@ -286,3 +286,30 @@ OK (skipped=1)
 `PYTHONUTF8=1 PYTHONPATH=tests python3 -m unittest discover -s tests -t .` → `Ran 339 tests in 169.612s`、`OK (skipped=1)`；数据库 schema v8（tasks 有 `priority`，attempts 有 `review_mode` / `review_score` / `exec_sandbox` / `review_sandbox`）。
 
 计数沿革：138（初版）→ 208（P0 之前）→ 235（P0）→ 249/251（对话层与 BITLINK_HOME）→ 256（双轴复审）→ 264（`--project`）→ 280（评分）→ 290（聚合统计）→ 295（三版本号）→ 314（静态闸门）→ 327（慢环）→ 335（优先级）→ 339（隔离强度）。差值为 249→251 的两次统计口径（`ServerTest` 继承重复 4 条已删，另加 BITLINK_HOME 2 条）。
+
+### 浏览器看板后的计数（第十一轮）
+
+| 用例 | 防的回归 |
+| --- | --- |
+| `unit.test_live.test_snapshot_carries_tasks_and_stats` | 快照漏字段，前端只能显示空看板 |
+| `...test_unreadable_data_dir_reports_error_instead_of_failing` | 一个坏项目把整份快照打成 500 |
+| `...test_fingerprint_ignores_generated_at_but_sees_task_changes` | 用时间戳判变化，每秒都推；或反过来，任务变了却不推 |
+| `unit.test_live.WatcherTest.test_subscriber_gets_current_snapshot_immediately` | 客户端连上后要等下一个变更才有画面 |
+| `...test_change_is_broadcast_once_and_quiet_afterwards` | 没有变化也推，或者变了却不推 |
+| `...test_unsubscribe_stops_delivery` | 断开连接仍往死队列里灌数据 |
+| `...test_slow_subscriber_keeps_latest_snapshot` | 队列满时把最新状态丢了，界面停在旧快照 |
+| `unit.test_server.test_board_endpoint_returns_snapshot` | `/api/board` 与 SSE 首帧不一致 |
+| `...test_events_stream_starts_with_snapshot` | SSE 只建了连接不发首帧，客户端白屏 |
+| `...test_task_detail_requires_known_project` | 缺 `project` 时回 500 而不是 400 |
+| `...test_task_detail_reads_project_database` | 详情取不到 attempts，或项目名解析不到 |
+| `unit.test_server.StaticSiteTest.test_root_serves_index_without_cache` | index.html 被缓存，改了前端看不到 |
+| `...test_assets_are_served_with_long_cache` | 带 hash 的资源不给缓存头，每次全量重下 |
+| `...test_unknown_route_falls_back_to_index_but_missing_asset_404s` | 前端路由 404；或缺失资源也回 index，浏览器报 MIME 错 |
+| `...test_api_still_wins_over_static` | 静态兜底把 `/api/*` 吃掉 |
+| `...test_path_traversal_is_refused` | `/../bitlink/config.py` 能读到源码 |
+
+`AC25` 映射：以上 16 条。
+
+### 当前基线（第十一轮后）
+
+`Ran 356 tests in 162.805s`、`OK (skipped=1)`；数据库 schema v8 不变；前端构建 `pnpm build` 产出 `web/dist`（JS 268 KB / gzip 83 KB，CSS 34 KB / gzip 6 KB）。
