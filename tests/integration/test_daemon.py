@@ -72,6 +72,9 @@ class _DoneFuture:
     def done(self):
         return True
 
+    def add_done_callback(self, callback):
+        callback(self)
+
 
 class _InterruptingPool:
     """第二次 submit 抛 KeyboardInterrupt，模拟中断落在提交窗口。"""
@@ -910,6 +913,83 @@ class DaemonTest(unittest.TestCase):
         self.assertEqual(task["status"], "blocked")
         self.assertEqual(task["block_reason"], "interrupted_exhausted")
         self.assertEqual(self.repo.list_attempts("T")[0]["phase"], "interrupted")
+
+    def test_tick_returns_without_waiting_for_execution(self):
+        """tick 只提交任务，不能被执行时长拖住。
+
+        防的回归：旧实现在 ThreadPoolExecutor 上下文里 future.result() 等全批
+        跑完，单卡默认超时 1800 秒，期间 daemon 主循环完全停摆。
+        """
+        self.repo.create_cards([card("A")])
+        started = threading.Event()
+        release = threading.Event()
+
+        def on_run(task, worktree_path, attempt_dir):
+            started.set()
+            release.wait(5)
+
+        instance = self.make_daemon(
+            FakeExecutor(on_run=on_run), max_iterations=0, concurrency=2
+        )
+        instance.repo = self.repo
+        instance.base_ref = self.repo.get_meta("base_ref") or config_module.git_head(
+            self.project_root
+        )
+        tick_done = threading.Event()
+        tick_thread = threading.Thread(target=lambda: (instance.tick(), tick_done.set()))
+        tick_thread.start()
+        try:
+            self.assertTrue(started.wait(10), "执行器应在 tick 返回前开始")
+            self.assertTrue(tick_done.wait(1), "tick 不应等待执行完成")
+        finally:
+            release.set()
+            tick_thread.join(timeout=5)
+            instance.stop()
+            instance._shutdown_pool()
+
+    def test_new_ready_card_starts_while_another_is_running(self):
+        """一张卡还在执行时，新入队的卡应能占用另一个空闲并发槽。
+
+        防的回归：tick 阻塞整批任务，新卡即使有空槽也完全不动。
+        """
+        self.repo.create_cards([card("A")])
+        a_started = threading.Event()
+        b_started = threading.Event()
+        release_a = threading.Event()
+
+        def on_run(task, worktree_path, attempt_dir):
+            if task["id"] == "A":
+                a_started.set()
+                release_a.wait(5)
+            else:
+                b_started.set()
+
+        instance = self.make_daemon(
+            FakeExecutor(on_run=on_run),
+            max_iterations=None,
+            concurrency=2,
+            poll_interval_seconds=0.01,
+        )
+        runner = threading.Thread(target=instance.run)
+        runner.start()
+        try:
+            self.assertTrue(a_started.wait(2), "A 应开始执行")
+            self.repo.create_cards([card("B")])
+            self.assertTrue(b_started.wait(2), "A 未结束时 B 也应开始执行")
+        finally:
+            release_a.set()
+            for _ in range(500):
+                if all(
+                    self.repo.get_task(task_id)["status"] == "done"
+                    for task_id in ("A", "B")
+                ):
+                    break
+                time.sleep(0.02)
+            instance.stop()
+            runner.join(timeout=5)
+        self.assertFalse(runner.is_alive())
+        self.assertEqual(self.repo.get_task("A")["status"], "done")
+        self.assertEqual(self.repo.get_task("B")["status"], "done")
 
     def test_concurrency_limit_serializes_tasks(self):
         """并发上限=1 时两个就绪任务不能同时在跑。

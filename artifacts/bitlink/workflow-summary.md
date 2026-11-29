@@ -338,3 +338,10 @@ P2 第三条：启动时会警告 bypass 失去沙箱，但事后无法核对某
 - 活动 `turn_id` 改存本标签页 `sessionStorage`：同标签页刷新能补发幂等 `/api/chat/stop`，其它标签页看不到、不会误停。`pagehide` 用 `sendBeacon` 兜底。
 - 修复真实浏览器验证抓到的时序 bug：SSE `reader.read()` 被刷新中断时，`send` 的 `finally` 先清掉记录，导致 pagehide/mount 都找不到 turn_id。改为 `finished` 标志只在正常读完流时清除，异常中断保留记录交给下一次停止。
 - 验证：前端 7 文件 32 条通过、`tsc -b` / `vite build` 成功；后端回归 411 条 `OK (skipped=1)`；真实 headless Chrome 刷新时 netwatch 捕获 `POST /api/chat/stop` 返回 200，刷新后 UI 正确且无残留 `Start-Sleep` 进程，截图 `D:/tmp/ui9/r20b-before-refresh.png`、`D:/tmp/ui9/r20b-after-refresh.png`。
+
+## 第二十一轮（2026-11-29）：daemon tick 非阻塞派发（AC38）
+
+- `tick()` 只做依赖检查、空闲槽计算、`claim_ready()` 与提交，立即返回；执行交给常驻 `ThreadPoolExecutor`（`max_workers=max(1, concurrency)`，线程名前缀 `bitlink-task`）。
+- `run()` 用 `FIRST_COMPLETED` 等待任一任务完成，空闲时才 sleep；`max_iterations` 只数派发批次，避免慢卡把预算耗在轮询上。
+- 停止/中断路径先 `_shutdown_pool()` 再 `repo.close()`，有界 `_drain_futures` 并 `recover_running()`；正常退出等任务自然结束。
+- 新增两条集成测试证明：`tick()` 在 executor 仍阻塞时已返回；A 卡阻塞时 B 卡能启动并在释放后都完成。daemon 集成 `Ran 47 tests in 56.411s / OK`；全仓后端 `Ran 413 tests in 176.326s / OK (skipped=1)`；前端回归 7 文件 32 条通过。

@@ -456,3 +456,32 @@ OK (skipped=1)
 | 运行态对照 | `D:/tmp/ui9/r20b-before-refresh.png` 显示「正在处理 · 1 步 / 正在 运行命令 Start-Sleep -Seconds 60 / 停止生成」 |
 
 说明：早前 `r20-before-refresh.png` / `r20-after-refresh.png` 暴露了停止请求根本没发出的时序 bug，已修复并用 r20b 重新跑通；旧截图只作为问题证据，不作为最终验收。
+
+## AC38 daemon 非阻塞派发验收（第二十一轮，2026-11-29）
+
+### 用例映射
+
+`tests/integration/test_daemon.py`：
+
+| 验收点 | 用例 | 防的回归 |
+| --- | --- | --- |
+| `tick` 不等执行 | `test_tick_returns_without_waiting_for_execution` | `tick()` 内部等 `future.result()`，单卡执行期间主循环停摆 |
+| 慢卡期间新卡启动 | `test_new_ready_card_starts_while_another_is_running` | 有空闲槽但新 ready 卡必须等上一批任务跑完 |
+| 提交窗口中断 | `test_interrupt_during_submit_still_stops_and_terminates_children`（既有） | 提交阶段被中断导致子进程泄漏或池关闭一直等 |
+| 并发上限 | `test_concurrency_limit_serializes_tasks`（既有） | tick 异步化后并发超过 `concurrency` |
+
+关键断言：`test_tick_returns_without_waiting_for_execution` 中 executor 的 `release` 仍阻塞时，`tick_done.wait(1)` 必须为真；`test_new_ready_card_starts_while_another_is_running` 中 A 的 `on_run` 阻塞时，B 的 `b_started.wait(2)` 必须为真，释放后轮询等到 A/B 都为 `done`。
+
+### 计数与构建
+
+- `PYTHONUTF8=1 PYTHONPATH=tests python3 -m unittest tests.integration.test_daemon` → `Ran 47 tests in 56.411s / OK`（47 = 原 45 + 新 2）。
+- 全仓后端：`Ran 413 tests in 176.326s / OK (skipped=1)`。
+- 前端未改，回归 `cd web && pnpm test` → 7 文件 32 条通过（2026-11-29 18:25）；`tsc -b` / `vite build` 不受影响。
+
+### 真实调度验证
+
+| 检查 | 结果 |
+| --- | --- |
+| `tick` 返回时机 | FakeExecutor 的 `on_run` 仍阻塞在 `release.wait(5)` 时，`tick_done.wait(1)` 已返回真 |
+| 慢卡期间新卡 | A 卡 `a_started` 置位后创建 B，`b_started.wait(2)` 为真；`release_a.set()` 后 A/B 均 `status=done` |
+| 收尾 | daemon 集成 47 条全过；stop 路径 `_drain_futures` 有界等待，不遗留 running/review |

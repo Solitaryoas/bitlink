@@ -537,3 +537,11 @@ payload 在库里是 JSON 字符串，接口解码成对象返回；解不出来
 - **三重停止兜底**：① 用户点「停止生成」直接 POST；② `pagehide` 用 `navigator.sendBeacon`（`fetch` 在卸载中不可靠）；③ 恢复页面时 mount effect 再幂等 POST 一次，成功后清记录。未知/已结束的 turn 返回 404 也视为「已结束」，请求 `.then` 即清 key，避免每次刷新重复请求。
 - **存储配额要有上限**：localStorage 约 5MB，工具输出是最容易失控的部分。历史只保留最近 `MAX_STORED_MESSAGES=100` 条，单条 `tool.result` 最多 `MAX_STORED_RESULT_CHARS=4000` 字符，超出截断并追加「…（历史记录已截断）」。截断只发生在写入存储的副本上，当前会话内存里的完整输出不受影响。
 - **读取顺序防御**：pagehide 先 `readActiveTurn(project)` 再回退 `activeTurnRef.current`，因为卸载时 `finally` 可能已把 ref 置空；mount 只读 sessionStorage，不读 ref。
+
+## 增量设计：daemon 非阻塞派发（2026-11-29，AC38）
+
+- **认领与执行分离**：`tick()` 只负责 `_block_unrecoverable_dependencies()`、按 `count_by_status([running, review])` 算空闲槽、`claim_ready()` 和提交到常驻线程池，然后立即 `return claimed`。旧实现把 `future.result()` 放在 `tick()` 的 `with ThreadPoolExecutor` 里，语义是「一次 tick 必须等这一批任务全部跑完」；单卡默认超时 1800 秒，期间主循环完全停摆。调度器的职责是分配资源，不是替执行器等结果。
+- **常驻池与并发上限**：线程池在首次 `_submit()` 时创建，`max_workers=max(1, self.concurrency)`、`thread_name_prefix="bitlink-task"`；future 放进带锁的 `_futures` 集合，`add_done_callback(self._forget_future)` 自动移除。`claim_ready()` 已把卡从 ready 置 running，而 `free_slots` 按 running+review 计数，因此数据库层的并发上限仍然成立。
+- **主循环等待策略**：有任务在跑时 `wait(futures, timeout=poll_interval, return_when=FIRST_COMPLETED)`，任一任务完成就醒来；空闲时 `sleep_fn(poll_interval)`；`poll_interval<=0` 用 0.01 秒防忙等。`max_iterations` 只数「派发批次」（本次 tick 有认领，或当前没有在跑任务），不数空转轮询；否则慢卡会把预算耗在等待上，重试和下游卡永远轮不到。
+- **收尾顺序**：`_shutdown_pool()` 必须在 `repo.close()` 之前执行，否则收尾中的 worker 还会访问已关闭的数据库连接。正常退出等所有 future 自然结束；stop 路径走有界 `_drain_futures` 并终止；只有 `self._stop` 为真时才 `recover_running()`，避免把正常完成的任务误收敛。
+- **中断路径**：`tick()` 的提交窗口与 `_process()` 都捕 `KeyboardInterrupt`，先 `self.stop()` 再抛；`_drain_futures` 的兜底从 `Exception` 改为 `BaseException`，确保 worker 抛出的中断不会逃出收尾路径。

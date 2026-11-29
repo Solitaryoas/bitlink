@@ -10,8 +10,10 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import FIRST_COMPLETED
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
+from concurrent.futures import wait as wait_futures
 
 from bitlink import config as config_module
 from bitlink import db, procs, running, staticgate, versions, worktree
@@ -94,6 +96,10 @@ class Daemon:
         self._active = {}
         self._active_lock = threading.Lock()
         self._monitor_stop = threading.Event()
+        # 常驻线程池：tick 只负责提交，不在调用线程里等执行结束。
+        self._pool = None
+        self._futures = set()
+        self._futures_lock = threading.Lock()
 
         exec_config = config.get("exec") or {}
         review_config = config.get("review") or {}
@@ -156,18 +162,27 @@ class Daemon:
             monitor.start()
             iterations = 0
             while not self._stop:
-                self.tick()
-                iterations += 1
+                claimed = self.tick()
+                # max_iterations 数的是「派发批次」，不是空转轮询次数：
+                # 否则一张慢卡会把预算耗在等待上，重试和下游卡永远轮不到。
+                if claimed or not self._snapshot_futures():
+                    iterations += 1
                 if self.max_iterations is not None and iterations >= self.max_iterations:
                     break
-                self.sleep_fn(self.poll_interval)
+                self._wait_for_progress()
         except KeyboardInterrupt:
             self.stop()
-            self.repo.recover_running()
+            self._drain_futures(self._snapshot_futures())
         finally:
             self._monitor_stop.set()
             if monitor is not None:
                 monitor.join(timeout=2)
+            # 先等工作线程退出，再关闭数据库连接，避免 worker 用已关闭的 repo。
+            self._shutdown_pool()
+            if self._stop:
+                # stop 可能由 worker 里的中断或外部调用触发；统一收敛遗留的
+                # running/review，防止状态卡死。正常跑到 max_iterations 不走这里。
+                self.repo.recover_running()
             self.repo.close()
             self.repo = None
             lock.release()
@@ -200,6 +215,11 @@ class Daemon:
     # --- scheduling -----------------------------------------------------
 
     def tick(self):
+        """认领空闲槽位并立即返回；实际执行交给常驻线程池。
+
+        不能在本方法里等 future 结束：单卡默认超时 1800 秒，等待期间
+        daemon 主循环停摆，新入队的卡即使还有空闲并发槽也完全不动。
+        """
         if self._stop:
             return []
         self._block_unrecoverable_dependencies()
@@ -211,20 +231,56 @@ class Daemon:
         claimed = self.repo.claim_ready(free_slots)
         if not claimed:
             return []
-        with ThreadPoolExecutor(max_workers=max(1, self.concurrency)) as pool:
-            futures = []
-            try:
-                for task in claimed:
-                    futures.append(pool.submit(self._process, task))
-                for future in futures:
-                    future.result()
-            except KeyboardInterrupt:
-                # submit 与等待都包在同一个兜底里：中断落在提交窗口时也会先
-                # 终止子进程，否则 ThreadPoolExecutor 的 shutdown(wait=True)
-                # 会一直等到 codex 自己结束（最长一个超时周期）。
-                self._drain_futures(futures)
-                raise
+        futures = []
+        try:
+            for task in claimed:
+                futures.append(self._submit(task))
+        except KeyboardInterrupt:
+            # 中断落在提交窗口：已提交的任务也要先终止，不能只等池关闭。
+            self.stop()
+            self._drain_futures(futures)
+            raise
         return claimed
+
+    def _submit(self, task):
+        if self._pool is None:
+            self._pool = ThreadPoolExecutor(
+                max_workers=max(1, self.concurrency), thread_name_prefix="bitlink-task"
+            )
+        future = self._pool.submit(self._process, task)
+        with self._futures_lock:
+            self._futures.add(future)
+        future.add_done_callback(self._forget_future)
+        return future
+
+    def _forget_future(self, future):
+        with self._futures_lock:
+            self._futures.discard(future)
+
+    def _snapshot_futures(self):
+        with self._futures_lock:
+            return list(self._futures)
+
+    def _wait_for_progress(self):
+        """有任务在跑时等任一完成；空闲时按轮询间隔醒来查看新卡。"""
+        futures = self._snapshot_futures()
+        timeout = self.poll_interval if self.poll_interval > 0 else 0.01
+        if futures:
+            wait_futures(futures, timeout=timeout, return_when=FIRST_COMPLETED)
+        else:
+            self.sleep_fn(timeout)
+
+    def _shutdown_pool(self):
+        """收尾线程池：正常退出等任务自然结束，stop 路径走有界终止。"""
+        futures = self._snapshot_futures()
+        if self._stop:
+            self._drain_futures(futures)
+        elif futures:
+            wait_futures(futures)
+        pool = self._pool
+        self._pool = None
+        if pool is not None:
+            pool.shutdown(wait=True)
 
     def _drain_futures(self, futures):
         """有界等待本轮 future 结束，每轮先 stop() 兜住「terminate 后才登记」的窗口。"""
@@ -236,7 +292,7 @@ class Daemon:
                     future.result(timeout=1)
                 except FuturesTimeoutError:
                     pass
-                except Exception:  # noqa: BLE001 - 中断路径只关心尽快收尾
+                except BaseException:  # noqa: BLE001 - 中断路径只关心尽快收尾
                     pass
             pending = [future for future in pending if not future.done()]
 
@@ -270,6 +326,10 @@ class Daemon:
             self._active[task_id] = attempt_no
         try:
             self._run_attempt(task_id, attempt_no)
+        except KeyboardInterrupt:
+            # 测试注入或线程内中断：置 stop，交给 run 收尾时统一 recover。
+            self.stop()
+            raise
         except Exception as exc:  # noqa: BLE001 - 记录后转 failed，避免线程静默死亡
             self._fail(task_id, attempt_no, "internal_error", f"{type(exc).__name__}: {exc}")
         finally:

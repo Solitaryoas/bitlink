@@ -11,6 +11,8 @@ python3 -m bitlink serve                # 起看板：打开 http://127.0.0.1:87
 python3 -m bitlink daemon               # 另开一个终端，派发并执行
 ```
 
+daemon 按 `concurrency` 维持常驻并发槽：慢卡执行期间，新入队且依赖满足的卡会在下一轮轮询被认领，不会被单卡拖住。
+
 Windows 上第一次跑 daemon 前，要在数据目录的 `config.json` 里选沙箱模式：
 
 ```json
@@ -58,6 +60,6 @@ PYTHONUTF8=1 PYTHONPATH=tests python3 -m unittest discover -s tests -t .   # 后
 cd web && pnpm test                                                        # 前端（vitest）
 ```
 
-两套分开跑：后端 411 条（含真实子进程与临时仓库），前端 32 条（收件箱排序、动作栏的按钮与错误处理、对话刷新连续性）。
+两套分开跑：后端 413 条（含真实子进程与临时仓库），前端 32 条（收件箱排序、动作栏的按钮与错误处理、对话刷新连续性）。
 
 产物与设计记录在 `artifacts/bitlink/`（需求、设计、代码报告、测试报告、知识沉淀）。

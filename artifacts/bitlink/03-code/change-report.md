@@ -616,3 +616,27 @@ OK (skipped=1)
 
 - `cd web && pnpm test` → 7 文件 32 条通过；`pnpm build`（`tsc -b` + `vite build`）通过。
 - 后端未改，回归 `Ran 411 tests / OK (skipped=1)`（172s）。
+
+## 第二十一轮增量（2026-11-29）：daemon tick 非阻塞派发（AC38）
+
+### 改动
+
+| 文件 | 改动 |
+| --- | --- |
+| `bitlink/daemon.py` | 新增常驻线程池 `_pool`、`_futures` 集合与 `_futures_lock`；`tick()` 改为只检查依赖、算空闲槽、`claim_ready` 并 `_submit`，立即返回；新增 `_submit/_forget_future/_snapshot_futures/_wait_for_progress/_shutdown_pool`；`run()` 用 `FIRST_COMPLETED` 等待并使 `max_iterations` 只计派发批次；`_process` 捕 `KeyboardInterrupt`；`_drain_futures` 兜底改捕 `BaseException`。 |
+| `tests/integration/test_daemon.py` | 新增 `test_tick_returns_without_waiting_for_execution`、`test_new_ready_card_starts_while_another_is_running` 两条集成用例；`_DoneFuture` 补 `add_done_callback`。 |
+
+### 关键设计
+
+- 旧 `tick()` 在 `with ThreadPoolExecutor(...)` 内逐个 `future.result()`，整个批次跑完才返回；慢卡执行期间新入队卡完全不动。
+- 新实现把执行放进常驻池，`tick()` 只做认领与提交；主循环用 `FIRST_COMPLETED` 等待，空闲槽下一轮轮询即可用。
+- `max_iterations` 的语义从「循环次数」改为「派发批次」：本次 tick 有认领，或当前没有在跑任务时才计数，避免慢卡把预算耗在等待上。
+- 收尾先 `_shutdown_pool()` 再 `repo.close()`；stop 路径有界 `_drain_futures`，只有 stop 时 `recover_running()`。
+
+### 验证
+
+- `PYTHONUTF8=1 PYTHONPATH=tests python3 -m unittest tests.integration.test_daemon` → `Ran 47 tests in 56.411s / OK`。
+- 新增用例证明 `tick()` 在 executor 仍阻塞时已返回，以及 A 卡阻塞时 B 卡能启动、释放后两张卡均 `done`。
+- 全仓后端：`Ran 413 tests in 176.326s / OK (skipped=1)`。
+- 前端未改，回归 `cd web && pnpm test` → 7 文件 32 条通过。
+- `git diff --stat`：2 个代码文件 + 8 个文档文件，代码 158 insertions(+)、18 deletions(-)。
