@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "../lib/utils";
 import type { ProjectEntry } from "../lib/api";
 import { Button } from "./ui/button";
+import { Markdown } from "./Markdown";
 
 /**
  * 对话页：把 `POST /api/chat` 的 SSE 事件流渲染成"消息气泡 + 工具卡片"。
@@ -97,7 +98,9 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
   const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
   const [options, setOptions] = useState<ChatOptions | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [showJump, setShowJump] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const followOutputRef = useRef(true);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   // 拉一次模型 / 权限模式选项
@@ -129,7 +132,11 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
 
   useEffect(() => {
     const node = scrollRef.current;
-    if (node) node.scrollTop = node.scrollHeight;
+    // 用户向上翻时不再被每个流式片段拽回底部。
+    if (node && followOutputRef.current) {
+      node.scrollTop = node.scrollHeight;
+      setShowJump(false);
+    }
   }, [messages]);
 
   const updateLast = (mutate: (msg: ChatMessage) => ChatMessage) => {
@@ -151,6 +158,8 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
     setNotice("");
     setDraft("");
     setBusy(true);
+    followOutputRef.current = true;
+    setShowJump(false);
     const sentAttachments = attachments.map((a) => a.path);
     const sentNames = attachments.map((a) => a.name);
     setMessages((prev) => [
@@ -295,22 +304,45 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
-        <div className="mx-auto flex max-w-[720px] flex-col gap-6">
-          {messages.length === 0 && (
-            <div className="mt-16 flex flex-col items-center gap-2 text-center">
-              <div className="grid size-11 place-items-center rounded-[14px] bg-[color:var(--color-accent-tint)] text-[18px] font-bold text-[color:var(--color-accent)] dark:bg-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)] dark:text-[#9bb6ff]">
-                B
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={scrollRef}
+          onScroll={(event) => {
+            const node = event.currentTarget;
+            const nearBottom = node.scrollHeight - node.scrollTop - node.clientHeight < 96;
+            followOutputRef.current = nearBottom;
+            setShowJump(!nearBottom);
+          }}
+          className="h-full overflow-y-auto px-3 py-5 sm:px-4"
+        >
+          <div className="mx-auto flex max-w-[720px] flex-col gap-6">
+            {messages.length === 0 && (
+              <div className="mt-16 flex flex-col items-center gap-2 text-center">
+                <div className="grid size-11 place-items-center rounded-[14px] bg-[color:var(--color-accent-tint)] text-[18px] font-bold text-[color:var(--color-accent)] dark:bg-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)] dark:text-[#9bb6ff]">
+                  B
+                </div>
+                <p className="text-[13px] text-[color:var(--color-faint)]">
+                  对着 <span className="font-medium text-[color:var(--color-muted)]">{project.name}</span> 聊点什么，agent 会在这个项目目录里读文件、跑命令。
+                </p>
               </div>
-              <p className="text-[13px] text-[color:var(--color-faint)]">
-                对着 <span className="font-medium text-[color:var(--color-muted)]">{project.name}</span> 聊点什么，agent 会在这个项目目录里读文件、跑命令。
-              </p>
-            </div>
-          )}
-          {messages.map((msg) => (
-            <MessageRow key={msg.id} msg={msg} />
-          ))}
+            )}
+            {messages.map((msg) => <MessageRow key={msg.id} msg={msg} />)}
+          </div>
         </div>
+        {showJump && (
+          <button
+            type="button"
+            onClick={() => {
+              followOutputRef.current = true;
+              const node = scrollRef.current;
+              if (node) node.scrollTop = node.scrollHeight;
+              setShowJump(false);
+            }}
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-3 py-1.5 text-[12px] text-[color:var(--color-muted)] shadow-[0_2px_10px_rgba(20,20,19,0.10)] hover:text-[color:var(--color-ink)]"
+          >
+            ↓ 回到最新
+          </button>
+        )}
       </div>
 
       {notice && (
@@ -333,6 +365,7 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
                     onClick={() => setAttachments((prev) => prev.filter((a) => a.path !== att.path))}
                     className="text-[color:var(--color-faint)] hover:text-rose-500"
                     title="移除"
+                    aria-label={`移除附件 ${att.name}`}
                   >
                     ×
                   </button>
@@ -346,6 +379,7 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={onKeyDown}
+              aria-label="消息"
               rows={1}
               placeholder={busy ? "正在生成…" : "输入消息，Enter 发送，Shift+Enter 换行"}
               className="max-h-[180px] min-h-[52px] w-full resize-none bg-transparent px-3.5 py-3 text-[13px] leading-6 text-[color:var(--color-ink)] outline-none"
@@ -456,8 +490,8 @@ function MessageRow({ msg }: { msg: ChatMessage }) {
     <div className="flex flex-col gap-2.5">
       {msg.tools.length > 0 && <ProcessGroup tools={msg.tools} />}
       {msg.text && (
-        <div className="whitespace-pre-wrap break-words text-[13px] leading-7 text-[color:var(--color-ink)]">
-          {msg.text}
+        <div className="text-[13px] leading-7 text-[color:var(--color-ink)]">
+          <Markdown text={msg.text} />
           {!msg.done && <span className="bl-caret" aria-hidden />}
         </div>
       )}

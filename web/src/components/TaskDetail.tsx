@@ -213,7 +213,7 @@ export function TaskDetail({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-1">
+    <div className="flex h-full min-h-0 flex-1 flex-col lg:flex-row">
       {/* 左主区 */}
       <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
         <div className="border-b border-[color:var(--color-edge)] px-5 py-3">
@@ -344,7 +344,7 @@ export function TaskDetail({
 
       {/* 右属性栏 */}
       {task && (
-        <aside className="flex w-[300px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-4 py-4">
+        <aside className="flex max-h-[45%] w-full shrink-0 flex-col gap-4 overflow-y-auto border-t border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-4 py-4 lg:max-h-none lg:w-[300px] lg:border-l lg:border-t-0">
           <section className="space-y-2">
             <h3 className="text-[16px] font-semibold text-[color:var(--color-ink)]">属性</h3>
             <div className="flex items-center justify-between text-[12px]">

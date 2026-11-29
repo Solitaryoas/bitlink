@@ -392,3 +392,21 @@ OK (skipped=1)
 - 后端：`Ran 405 tests / OK (skipped=1)`（视觉重做不动后端逻辑；相较 AC33 的 389 条，增量为 composer 四项的 chat/upload/options 单测）。
 - 前端：`vitest run` 2 文件 15 条通过；`tsc -b` 0 错误；`vite build --outDir dist` 成功。
 - 端到端：headless Chrome（CDP）真实点击图标轨四页（看板/收件箱/对话/统计/设置），`?view=` 正确切换且内容区确实换页；浅色与系统暗色各截一轮；对话页实发一条消息，过程卡「处理完成 · 1 步 / 完成 查找文件 bitlink/**/*.py」渲染正确。
+
+## 工作区连续性与可访问性（第十八轮，AC35）
+
+| 要守的行为 | 自动化/实测 | 结果 |
+| --- | --- | --- |
+| 详情中点 Rail 真正离开详情 | `web/src/App.test.tsx` + CDP 点击 | passed，URL/内容/composer 一致 |
+| 切页保留项目对话草稿 | `web/src/App.test.tsx` 状态化 Chat mock + CDP | passed，草稿原样保留 |
+| 空 cancelled 列可首次拖拽取消 | `web/src/components/Board.test.tsx` drop | passed，调用 `runAction("cancel")` |
+| 不展示无处理器入口 | Board 测试查询「更多/新建」 | passed |
+| Markdown 结构与安全边界 | `web/src/components/Markdown.test.tsx` 4 条 | passed，代码/列表/粗体/链接正确，HTML 与 `javascript:` 不生成节点 |
+| 搜索焦点圈定与恢复 | CDP 真实键盘 Tab/Escape | passed，`aria-modal=true`，关闭后回搜索按钮 |
+| 375/768/1280 响应式 | CDP 布局与宽度断言 | passed，整页 `scrollWidth <= clientWidth`，手机抽屉可用、详情上下排列 |
+| 真实 agent Markdown | 可见 composer 实发，等待流结束并查询 strong/code/li | passed，得到「验证通过」、列表甲/乙、`print("ok")`；截图 `D:/tmp/ui7/chat-markdown-e2e.png` |
+
+- 前端：`npx tsc -b` 0 错误；`npx vitest run` → 5 文件 23 条通过；`npx vite build --outDir dist` → `index-C2yeHX1G.css 36.54kB`、`index-CTz2WrBy.js 315.79kB`。
+- 后端：`Ran 405 tests in 172.924s / OK (skipped=1)`，本轮未改后端。
+- 视觉核对：`D:/tmp/ui7/chat-1280-light.png`、`chat-375-light.png`、`detail-375-light.png`、`chat-1280-dark.png`、`chat-markdown-e2e.png`；DeepSeek 令牌、自然换行和上下布局均符合设计。
+- 测试说明：第一次真实 agent 使用多行「严格只回复」提示时模型答非所问，未计为通过；改成单行明确格式指令后完成上述 DOM 断言。这区分了模型提示遵循与前端渲染，不把失败结果算作渲染成功。

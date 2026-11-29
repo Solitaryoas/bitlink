@@ -23,14 +23,19 @@ export function SearchPalette({
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (open) {
-      setQuery("");
-      setCursor(0);
-      // 等挂载后再聚焦
-      requestAnimationFrame(() => inputRef.current?.focus());
-    }
+    if (!open) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setQuery("");
+    setCursor(0);
+    // 等挂载后再聚焦；关闭时把焦点还给触发搜索的控件。
+    const frame = requestAnimationFrame(() => inputRef.current?.focus());
+    return () => {
+      cancelAnimationFrame(frame);
+      previousFocus?.focus();
+    };
   }, [open]);
 
   const allTasks = useMemo(() => {
@@ -70,8 +75,33 @@ export function SearchPalette({
       role="presentation"
     >
       <div
-        className="w-full max-w-[560px] overflow-hidden rounded-[16px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] shadow-[0_12px_40px_rgba(20,20,19,0.20)]"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="搜索任务"
+        className="w-[calc(100%-24px)] max-w-[560px] overflow-hidden rounded-[16px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] shadow-[0_12px_40px_rgba(20,20,19,0.20)]"
         onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            onClose();
+            return;
+          }
+          if (event.key !== "Tab") return;
+          const focusable = Array.from(
+            dialogRef.current?.querySelectorAll<HTMLElement>("input, button:not([disabled])") ?? [],
+          );
+          if (focusable.length === 0) return;
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+          }
+        }}
       >
         <div className="flex items-center gap-2 border-b border-[color:var(--color-edge)] px-3.5 py-3">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="text-[color:var(--color-faint)]">
@@ -83,9 +113,7 @@ export function SearchPalette({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                onClose();
-              } else if (event.key === "Enter") {
+              if (event.key === "Enter") {
                 choose(cursor);
               } else if (event.key === "ArrowDown") {
                 event.preventDefault();

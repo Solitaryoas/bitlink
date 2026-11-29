@@ -111,21 +111,13 @@ export function Board({
                   : "",
               ].join(" ")}
             >
-              <header className="flex h-6 items-center justify-between px-1">
+              <header className="flex h-6 items-center px-1">
                 <div className="flex items-center gap-2">
                   <span className={`size-2 rounded-full ${meta.dot}`} />
                   <span className="text-[12px] font-medium text-[color:var(--color-ink)]">
                     {meta.label}
                   </span>
                   <Badge tone={tasks.length ? meta.tone : "neutral"}>{tasks.length}</Badge>
-                </div>
-                <div className="flex items-center gap-0.5 text-[color:var(--color-faint)]">
-                  <button type="button" title="更多" aria-label="更多" className="grid size-6 place-items-center rounded-[6px] hover:bg-[color:var(--color-hover)]">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
-                  </button>
-                  <button type="button" title="新建" aria-label="新建" className="grid size-6 place-items-center rounded-[6px] hover:bg-[color:var(--color-hover)]">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
-                  </button>
                 </div>
               </header>
               <div className="mt-1.5 flex-1 space-y-2 overflow-y-auto px-1 pb-3">
@@ -154,7 +146,23 @@ export function Board({
               return (
                 <li
                   key={status}
-                  className="flex items-center gap-2 rounded-[6px] px-2 py-1.5 text-[12px] text-[color:var(--color-muted)]"
+                  data-testid={`column-${status}`}
+                  title={status === "cancelled" ? "把任务拖到这里可取消" : `${meta.label}列由 daemon 驱动`}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = status === "cancelled" ? "move" : "none";
+                    setDragOver(status);
+                  }}
+                  onDragLeave={() => setDragOver((current) => (current === status ? null : current))}
+                  onDrop={(event) => onDropTo(status, event)}
+                  className={[
+                    "flex items-center gap-2 rounded-[6px] px-2 py-1.5 text-[12px] text-[color:var(--color-muted)]",
+                    dragOver === status
+                      ? status === "cancelled"
+                        ? "bg-[color:var(--color-accent-tint)] ring-1 ring-[color:var(--color-accent)]/40"
+                        : "ring-1 ring-[color:var(--color-edge)]"
+                      : "",
+                  ].join(" ")}
                 >
                   <span className={`size-2 rounded-full ${meta.dot}`} />
                   <span className="flex-1 truncate">{meta.label}</span>

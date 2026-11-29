@@ -28,7 +28,7 @@
   "next_stage": null,
   "awaiting_approval": null,
   "created_at": "2026-11-25T15:09:52+00:00",
-  "updated_at": "2026-11-29T16:05:00+00:00",
+  "updated_at": "2026-11-29T16:41:00+00:00",
   "stages": {
     "PHASE-0": {
       "status": "completed",
@@ -1479,6 +1479,51 @@
             "05-knowledge/knowledge-report.md"
           ],
           "note": "过程行卡与读者气泡洗色的取舍"
+        }
+      },
+      "outcome": "completed"
+    },
+    {
+      "round": 18,
+      "started_at": "2026-11-29T16:11:00+00:00",
+      "completed_at": "2026-11-29T16:41:00+00:00",
+      "trigger": "用户要求持续参照 Orca/Hifox 完善 Web，保持视觉统一、测试通过、文档同步并自行测试（m04363）",
+      "scope": "工作区连续性与可访问性：App 导航/按项目 Chat 保活/手机项目抽屉，Chat 智能滚动与安全 Markdown，空 cancelled 列拖放，SearchPalette 焦点管理，TaskDetail 响应式与 faint 对比度（AC35）",
+      "stages": {
+        "REQUIREMENT": {
+          "status": "completed",
+          "artifacts": [
+            "01-requirement/requirement-report.md"
+          ],
+          "note": "新增 AC35"
+        },
+        "DESIGN": {
+          "status": "completed",
+          "artifacts": [
+            "02-design/tech-design.md"
+          ],
+          "note": "组件实例保活、阅读意图驱动滚动、移动抽屉与焦点管理"
+        },
+        "IMPLEMENT": {
+          "status": "completed",
+          "artifacts": [
+            "03-code/change-report.md"
+          ],
+          "note": "App / Chat / Markdown / Board / SearchPalette / TaskDetail / index.css"
+        },
+        "TEST": {
+          "status": "completed",
+          "artifacts": [
+            "04-test/test-report.md"
+          ],
+          "note": "后端 405 OK(skipped=1)；前端 5 文件 23 条；tsc/build 通过；CDP 1280/768/375 与真实 agent Markdown 验证"
+        },
+        "KNOWLEDGE": {
+          "status": "completed",
+          "artifacts": [
+            "05-knowledge/knowledge-report.md"
+          ],
+          "note": "保活与缓存的区别、导航单一事实源、滚动服从阅读意图、拒绝假能力"
         }
       },
       "outcome": "completed"

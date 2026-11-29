@@ -22,7 +22,7 @@
   --color-edge-2: #d6deee;       /* border-l2 */
   --color-ink: #131416;          /* label-primary */
   --color-muted: #646871;        /* label-secondary */
-  --color-faint: #a7abb3;        /* label-caption */
+  --color-faint: #6f7580;        /* label-caption；对画布 4.52:1 */
   --color-accent: #4d6bfe;       /* brand-primary */
   --color-accent-hover: #3d56e9;
   --color-accent-ink: #fbfcff;   /* on-accent */
@@ -43,7 +43,7 @@
     --color-edge-2: #2c3038;
     --color-ink: #f4f9ff;
     --color-muted: #acb5c0;
-    --color-faint: #656e79;
+    --color-faint: #8e97a3;
     --color-accent: #6a84ff;
     --color-accent-hover: #8ba0ff;
     --color-accent-ink: #0b0d10;

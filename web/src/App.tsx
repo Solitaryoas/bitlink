@@ -186,6 +186,7 @@ export default function App() {
   const [activePath, setActivePath] = useState<string | null>(() => rememberedProject());
   const [view, setView] = useState<NavView>(rememberedView);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [mobileProjectsOpen, setMobileProjectsOpen] = useState(false);
   // `?task=` 支持直接打开某张卡：分享一条链接就能让人看到同一次失败
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(
     () => new URLSearchParams(window.location.search).get("task"),
@@ -231,6 +232,19 @@ export default function App() {
     setSelectedTaskId((current) => (current === task.id ? null : task.id));
   };
 
+  const navigate = (next: NavView) => {
+    // 详情是覆盖在工作区上的一层状态，不应把图标轨导航困在详情页。
+    setView(next);
+    setSelectedTaskId(null);
+    setMobileProjectsOpen(false);
+  };
+
+  const selectProject = (path: string) => {
+    setActivePath(path);
+    setSelectedTaskId(null);
+    setMobileProjectsOpen(false);
+  };
+
   useEffect(() => {
     const url = new URL(window.location.href);
     if (selectedTaskId) url.searchParams.set("task", selectedTaskId);
@@ -247,97 +261,139 @@ export default function App() {
 
   return (
     <div className="flex h-full overflow-hidden bg-[color:var(--color-surface)]">
-      {/* 左侧：图标轨 + 项目侧栏（选中任务时收起侧栏，整页给详情） */}
+      {/* 手机只保留 56px 图标轨；项目列表由顶栏按钮打开抽屉。 */}
       <div className="flex h-full shrink-0 border-r border-[color:var(--color-edge)]">
-        <Rail view={view} onNavigate={setView} />
+        <Rail view={view} onNavigate={navigate} />
         {!(project && selectedTaskId) && (
-          <Sidebar
-            projects={projects}
-            activePath={project?.path ?? null}
-            onSelect={(path) => {
-              setActivePath(path);
-              setSelectedTaskId(null);
-            }}
-            onAddHint={addHint}
-          />
+          <div className="hidden md:block">
+            <Sidebar
+              projects={projects}
+              activePath={project?.path ?? null}
+              onSelect={selectProject}
+              onAddHint={addHint}
+            />
+          </div>
         )}
       </div>
 
-      {project && selectedTaskId ? (
-        <TaskDetail
-          project={project}
-          taskId={selectedTaskId}
-          onClose={() => setSelectedTaskId(null)}
-        />
-      ) : (
-        <div className="flex min-w-0 flex-1 flex-col">
-          {/* 顶部 40px 全局条 */}
-          <header className="flex h-10 shrink-0 items-center gap-3 border-b border-[color:var(--color-edge)] px-4">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="truncate text-[13px] font-medium text-[color:var(--color-ink)]">
-                {project?.name ?? "未选择项目"}
-              </span>
-              {project && <Badge tone="neutral">{project.tasks.length} 张卡</Badge>}
-              {project && doneCount > 0 && <Badge tone="green">完成 {doneCount}</Badge>}
-            </div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        {project && selectedTaskId ? (
+          <TaskDetail
+            project={project}
+            taskId={selectedTaskId}
+            onClose={() => setSelectedTaskId(null)}
+          />
+        ) : (
+          <>
+            <header className="flex h-10 shrink-0 items-center gap-2 border-b border-[color:var(--color-edge)] px-2 sm:px-4">
+              <div className="flex min-w-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMobileProjectsOpen(true)}
+                  aria-label="选择项目"
+                  aria-expanded={mobileProjectsOpen}
+                  className="truncate rounded-[6px] px-1 py-0.5 text-left text-[13px] font-medium text-[color:var(--color-ink)] hover:bg-[color:var(--color-hover)] md:hidden"
+                >
+                  {project?.name ?? "选择项目"}
+                </button>
+                <span className="hidden truncate text-[13px] font-medium text-[color:var(--color-ink)] md:inline">
+                  {project?.name ?? "未选择项目"}
+                </span>
+                {project && (
+                  <span className="hidden sm:inline-flex">
+                    <Badge tone="neutral">{project.tasks.length} 张卡</Badge>
+                  </span>
+                )}
+                {project && doneCount > 0 && (
+                  <span className="hidden lg:inline-flex">
+                    <Badge tone="green">完成 {doneCount}</Badge>
+                  </span>
+                )}
+              </div>
 
-            <button
-              type="button"
-              onClick={() => setPaletteOpen(true)}
-              className="mx-auto flex h-7 w-[240px] items-center gap-2 rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2.5 text-[12px] text-[color:var(--color-faint)] transition-colors hover:border-[color:var(--color-edge-2)] hover:text-[color:var(--color-muted)]"
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-              <span className="flex-1 text-left">搜索</span>
-              <kbd className="rounded-[4px] border border-[color:var(--color-edge)] px-1 text-[11px]">Ctrl K</kbd>
-            </button>
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                aria-label="搜索任务"
+                className="ml-auto flex h-7 w-7 items-center justify-center gap-2 rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-1.5 text-[12px] text-[color:var(--color-faint)] transition-colors hover:border-[color:var(--color-edge-2)] hover:text-[color:var(--color-muted)] sm:mx-auto sm:w-[240px] sm:justify-start sm:px-2.5"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+                <span className="hidden flex-1 text-left sm:inline">搜索</span>
+                <kbd className="hidden rounded-[4px] border border-[color:var(--color-edge)] px-1 text-[11px] sm:inline">Ctrl K</kbd>
+              </button>
 
-            <div className="ml-auto flex items-center gap-2">
-              <span className="text-[11px] text-[color:var(--color-faint)]">
-                {snapshot.generated_at ? formatTime(snapshot.generated_at) : "—"}
-              </span>
-              <Badge tone={connection.tone}>{connection.label}</Badge>
-              {state === "offline" && (
-                <Button variant="ghost" onClick={reconnect}>
-                  重连
-                </Button>
-              )}
-            </div>
-          </header>
+              <div className="flex items-center gap-2 sm:ml-auto">
+                <span className="hidden text-[11px] text-[color:var(--color-faint)] lg:inline">
+                  {snapshot.generated_at ? formatTime(snapshot.generated_at) : "—"}
+                </span>
+                <Badge tone={connection.tone}>{connection.label}</Badge>
+                {state === "offline" && <Button variant="ghost" onClick={reconnect}>重连</Button>}
+              </div>
+            </header>
 
-          {project?.error && (
-            <div className="border-b border-rose-500/30 bg-rose-500/10 px-4 py-2 text-[12px] text-rose-600 dark:text-rose-300">
-              项目 {project.name} 的数据库读不出来：{project.error}
-            </div>
-          )}
+            {project?.error && (
+              <div className="border-b border-rose-500/30 bg-rose-500/10 px-4 py-2 text-[12px] text-rose-600 dark:text-rose-300">
+                项目 {project.name} 的数据库读不出来：{project.error}
+              </div>
+            )}
 
-          {view === "board" && (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <StatsBar stats={project?.stats ?? null} />
-              {project ? (
-                <Board project={project} selectedId={selectedTaskId} onOpen={openTask} />
-              ) : (
-                <div className="grid flex-1 place-items-center text-[13px] text-[color:var(--color-muted)]">
-                  没有可展示的项目
-                </div>
-              )}
-            </div>
-          )}
+            {view === "board" && (
+              <div className="flex min-h-0 flex-1 flex-col">
+                <StatsBar stats={project?.stats ?? null} />
+                {project ? (
+                  <Board project={project} selectedId={selectedTaskId} onOpen={openTask} />
+                ) : (
+                  <div className="grid flex-1 place-items-center text-[13px] text-[color:var(--color-muted)]">没有可展示的项目</div>
+                )}
+              </div>
+            )}
 
-          {view === "inbox" && (
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-              {project ? (
-                <Inbox project={project} selectedId={selectedTaskId} onOpen={openTask} />
-              ) : (
-                <div className="grid h-full place-items-center text-[13px] text-[color:var(--color-muted)]">
-                  没有可展示的项目
-                </div>
-              )}
-            </div>
-          )}
+            {view === "inbox" && (
+              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+                {project ? (
+                  <Inbox project={project} selectedId={selectedTaskId} onOpen={openTask} />
+                ) : (
+                  <div className="grid h-full place-items-center text-[13px] text-[color:var(--color-muted)]">没有可展示的项目</div>
+                )}
+              </div>
+            )}
 
-          {view === "stats" && <StatsPage project={project} />}
-          {view === "chat" && <Chat project={project} />}
-          {view === "settings" && <SettingsPage project={project} />}
+            {view === "stats" && <StatsPage project={project} />}
+            {view === "settings" && <SettingsPage project={project} />}
+          </>
+        )}
+
+        {/* 每个项目各保留一个已挂载的对话：切页/打开详情/切项目都不丢草稿和流式会话。 */}
+        {projects.length > 0
+          ? projects.map((item) => (
+              <div
+                key={item.path}
+                className={view === "chat" && project?.path === item.path && !selectedTaskId
+                  ? "flex min-h-0 flex-1 flex-col"
+                  : "hidden"}
+              >
+                <Chat project={item} />
+              </div>
+            ))
+          : view === "chat" && <Chat project={null} />}
+      </div>
+
+      {mobileProjectsOpen && !(project && selectedTaskId) && (
+        <div className="fixed inset-0 z-40 md:hidden">
+          <button
+            type="button"
+            aria-label="关闭项目列表"
+            onClick={() => setMobileProjectsOpen(false)}
+            className="absolute inset-0 bg-black/35 backdrop-blur-[1px]"
+          />
+          <div className="relative ml-[56px] h-full w-[268px] max-w-[calc(100vw-56px)] shadow-[12px_0_32px_rgba(20,20,19,0.16)]">
+            <Sidebar
+              projects={projects}
+              activePath={project?.path ?? null}
+              onSelect={selectProject}
+              onAddHint={addHint}
+            />
+          </div>
         </div>
       )}
 

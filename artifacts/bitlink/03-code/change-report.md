@@ -575,3 +575,14 @@ OK (skipped=1)
 - `web/src/components/Board.tsx`/`TaskCard.tsx`/`StatsBar.tsx`/`Inbox.tsx`/`TaskDetail.tsx`/`ActionBar.tsx`/`SearchPalette.tsx`：rounded/描边/hover/浅暗适配统一到新令牌；任务卡 12px 圆角带轻投影，统计条 60px。
 - 同轮一并提交上一轮已完成但未提交的 composer 四项后端：`bitlink/chat.py`（`--permission-mode`/`--add-dir`/model 不透明 id/`CURATED_MODELS`/`available_models`/`compose_user_text`/`scratch_dir_for`）、`bitlink/server.py`（`/api/chat` 透传 model/permission/attachments + `POST /api/chat/upload` + `GET /api/chat/options`）、`tests/unit/test_chat.py`、`tests/unit/test_server.py`。
 - 验证：后端 `Ran 405 tests / OK (skipped=1)`；前端 `tsc -b` 0 错、`vitest run` 15 条、`vite build` 通过（index-OJRoSN2j.css 32.83KB / index-CbuviZc-.js 311KB）；CDP 真实点击四页 + 暗色逐页截图核对。
+
+## 第十八轮 · 工作区连续性、响应式与可访问性（AC35）
+
+- `web/src/App.tsx`：统一 `navigate()`，Rail 切页会退出任务详情；新增手机项目抽屉与选中项目联动；每个项目的 `Chat` 常驻挂载，通过外层 `hidden` 切页，保留草稿、消息与 busy 状态。
+- `web/src/components/Chat.tsx`：自动滚底改为「距底 <96px 才跟随」，向上阅读显示「回到最新」；助手正文接入安全 Markdown；textarea 与附件移除补可访问名称。
+- 新增 `web/src/components/Markdown.tsx`：零依赖渲染段落、列表、粗体、行内/围栏代码及 http(s) 链接；HTML 与 `javascript:` 不生成可执行节点。
+- `web/src/components/Board.tsx`：移除无处理器「更多/新建」；折叠列也注册 dragover/drop，空 cancelled 列可直接接收首次取消拖拽，其它列仍只提示合法状态边界。
+- `web/src/components/TaskDetail.tsx`：主区与属性栏在 `lg` 以下上下排列；`web/src/App.tsx` 顶栏、侧栏与遮罩适配手机；`web/src/index.css` faint 浅/深改为 `#6f7580` / `#8e97a3`。
+- `web/src/components/SearchPalette.tsx`：补 dialog 语义、焦点圈定、Escape 关闭与触发点焦点恢复，窄屏宽度使用 `calc(100%-24px)`。
+- 新增 `web/src/App.test.tsx` 2 条、`web/src/components/Board.test.tsx` 2 条、`web/src/components/Markdown.test.tsx` 4 条；总计前端 5 文件 23 条。`tsc -b`、`vitest`、`vite build` 全过；后端全量 405 条 `OK (skipped=1)`。
+- CDP 实测 1280/768/375px：详情→对话导航一致、切页草稿保留、搜索焦点圈定与恢复、手机抽屉、详情上下布局、整页无横向溢出；浅/暗截图逐项核对。真实 agent 对话同时验证粗体、列表和代码块 DOM。
