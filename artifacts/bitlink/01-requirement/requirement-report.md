@@ -119,3 +119,13 @@ AC11–AC16 的用例映射见 `04-test/test-report.md` 的「增量轮次」一
 - AC26 看板写操作（人工干预）：抽屉里必须能直接 `通过 / 打回 / 重试 / 取消`，可用动作由卡片当前状态决定（`review` 才能通过，`review` 才能打回；`failed/blocked/review` 可重试；`ready/running/review/failed/blocked` 可取消），状态不允许时返回 `409 state.not_allowed` 而不是猜意图。打回必须填原因（写进事件，供慢环回流），取消必须二次确认。写操作的信任边界画在连接层：请求来自回环地址直接放行；来自其它地址必须带 `X-BitLink-Token` 且服务端配置了 `serve.token`，否则 `403 write.forbidden`（文案要提到 `serve.token`）。动作端点 `POST /api/tasks/<id>/actions`，body `{action, project, reason?, note?}`，成功返回 `{result: {task_id, action, from, to}}`；缺 `project` 一律 `400 project.required` 且不写库。前端不做乐观更新，动作成功后靠 SSE 快照刷新，避免界面和服务端长期不一致。
 
 - AC27 收件箱与前端测试：看板顶部提供「需我处理」条，只列 `review` / `failed` / `blocked` 三种已停下等人的卡，按「复审 → 失败 → 卡住」再按更新时间倒序排列，每条给出「等的是什么」的一句话说明；没有这类卡时整条不渲染（不占版面、不制造待办假象）。前端必须有自己的单测覆盖行为而不是只靠构建通过：收件箱筛选与排序、动作栏按状态给按钮、打回必填原因、取消二次确认、服务端拒绝时显示 `detail` 且不把失败当成功。前端测试命令 `cd web && pnpm test`（vitest），与后端 `unittest` 分开跑。
+
+- AC28 详情页动态（事件流）：单卡详情必须能看这张卡「经历过的每一步」——谁（daemon / human）在什么时间、做了哪类动作（认领、完成、失败、打回、中断、人工取消等）。数据来自 `attempts` 之外的 `events` 表：新接口 `GET /api/tasks/<id>/events?project=<path|data_dir|name>` 按事件 id 升序返回 `{events:[{id, at, actor, type, payload}]}`；任务不存在回 `404 tasks.not_found`（与「任务存在但还没有事件」的 `{events: []}` 区分开），缺 `project` 回 `400 project.required`。payload 存的是 JSON 字符串，接口要解码成对象再返回，解不出来就原样给字符串（不报错）。前端事件类型必须翻译成人话（未知 type 原样显示、不能崩）。
+
+- AC29 三区壳（图标轨 + 侧栏 + 内容）：看板改成 HiFox 式的三区布局——最左 56px 图标轨（看板 / 收件箱 / 统计 / 设置 + 底部机器图标），中间 280px 侧栏（产品名、项目列表可切换、加号占位、进阶指引占位），右侧内容区（顶部 40px 全局条：项目名 + 计数徽标 + 搜索入口 `Ctrl K` + 连接状态与时间）。四个页面用 `?view=` 持久化（刷新后保持，非法值回落看板）。整页外边距 8px、容器圆角描边，与 HiFox 实测一致。
+
+- AC30 主题与空列折叠：界面默认浅色纸面、跟随系统 `prefers-color-scheme` 切暗色，两套都由同一组语义令牌（surface/panel/panel-2/edge/ink/muted/faint/accent/accent-ink）驱动，组件里不硬编码颜色。看板列去掉底板，只留列头（状态点 + 名称 + 计数）；0 张卡的列不占横向空间，收进右侧「折叠的列」窄条（每行状态点 + 名称 + 计数，点击可展开）。
+
+- AC31 拖拽改状态（受控）：卡片可拖拽。落点只允许「取消」这一种安全动作——拖到「已取消」列即调 cancel（确认后执行，失败给提示）；拖到其它列只提示「状态由 daemon 驱动，人工只能取消/重试/审批」，不得假装修改状态。这条限制是刻意的：把「拖拽 = 任意改状态」做出来会是假象。
+
+- AC32 命令面板与整页详情：`Ctrl/Cmd+K` 打开命令面板，模糊过滤全部项目的任务标题，选中即切到该任务所属项目并打开详情（不能读到别的库）。详情从「右侧抽屉」升级为「整页」（面包屑 + 24px 标题 + meta 徽标 + 描述 + 验收标准 + 动态/尝试时间线双 tab + 右属性栏含动作按钮）；深链 `?task=<id>&project=<path>` 能直接打开指定卡。收件箱升级为整页三 tab（收件箱 / 稍后 / 已清理，「稍后」存本机 `localStorage`，不写回后端）。

@@ -350,3 +350,20 @@ OK (skipped=1)
 | 打回必填原因 | `打回必须填原因：确认按钮先禁用，填了才能提交` | 空原因打回，慢环回流失去输入 |
 | 取消二次确认 | `取消要点两次，第一次不发请求` | 误点取消不可恢复 |
 | 服务端拒绝如实显示 | `服务端拒绝时把 detail 原样显示，不当成功` | 界面显示成功但库里没变 |
+
+### 界面整页化后的计数（第十二轮，AC28–AC32）
+
+`PYTHONUTF8=1 PYTHONPATH=tests python3 -m unittest discover -s tests -t .` → `Ran 378 tests in 169.330s`、`OK (skipped=1)`（本块新增 5 条：`test_dashboard_stats.TaskEventsTest` 3 + `test_server` events 2）。前端 `cd web && npx vitest run` → 2 文件 15 条通过（本轮未新增前端用例，行为由 headless 截图核对）；`npx tsc -b` 0 错误、`npx vite build --outDir dist` 通过。
+
+计数沿革续：339（隔离强度）→ 373（浏览器看板 +17 / 写操作 +17）→ 378（事件流 +5）。
+
+### 事件流与界面（AC28–AC32）的用例映射
+
+| 要守的行为 | 用例 | 做不到会怎样 |
+| --- | --- | --- |
+| 不存在的卡回 404 而非空事件 | `TaskEventsTest::test_missing_task_returns_none`、`ServerTest::test_task_events_returns_ordered_history`（尾断言 404） | 「卡不存在」和「卡没事件」在界面上都显示「暂无动态」 |
+| 事件按 old→new、payload 解码 | `TaskEventsTest::test_events_are_ordered_and_payload_decoded`、`ServerTest::test_task_events_returns_ordered_history` | 动态倒序、payload 显示成 JSON 字符串 |
+| payload 解不出不崩 | `TaskEventsTest::test_undecodable_payload_returned_as_raw` | 一条脏事件让整卡动态空白 |
+| 缺 project 不猜、不写 | `ServerTest::test_task_events_requires_known_project`（400） | 事件跨项目串读 |
+
+界面（三区壳 / 主题 / 空列折叠 / 拖拽只取消 / 命令面板 / 整页详情 / 收件箱三 tab）本轮无自动化用例，以 headless Chrome 逐页截图核对：看板（浅 + 暗）、整页详情（动态 tab）、收件箱、统计页四类截图均与设计一致；`?view=` 与 `?task=&project=` 深链实测可直达。后续若要回归稳定，可补最小 jsdom 用例（如「0 张卡的列进折叠面板」「拖到非取消列只弹提示」）。

@@ -3,9 +3,12 @@ import type { ButtonHTMLAttributes } from "react";
 import { cn } from "../../lib/utils";
 
 const variants = {
-  default: "bg-white/8 text-[color:var(--color-ink)] hover:bg-white/12",
-  ghost: "text-[color:var(--color-muted)] hover:text-[color:var(--color-ink)] hover:bg-white/5",
-  primary: "bg-[color:var(--color-accent)] text-white hover:brightness-110",
+  default:
+    "bg-black/5 text-[color:var(--color-ink)] hover:bg-black/10 dark:bg-white/8 dark:hover:bg-white/12",
+  ghost:
+    "text-[color:var(--color-muted)] hover:text-[color:var(--color-ink)] hover:bg-black/5 dark:hover:bg-white/5",
+  primary:
+    "bg-[color:var(--color-accent)] text-[color:var(--color-accent-ink)] hover:brightness-110",
 } as const;
 
 export function Button({

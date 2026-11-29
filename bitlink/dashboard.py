@@ -195,6 +195,31 @@ def task_detail(conn, task_id):
     return detail
 
 
+def task_events(conn, task_id):
+    """一张卡的事件流（旧→新）。看板详情页的「动态」用它。
+
+    返回 None 表示任务不存在——调用方据此回 404，而不是回空列表，
+    否则「查一张不存在的卡」和「卡存在但还没事件」在界面上无法区分。
+    """
+    row = conn.execute("SELECT 1 FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    if row is None:
+        return None
+    events = []
+    for entry in conn.execute(
+        "SELECT id, at, actor, type, payload FROM events WHERE task_id = ? ORDER BY id",
+        (task_id,),
+    ).fetchall():
+        item = dict(entry)
+        raw = item.get("payload")
+        if raw:
+            try:
+                item["payload"] = json.loads(raw)
+            except (TypeError, ValueError):
+                item["payload"] = raw
+        events.append(item)
+    return events
+
+
 def _page(title, body):
     return (
         "<!doctype html>\n"

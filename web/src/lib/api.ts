@@ -230,3 +230,57 @@ export function useTaskAction(project: ProjectEntry | null, taskId: string | nul
 
   return { run, pending, error, done };
 }
+
+export interface TaskEvent {
+  id: number;
+  at: string;
+  actor: string;
+  type: string;
+  payload: unknown;
+}
+
+/**
+ * 一张卡的事件流（Daemon 与人工动作的每一条留痕）。
+ *
+ * 与 useTaskDetail 分开取：事件会持续增长，而详情只在打开时读一次；
+ * 塞进同一个请求会让详情响应随着任务跑得越久越慢。
+ */
+export function useTaskEvents(project: ProjectEntry | null, taskId: string | null) {
+  const [events, setEvents] = useState<TaskEvent[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {
+    if (!project || !taskId) {
+      setEvents([]);
+      setError(null);
+      return;
+    }
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    fetch(`/api/tasks/${encodeURIComponent(taskId)}/events?project=${encodeURIComponent(project.data_dir)}`)
+      .then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.detail || payload.error || `HTTP ${response.status}`);
+        return payload as { events: TaskEvent[] };
+      })
+      .then((payload) => {
+        if (alive) setEvents(payload.events ?? []);
+      })
+      .catch((exc: Error) => {
+        if (alive) setError(exc.message);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [project, taskId, refreshKey]);
+
+  const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
+
+  return { events, error, loading, refresh };
+}

@@ -514,3 +514,44 @@ OK (skipped=1)
 - `cd web && pnpm test` → 2 个文件 15 条通过；`pnpm build`（`tsc -b` 严格类型）通过。
 - 后端 `Ran 373 tests` / `OK (skipped=1)`。
 - headless Chrome 截图确认：临时项目三张卡（1 复审 / 1 失败 / 1 待派发）时，顶部显示「需我处理 2」，复审在前、失败在后，各带一句说明。
+
+## 界面整页化（2026-11-29，AC28–AC32）
+
+把看板从「一页 + 抽屉」扩成 HiFox 式的三区壳，并补上单卡事件流（动态）。改动全部在前端 + 一个只读后端接口，仍不碰状态机。
+
+### 后端（只读）
+
+| 文件 | 改动 |
+| --- | --- |
+| `bitlink/dashboard.py` | 新增 `task_events(conn, task_id)`：按事件 id 升序取 `events`，payload 解码成对象；任务不存在返回 `None`（≠ 空列表） |
+| `bitlink/server.py` | 新增 `_send_task_events` 与路由 `GET /api/tasks/<id>/<span>events</span>`；`_find_project` 加 `if not wanted: return None` 空参防御 |
+
+### 前端
+
+| 文件 | 改动 |
+| --- | --- |
+| `web/src/index.css` | 改浅色为主（9 个语义令牌），`@media (prefers-color-scheme: dark)` 覆盖为深色；滚动条走令牌 |
+| `web/src/components/ui/badge.tsx`、`button.tsx` | tone/variant 改双档（浅/暗各一套），不再硬编码深色 |
+| `web/src/components/StatsBar.tsx` | 8 个孤立数字改成一条 56px 指标带（label 11px / value 18px 半粗 tabular-nums） |
+| `web/src/App.tsx` | 三区壳：`Rail`(56) + `Sidebar`(280) + 内容区；`?view=` 四页路由（replaceState）；`activePath` 从 `?project=` 或 localStorage 初始化；选中任务时内容区整页显示 `TaskDetail` |
+| `web/src/components/Rail.tsx`（新增） | 图标轨：看板/收件箱/统计/设置 + 底部机器图标 |
+| `web/src/components/Sidebar.tsx`（新增） | 产品名 + 项目列表 + 加号占位（提示用 CLI 初始化）+ 进阶指引占位 |
+| `web/src/components/SearchPalette.tsx`（新增） | Ctrl/Cmd+K 模糊过滤全部任务，选中切项目再开会话所属项目详情 |
+| `web/src/components/Board.tsx` | 有卡列宽 340 去掉底板；0 张卡收进右侧「折叠的列」窄条；落点只允许取消、其余给 callout |
+| `web/src/components/TaskCard.tsx` | 加 `draggable` + `dataTransfer.setData("text/task-id")` |
+| `web/src/components/TaskDetail.tsx`（新增） | 整页详情：面包屑 + 24px 标题 + meta + 描述 + 验收 + 动态/尝试双 tab + 右属性栏动作 |
+| `web/src/components/TaskDrawer.tsx` | 改成 `export { TaskDetail as TaskDrawer }` 兼容壳 |
+| `web/src/components/Inbox.tsx` | 升级为整页三 tab（收件箱/稍后/已清理），稍后存 `localStorage["bitlink.snoozed"]` |
+| `web/src/lib/actions.ts`（新增） | 前端动作可用状态集合，与后端 `bitlink/actions.py` 对齐 |
+| `web/src/lib/api.ts` | 新增 `useTaskEvents(project, taskId)`（独立取事件，避免拖慢详情） |
+
+### 测试
+
+- 后端新增 5 条：`tests/unit/test_dashboard_stats.py::TaskEventsTest`（3：不存在回 None / 排序 + payload 解码 / 解不出原样给字符串）+ `tests/unit/test_server.py`（2：缺 project 400 / 有序历史与 404）。全量 `Ran 378 tests` / `OK (skipped=1)`。
+- 前端 vitest 15 条保持通过；`tsc -b` 0 错误；`vite build` 通过（`dist/assets/index-*.js` ~298 kB）。
+- headless Chrome 逐页截图核对：看板（浅/暗两种）、整页详情（动态 tab 显示「派发认领·第 1 次」「完成·第 1 次·提交 ae486055」）、收件箱（三 tab，全 done 时收件箱空、已清理 8）、统计页（8 张指标卡）。
+
+### 两处修正（截图后）
+
+1. 详情深链 `?task=&project=` 原本会被「最近活跃项目」覆盖 → `activePath` 初值改为 `rememberedProject()`（先读 `?project=`）；并把详情从叠加抽屉改成内容区整页。
+2. 事件类型表覆盖的键与 daemon 实际写入的 type 不一致（写的是 `claimed/done/failed/rejected/blocked/interrupted` 及 `*_transition_missed`）→ 补齐 `EVENT_LABELS`，payload 摘要额外识别 `attempt_no`（「第 N 次」）与 `commit`（「提交 xxxxxxxx」）。

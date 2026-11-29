@@ -151,6 +151,44 @@ class ServerTest(unittest.TestCase):
         status, _ = self.request("GET", "/api/tasks/nope?project=%s" % quote(repo, safe=""))
         self.assertEqual(status, 404)
 
+    def test_task_events_requires_known_project(self):
+        status, payload = self.request("GET", "/api/tasks/abc/events")
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"], "project.required")
+
+    def test_task_events_returns_ordered_history(self):
+        repo = tempfile.mkdtemp(prefix="bitlink-events-repo-")
+        self.addCleanup(shutil.rmtree, repo, True)
+        data_dir = os.path.join(self.home, "evt001")
+        os.makedirs(data_dir)
+        conn = db.connect(data_dir)
+        db.migrate(conn)
+        conn.execute("INSERT INTO meta(key, value) VALUES('project_root', ?)", (repo,))
+        conn.execute(
+            "INSERT INTO tasks(id, title, description, acceptance, status, blocked_by,"
+            " attempt_count, max_attempts, created_at, updated_at) VALUES"
+            "('t5', '事件流的卡', '描述', '{\"items\": []}', 'ready', '[]', 0, 3,"
+            " '2026-11-29T00:00:00+00:00', '2026-11-29T00:00:00+00:00')"
+        )
+        db.Repository(conn).record_event("t5", "daemon", "task_created", {"title": "事件流的卡"})
+        db.Repository(conn).record_event("t5", "human", "cancel", None)
+        conn.close()
+
+        status, payload = self.request(
+            "GET", "/api/tasks/t5/events?project=%s" % quote(repo, safe="")
+        )
+        self.assertEqual(status, 200)
+        events = payload["events"]
+        self.assertEqual([e["type"] for e in events], ["task_created", "cancel"])
+        self.assertEqual([e["actor"] for e in events], ["daemon", "human"])
+        self.assertEqual(events[0]["payload"], {"title": "事件流的卡"})
+        self.assertIsNone(events[1]["payload"])
+
+        status, _ = self.request(
+            "GET", "/api/tasks/nope/events?project=%s" % quote(repo, safe="")
+        )
+        self.assertEqual(status, 404)
+
     def test_unexpected_store_error_returns_500_json(self):
         with mock.patch.object(
             self.store, "list_messages", side_effect=sqlite3.OperationalError("database is locked")

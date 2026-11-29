@@ -399,3 +399,21 @@ bitlink say "这个仓库现在有几个任务卡？" --project <该仓库>
 - 收件箱与看板共享同一份快照数据，不额外请求，离线态下不会出现「收件箱有、看板没有」。
 - 空态返回 `null` 而不是占位元素，避免每天都要处理一条「暂无待办」。
 - 时间字段缺失或非法时排序稳定（按 0 处理，不抛错）。
+
+## 第十五轮自审（2026-11-29，AC28–AC32，界面整页化）
+
+| 关注点 | 结论 | 依据 |
+| --- | --- | --- |
+| 详情深链会不会打开错的库 | 已修 | `activePath` 初值改为 `rememberedProject()`（先读 `?project=` 再读 localStorage），`?task=&project=` 实测直达目标项目 |
+| 事件 type 是否覆盖 daemon 实际写入的字面量 | 已修 | 实际是 `claimed/done/failed/rejected/blocked/interrupted` 与 `*_transition_missed`，`EVENT_LABELS` 已按 `daemon.py`/`db.py` 字面量补齐 |
+| 事件接口与详情接口职责 | 分开 | `GET /api/tasks/<id>/events` 单向增长、详情一次读；不存在回 404 而非空列表 |
+| payload 脏数据 | 不崩 | `task_events` 解码失败原样返回字符串，`test_undecodable_payload_returned_as_raw` 覆盖 |
+| 拖拽会不会造假状态 | 已限制 | 只有「取消」列可执行落点，其余弹 callout；代码注释写明是刻意限制（AC31） |
+| 主题会不会漏改 | 走令牌 | badge/button/StatsBar 全部改 `var(--color-*)` 引用，浅/暗两套由 `@media` 驱动；截图核对两套均正确 |
+| 前端测试 | 保持通过 | 本轮未新增前端用例（行为由截图核对），vitest 15 条仍通过；`tsc -b` 0 错误 |
+| 兼容性 | 保留壳 | `TaskDrawer` 改为 `export { TaskDetail as TaskDrawer }`，旧 import 不断 |
+
+未覆盖、留待后续：
+
+- 三区壳/空列折叠/拖拽/命令面板暂无 jsdom 自动化用例，以 headless 截图核对为主；下次改动这些 UI 时应先补最小用例再动。
+- 折叠列「点击展开」的交互只有鼠标验证，无键盘可达性测试。

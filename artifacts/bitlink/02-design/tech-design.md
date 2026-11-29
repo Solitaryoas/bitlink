@@ -457,3 +457,36 @@ review 换不换模型：结论是**不强制换，模型名做成配置**。本
 
 - `running` 的卡被 cancel 后，daemon 正在跑的那次执行不会被立刻杀掉，它会在收尾时发现任务已不是 `running` 而丢弃结果（既有 `_aborted` 闸门）。看板上的状态会先变，进程稍后才停——这个不一致是刻意的，杀了执行会留下半成品 worktree。
 - 前端不做乐观更新：动作成功后等 SSE 快照。代价是最多 1 秒的延迟，换来的是「界面显示的每个状态都来自服务端」。
+
+## 增量设计：界面整页化（2026-11-29，AC28–AC32）
+
+前端从「单看板页 + 抽屉」扩成「三区壳 + 多页」，是为对齐 HiFox 的信息密度（实测整页 8px 边距、圆角 8px 描边、图标轨 56px、侧栏 280px、卡片列表列 320–340px）。原则没变：**数据继续走只读连接，写操作只走 AC26 的动作端点**。
+
+### 页面与路由
+
+| `?view=` | 内容 | 数据 |
+| --- | --- | --- |
+| `board`（默认） | StatsBar 指标带 + 分列看板 + 右侧折叠列 | `/api/board` 快照 |
+| `inbox` | 三 tab：收件箱 / 稍后 / 已清理 | 快照里的 tasks + 本机 snooze |
+| `stats` | 指标大卡片栅格 | `project.stats` |
+| `settings` | 只读展示 path / data_dir / 版本 + 改配置指引 | 快照 |
+
+`?view=` 用 `replaceState` 写回（不新增历史记录，避免后退键在页面间循环）。`?task=<id>&project=<path>` 是详情深链：先按 project 定住活动项目，再打开那张卡——不靠「最近活跃项目」猜，否则分享的链接会打开别人的库。
+
+### 事件流（AC28）
+
+新增 `dashboard.task_events(conn, task_id)` 与 `GET /api/tasks/<id>/events`。为什么单列接口而不塞进 `/api/tasks/<id>`：事件随任务跑得越久越多，混进详情会让「打开一张老卡」越来越慢；详情只在打开时读一次，事件是持续增长的。
+
+payload 在库里是 JSON 字符串，接口解码成对象返回；解不出来原样给字符串（`test_undecodable_payload_returned_as_raw`）。任务不存在回 404 而非空列表——「不存在的卡」和「还没事件的卡」在 UI 上是两种状态，不能都渲染成「暂无动态」。
+
+### 主题令牌（AC30）
+
+`index.css` 的 `@theme` 给浅色默认值（surface #f4f4f5 / panel #fff / edge #e4e4e4 / ink #1a1a1a / muted #6b7280 / faint #9ca3af / accent #5b8cff / accent-ink #fff），`@theme` 之外用 `@media (prefers-color-scheme: dark){:root{…}}` 覆盖为深色系。组件一律引用 `var(--color-*)`，`dark:` 变体交给 Tailwind v4 默认的 media 策略——不在组件里写死两套色值，否则加第三个主题时要改遍全库。
+
+### 拖拽只做「取消」（AC31）
+
+状态由 daemon 驱动，人工只有四个合法动作（AC26）。把「拖到任意列=改状态」实现出来会制造界面能改一切的假象。所以落点规则收到最窄：只有「取消」列是可执行落点，其余列给 callout 说明为什么不行。代码注释写明这是刻意限制，防止后来者「顺手补全」。
+
+### 详情整页化（AC32）
+
+详情从叠加抽屉改为内容区整页（`App` 在选中任务时用 `<TaskDetail>` 替掉 `<Sidebar>+内容区`）。抽屉的问题是小屏上盖住看板、事件流只能看一条。整页后左主区可滚动、右属性栏钉住动作按钮，长事件流不再挤。`TaskDrawer` 保留为 `export { TaskDetail as TaskDrawer }` 的兼容壳，避免旧 import 断。

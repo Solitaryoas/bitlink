@@ -1,13 +1,31 @@
 @import "tailwindcss";
 
+/* 浅色（纸面）为默认；@theme 内给出默认值作为工具类来源与初值 */
 @theme {
-  --color-surface: #0b0d10;
-  --color-panel: #12151a;
-  --color-panel-2: #171b21;
-  --color-edge: #232a33;
-  --color-ink: #e6e9ee;
-  --color-muted: #8b95a3;
+  --color-surface: #f4f4f5;
+  --color-panel: #ffffff;
+  --color-panel-2: #fafafa;
+  --color-edge: #e4e4e4;
+  --color-ink: #1a1a1a;
+  --color-muted: #6b7280;
+  --color-faint: #9ca3af;
   --color-accent: #5b8cff;
+  --color-accent-ink: #ffffff;
+}
+
+/* 系统暗色时覆盖自定义属性（写在 @theme 之外，覆盖到 :root） */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-surface: #0b0d10;
+    --color-panel: #12151a;
+    --color-panel-2: #171b21;
+    --color-edge: #232a33;
+    --color-ink: #e6e9ee;
+    --color-muted: #8b95a3;
+    --color-faint: #5b6472;
+    --color-accent: #5b8cff;
+    --color-accent-ink: #ffffff;
+  }
 }
 
 html,
@@ -29,11 +47,14 @@ body {
   background: color-mix(in oklab, var(--color-accent) 40%, transparent);
 }
 
-/* 看板横向滚动条压细一点，别在暗色背景上太抢眼 */
+/* 看板横向滚动条压细一点，颜色跟令牌走 */
 .board-scroll::-webkit-scrollbar {
   height: 10px;
 }
 .board-scroll::-webkit-scrollbar-thumb {
-  background: #2a313b;
+  background: color-mix(in oklab, var(--color-muted) 45%, transparent);
   border-radius: 9999px;
+}
+.board-scroll::-webkit-scrollbar-track {
+  background: transparent;
 }

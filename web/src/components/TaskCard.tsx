@@ -43,10 +43,16 @@ export function TaskCard({
   return (
     <button
       type="button"
+      draggable
+      onDragStart={(event) => {
+        // 原生 HTML5 拖拽：只携带任务 id，落点逻辑全在 Board 里裁决。
+        event.dataTransfer.setData("text/task-id", task.id);
+        event.dataTransfer.effectAllowed = "move";
+      }}
       onClick={() => onOpen(task)}
       className={[
-        "w-full rounded-lg border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-3 text-left",
-        "transition-colors hover:border-white/20 hover:bg-[#1b2027]",
+        "w-full cursor-grab rounded-lg border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-3 text-left",
+        "transition-colors hover:border-[color:var(--color-accent)]/40 hover:bg-[color:var(--color-panel-2)] active:cursor-grabbing",
         selected ? "ring-2 ring-[color:var(--color-accent)]/70" : "",
       ].join(" ")}
     >

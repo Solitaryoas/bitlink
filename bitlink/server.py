@@ -154,6 +154,8 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 return self._send(200, self._board_snapshot())
             if path == "/api/events":
                 return self._stream_events()
+            if path.startswith("/api/tasks/") and path.endswith("/events"):
+                return self._send_task_events(path[len("/api/tasks/") : -len("/events")])
             if path.startswith("/api/tasks/"):
                 return self._send_task_detail(path[len("/api/tasks/") :])
             if not path.startswith("/api/") and path != "/health":
@@ -186,10 +188,28 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 return self._send(404, {"error": "tasks.not_found"})
             return self._send(200, {"project": project, "task": detail})
 
+        def _send_task_events(self, task_id):
+            """一张卡的事件流：动态页读它，不占看板快照的带宽。"""
+            query = self.path.split("?", 1)[1] if "?" in self.path else ""
+            params = parse_qs(query)
+            wanted = (params.get("project") or [""])[0]
+            project = self._find_project(wanted)
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project 参数"})
+            try:
+                conn = live_module._open_readonly(project["data_dir"])
+            except Exception:  # noqa: BLE001 - 库打不开是环境问题，兜成 500
+                return self._send_internal_error()
+            try:
+                events = dashboard_module.task_events(conn, task_id)
+            finally:
+                conn.close()
+            if events is None:
+                return self._send(404, {"error": "tasks.not_found"})
+            return self._send(200, {"events": events})
+
         @staticmethod
         def _find_project(wanted):
-            if not wanted:
-                return None
             target = os.path.normcase(os.path.realpath(os.path.abspath(wanted)))
             for project in hub_module.scan_projects():
                 candidates = (project["path"], project["data_dir"], project["name"])

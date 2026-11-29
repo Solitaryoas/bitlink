@@ -145,3 +145,50 @@ class StatsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TaskEventsTest(unittest.TestCase):
+    """详情页「动态」：不存在的卡回 None（→404），存在的卡按 old→new 返回并解析 payload。"""
+
+    def _conn(self):
+        conn = sqlite3.connect(":memory:")
+        conn.row_factory = sqlite3.Row
+        conn.executescript(
+            "CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT);"
+            "CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT,"
+            " at TEXT, actor TEXT, type TEXT, payload TEXT);"
+        )
+        return conn
+
+    def test_missing_task_returns_none(self):
+        conn = self._conn()
+        self.addCleanup(conn.close)
+        self.assertIsNone(dashboard.task_events(conn, "nope"))
+
+    def test_events_are_ordered_and_payload_decoded(self):
+        conn = self._conn()
+        self.addCleanup(conn.close)
+        conn.execute("INSERT INTO tasks(id, title) VALUES ('t1', '卡')")
+        conn.execute(
+            "INSERT INTO events(task_id, at, actor, type, payload) VALUES"
+            "('t1','a','daemon','task_created','{\"title\": \"卡\"}')"
+        )
+        conn.execute(
+            "INSERT INTO events(task_id, at, actor, type, payload) VALUES"
+            "('t1','b','human','cancel',NULL)"
+        )
+        events = dashboard.task_events(conn, "t1")
+        self.assertEqual([e["type"] for e in events], ["task_created", "cancel"])
+        self.assertEqual(events[0]["payload"], {"title": "卡"})
+        self.assertIsNone(events[1]["payload"])
+
+    def test_undecodable_payload_returned_as_raw(self):
+        conn = self._conn()
+        self.addCleanup(conn.close)
+        conn.execute("INSERT INTO tasks(id, title) VALUES ('t1', '卡')")
+        conn.execute(
+            "INSERT INTO events(task_id, at, actor, type, payload) VALUES"
+            "('t1','a','daemon','odd','not json{')"
+        )
+        events = dashboard.task_events(conn, "t1")
+        self.assertEqual(events[0]["payload"], "not json{")

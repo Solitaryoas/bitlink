@@ -289,6 +289,7 @@ Python 侧唯一来源是 `bitlink/versions.py`；`versions.as_dict()` 给需要
 | `GET /api/board` | 全量快照：`{generated_at, projects:[{path,name,data_dir,tasks[],stats,error}]}` |
 | `GET /api/events` | SSE，首帧即当前快照；内容有变化再推一份完整快照（`event: snapshot`），空闲时每 15 秒发 `: keep-alive` |
 | `GET /api/tasks/<id>?project=<path\|data_dir\|name>` | 单卡详情：`{project, task:{...,attempts[]}}`；缺 `project` 或识别不到回 400 `project.required`，卡不存在回 404 `tasks.not_found` |
+| `GET /api/tasks/<id>/events?project=<path\|data_dir\|name>` | 单卡事件流：`{events:[{id, at, actor, type, payload}]}`，按事件 id 升序；`payload` 已由 JSON 字符串解码为对象（解不出原样给字符串）；缺 `project` 回 400 `project.required`，卡不存在回 404 `tasks.not_found`，卡存在但无事件回 `{events: []}` |
 
 JSON 细节：
 - `tasks[]` 是 `tasks` 表的整行加上 `last_summary`（最近一次有摘要的 attempt）与 `last_verdict`（最近一次复审结论）；旧库缺列时字段为空，不补默认值。
