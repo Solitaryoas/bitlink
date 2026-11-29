@@ -436,3 +436,14 @@ OK (skipped=1)
 | `bitlink/schemas/plan.schema.json` | `priority` 为可选整数，供 planner 在明显该插队时使用 |
 
 验证：全量 335 条、`OK (skipped=1)`；真实 codex 冒烟——`daemon --concurrency 1` 上三张卡（priority 9 / 0 / -5）实际执行顺序为 9 → 0 → -5，全部 done；新增 8 条用例（`parse_cards` 4、落库/派发顺序/迁移 3、`lessons` 无关），另在既有 show 与看板列表用例里补了断言。
+
+### 增量修正：隔离强度可核对（P2-3）
+
+| 位置 | 改动 |
+| --- | --- |
+| `bitlink/db.py` | `SCHEMA_VERSION = 8`；`attempts.exec_sandbox` / `attempts.review_sandbox`；migrate `if version < 8` 补两列 |
+| `bitlink/daemon.py` | 初始化时从 config 记下 `exec_sandbox` / `review_sandbox`；执行开始写 `exec_sandbox`，pass 与 reject 写 `review_sandbox`（静态闸门时为空串） |
+| `bitlink/cli.py` | `show` 逐条打印 `exec_sandbox=` 与 `review_sandbox=`；`stats` 打「无沙箱执行：N 次」 |
+| `bitlink/dashboard.py` | `summary_stats` 增 `unsandboxed_executions`（`exec_sandbox = 'bypass'` 计数，缺列时 0），首页统计块展示 |
+
+验证：全量 339 条、`OK (skipped=1)`；真实 codex 冒烟——`show` 打印 `exec_sandbox=bypass` / `review_sandbox=service`，`stats` 的「无沙箱执行」为 1；新增 4 条（迁移 1、统计 2、per-attempt 记录 1），另在既有 show 用例里补断言。

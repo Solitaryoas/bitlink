@@ -120,6 +120,28 @@ class StatsTest(unittest.TestCase):
         stats = dashboard.summary_stats(conn)
         self.assertEqual(stats["avg_attempt_seconds"], 150.0)
 
+    def test_unsandboxed_executions_are_counted(self):
+        """隔离强度是安全口径：bypass 跑过几次必须数得出来。"""
+        conn = _conn(True)
+        self.addCleanup(conn.close)
+        conn.execute("ALTER TABLE attempts ADD COLUMN exec_sandbox TEXT")
+        conn.executescript(
+            "INSERT INTO attempts VALUES ('a', 'passed', 'pass', '', NULL, NULL, -1, 'bypass');"
+            "INSERT INTO attempts VALUES ('b', 'passed', 'pass', '', NULL, NULL, -1, 'service');"
+            "INSERT INTO attempts VALUES ('c', 'rejected', 'reject', 'execute', NULL, NULL, -1, 'bypass');"
+        )
+        stats = dashboard.summary_stats(conn)
+        self.assertEqual(stats["unsandboxed_executions"], 2)
+
+    def test_missing_sandbox_column_counts_zero(self):
+        conn = _conn(True)
+        self.addCleanup(conn.close)
+        conn.executescript(
+            "INSERT INTO attempts VALUES ('a', 'passed', 'pass', '', NULL, NULL, 90);"
+        )
+        stats = dashboard.summary_stats(conn)
+        self.assertEqual(stats["unsandboxed_executions"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

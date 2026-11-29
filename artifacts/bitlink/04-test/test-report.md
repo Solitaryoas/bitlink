@@ -267,3 +267,16 @@ OK (skipped=1)
 | `integration.test_dashboard...list_page` | 看板看不出谁插了队 |
 
 `AC23` 映射：以上 9 条。
+
+### 隔离强度可核对后的计数（第十轮）
+
+| 用例 | 防的回归 |
+| --- | --- |
+| `unit.test_dashboard_stats.test_unsandboxed_executions_are_counted` | 只数 service、把 bypass 漏掉（安全口径算不出来） |
+| `...test_missing_sandbox_column_counts_zero` | 旧库缺列直接 500 |
+| `unit.test_repository.test_migration_from_v7_adds_sandbox_columns` | 迁移漏列，`show` 崩 |
+| `integration.test_daemon.test_sandbox_modes_are_recorded_per_attempt` | 只记配置不落库，事后无法核对 |
+| `integration.test_daemon.test_review_score_records_on_attempt`（补断言） | 执行沙箱与配置不一致 |
+| `integration.test_cli` 的 show 断言 | 只有 JSON 里能看到，人看不到 |
+
+`AC24` 映射：以上 6 条。

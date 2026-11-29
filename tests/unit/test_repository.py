@@ -453,6 +453,29 @@ class RepositoryTest(unittest.TestCase):
         self.assertIn("priority", columns)
         self.assertEqual(version, str(db.SCHEMA_VERSION))
 
+    def test_migration_from_v7_adds_sandbox_columns(self):
+        """隔离强度要能事后核对，旧库升级后必须有这两列。"""
+        conn = db.connect(self.data_dir)
+        try:
+            conn.executescript(
+                "DELETE FROM meta WHERE key = 'schema_version';"
+                "INSERT INTO meta(key, value) VALUES('schema_version', '7');"
+                "ALTER TABLE attempts DROP COLUMN exec_sandbox;"
+                "ALTER TABLE attempts DROP COLUMN review_sandbox;"
+            )
+            db.migrate(conn)
+            columns = {
+                row["name"] for row in conn.execute("PRAGMA table_info(attempts)").fetchall()
+            }
+            version = conn.execute(
+                "SELECT value FROM meta WHERE key = 'schema_version'"
+            ).fetchone()["value"]
+        finally:
+            conn.close()
+        self.assertIn("exec_sandbox", columns)
+        self.assertIn("review_sandbox", columns)
+        self.assertEqual(version, str(db.SCHEMA_VERSION))
+
 
 if __name__ == "__main__":
     unittest.main()

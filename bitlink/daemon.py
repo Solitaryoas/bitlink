@@ -111,6 +111,8 @@ class Daemon:
             data_dir=self.data_dir,
             sandbox_mode=review_config.get("windows_sandbox"),
         )
+        self.exec_sandbox = (exec_config.get("windows_sandbox") or "")
+        self.review_sandbox = (review_config.get("windows_sandbox") or "")
         self.repo = None
         self.base_ref = None
         self._stop = False
@@ -367,6 +369,7 @@ class Daemon:
             task_id,
             attempt_no,
             template_version=versions.TEMPLATE_VERSION,
+            exec_sandbox=self.exec_sandbox,
             exec_exit_code=result.exit_code,
             exec_session_id=result.session_id,
             exec_jsonl_path=result.jsonl_path,
@@ -450,6 +453,7 @@ class Daemon:
                     review_verdict=review_result.verdict,
                     review_score=review_result.score,
                     review_mode=review_mode,
+                    review_sandbox=self.review_sandbox,
                     review_reason=review_result.reason,
                     review_session_id=review_result.session_id,
                     review_jsonl_path=review_result.jsonl_path,
@@ -584,6 +588,7 @@ class Daemon:
                 review_category=category,
                 review_score=score,
                 review_mode=mode,
+                review_sandbox=self.review_sandbox if mode == staticgate.MODE_MODEL else "",
                 ended_at=db.now_iso(),
             )
             current = self.repo.get_task(task_id)

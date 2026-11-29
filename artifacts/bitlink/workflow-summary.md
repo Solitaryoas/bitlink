@@ -204,3 +204,17 @@ P2 第二条：卡多了以后没有插队手段。
 | 可见性 | `list` 的 `prio` 列、`show` 的 `priority:`、看板「优先」列 |
 
 验证：`Ran 335 tests in 161.447s`、`OK (skipped=1)`；真实冒烟（concurrency 1，三张卡 9/0/-5）执行顺序 9 → 0 → -5，全部 done，新增 8 条（另在既有 show/看板用例里补断言）。AC 侧新增 AC23。
+
+## 第十一轮增量（2026-11-29）：隔离强度可核对
+
+P2 第三条：启动时会警告 bypass 失去沙箱，但事后无法核对某次执行有没有沙箱。
+
+| 层 | 改动 |
+| --- | --- |
+| 存储 | schema v8，`attempts.exec_sandbox` / `attempts.review_sandbox` |
+| 写入 | daemon 执行开始记 exec 沙箱；pass/reject 记 review 沙箱（静态闸门为空串） |
+| 可见性 | `show` 逐条打印、`stats` 与看板「无沙箱执行」计数 |
+
+取舍：不阻断 bypass（Windows 上常是唯一可跑选项），只让代价可见。
+
+验证：全量 339 条 in 169.612s、`OK (skipped=1)`；真实冒烟记录到 `exec_sandbox=bypass`、`review_sandbox=service`、无沙箱执行 1 次，新增 4 条。AC 侧新增 AC24。

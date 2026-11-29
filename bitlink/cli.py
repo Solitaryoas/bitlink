@@ -366,6 +366,7 @@ def cmd_stats(args):
     )
     print(f"打回归因：{categories or '（没有打回记录）'}")
     print(f"静态闸门判定：{stats['static_reviews']} 次（未启动 reviewer）")
+    print(f"无沙箱执行：{stats['unsandboxed_executions']} 次")
     return EXIT_OK
 
 
@@ -438,6 +439,8 @@ def cmd_show(args):
         print(f"    review_score={_score_note(attempt['review_score'])}")
         print(f"    attempt_template={attempt['template_version'] or ''}")
         print(f"    review_mode={attempt['review_mode'] or ''}")
+        print(f"    exec_sandbox={attempt.get('exec_sandbox') or ''}")
+        print(f"    review_sandbox={attempt.get('review_sandbox') or ''}")
         evidence_note = _evidence_note(attempt["report_path"])
         if evidence_note:
             print(f"    {evidence_note}")

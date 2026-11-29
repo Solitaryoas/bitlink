@@ -72,6 +72,7 @@ def summary_stats(conn):
     has_score = "review_score" in attempt_columns
     has_category = "review_category" in attempt_columns
     has_mode = "review_mode" in attempt_columns
+    has_sandbox = "exec_sandbox" in attempt_columns
 
     by_status = {
         row["status"]: row["count"]
@@ -107,6 +108,12 @@ def summary_stats(conn):
         "SELECT COUNT(*) AS count FROM attempts WHERE {0} = 'static'".format(mode_expr)
     ).fetchone()["count"]
 
+    # 隔离强度是安全口径：bypass 执行的次数必须能一眼看出来。
+    sandbox_expr = "exec_sandbox" if has_sandbox else "NULL"
+    unsandboxed = conn.execute(
+        "SELECT COUNT(*) AS count FROM attempts WHERE {0} = 'bypass'".format(sandbox_expr)
+    ).fetchone()["count"]
+
     timing_row = conn.execute(
         "SELECT AVG((julianday(ended_at) - julianday(started_at)) * 86400.0) AS avg_seconds"
         " FROM attempts WHERE ended_at IS NOT NULL AND started_at IS NOT NULL"
@@ -126,6 +133,7 @@ def summary_stats(conn):
         else None,
         "reviewed_without_score": score_row["missing"] or 0,
         "static_reviews": static_reviews or 0,
+        "unsandboxed_executions": unsandboxed or 0,
         "reject_categories": reject_categories,
         "avg_attempt_seconds": round(timing_row["avg_seconds"], 1)
         if timing_row["avg_seconds"] is not None
@@ -157,6 +165,7 @@ def render_stats_html(stats):
         ("平均 review 分", _number(stats["avg_review_score"])),
         ("没给分的 review", str(stats["reviewed_without_score"])),
         ("静态闸门判定", str(stats["static_reviews"])),
+        ("无沙箱执行", str(stats["unsandboxed_executions"])),
         ("打回归因", category_text),
     ]
     cells = "".join(

@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 
 from bitlink import versions
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 DB_FILENAME = "bitlink.db"
 
 STATUS_READY = "ready"
@@ -81,6 +81,8 @@ CREATE TABLE IF NOT EXISTS attempts (
     review_score INTEGER,
     review_mode TEXT,
     template_version TEXT,
+    exec_sandbox TEXT,
+    review_sandbox TEXT,
     review_session_id TEXT,
     review_jsonl_path TEXT,
     started_at TEXT NOT NULL,
@@ -129,6 +131,8 @@ _ATTEMPT_UPDATE_FIELDS = frozenset(
         "review_score",
         "review_mode",
         "template_version",
+        "exec_sandbox",
+        "review_sandbox",
         "review_session_id",
         "review_jsonl_path",
         "ended_at",
@@ -241,6 +245,15 @@ def migrate(conn):
         }
         if "review_mode" not in columns:
             conn.execute("ALTER TABLE attempts ADD COLUMN review_mode TEXT")
+    if version < 8:
+        # v8：隔离强度要能事后核对——「这次跑有没有沙箱」是安全口径，不是细节。
+        attempt_columns = {
+            column["name"]
+            for column in conn.execute("PRAGMA table_info(attempts)").fetchall()
+        }
+        for column in ("exec_sandbox", "review_sandbox"):
+            if column not in attempt_columns:
+                conn.execute(f"ALTER TABLE attempts ADD COLUMN {column} TEXT")
     if version < 7:
         # v7：卡多时需要能插队；没有优先级就只能删卡重加来调顺序。
         columns = {

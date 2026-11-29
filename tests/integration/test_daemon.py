@@ -416,6 +416,26 @@ class DaemonTest(unittest.TestCase):
         self.assertEqual(attempt["review_verdict"], "pass")
         self.assertEqual(attempt["review_score"], 92)
         self.assertEqual(attempt["template_version"], versions.TEMPLATE_VERSION)
+        self.assertEqual(
+            attempt["exec_sandbox"] or "",
+            (self.config.get("exec") or {}).get("windows_sandbox") or "",
+        )
+        self.assertEqual(attempt["review_sandbox"], "service")
+
+    def test_sandbox_modes_are_recorded_per_attempt(self):
+        """隔离强度是安全口径：每次尝试都要留下「执行/复审各用了什么沙箱」。"""
+        self.repo.create_cards([card("T")])
+        instance = self.make_daemon(
+            FakeExecutor(),
+            FakeReviewer(verdicts=["pass"]),
+            exec={"model": None, "windows_sandbox": "bypass"},
+            review={"model": None, "windows_sandbox": "service", "small_diff_lines": 0},
+        )
+        instance.run()
+
+        attempt = self.repo.list_attempts("T")[0]
+        self.assertEqual(attempt["exec_sandbox"], "bypass")
+        self.assertEqual(attempt["review_sandbox"], "service")
 
     def test_reject_records_score_too(self):
         """打回也记分：低分被打回和没给分被打回是两种信号。"""

@@ -28,7 +28,7 @@
   "next_stage": null,
   "awaiting_approval": null,
   "created_at": "2026-11-25T15:09:52+00:00",
-  "updated_at": "2026-11-29T11:52:00+00:00",
+  "updated_at": "2026-11-29T12:12:00+00:00",
   "stages": {
     "PHASE-0": {
       "status": "completed",
@@ -649,6 +649,18 @@
       "type": "incremental_round_completed",
       "round": 10,
       "stage": "SUMMARY"
+    },
+    {
+      "at": "2026-11-29T12:12:00+00:00",
+      "type": "incremental_round_started",
+      "round": 11,
+      "stage": "REQUIREMENT"
+    },
+    {
+      "at": "2026-11-29T12:12:00+00:00",
+      "type": "incremental_round_completed",
+      "round": 11,
+      "stage": "SUMMARY"
     }
   ],
   "incremental_rounds": [
@@ -1056,6 +1068,49 @@
       "real_codex_verified": [
         "daemon --concurrency 1 上三张卡（priority 9 / 0 / -5）实际执行顺序 9 → 0 → -5，逐张 done",
         "两张同优先级卡并发认领时 started_at 相同，说明并发不改变优先级语义（只决定谁先被摘牌）"
+      ]
+    },
+    {
+      "round": 11,
+      "started_at": "2026-11-29T11:53:00+00:00",
+      "completed_at": "2026-11-29T12:12:00+00:00",
+      "trigger": "改进路线 P2-3：隔离强度只在启动时警告，事后无法核对",
+      "status": "completed",
+      "stages": {
+        "REQUIREMENT": {
+          "status": "completed",
+          "note": "新增 AC24 隔离强度可核对"
+        },
+        "DESIGN": {
+          "status": "completed",
+          "note": "沙箱模式记在 attempt 上；静态闸门记空串；不阻断只可见化"
+        },
+        "IMPLEMENT": {
+          "status": "completed",
+          "files": 4,
+          "note": "db v8 + daemon 写入 + cli show/stats + dashboard 统计"
+        },
+        "REVIEW": {
+          "status": "completed",
+          "note": "自审：不阻断 bypass 的理由；没跑 reviewer 不许记 service"
+        },
+        "TEST": {
+          "status": "completed",
+          "tests": 339,
+          "skipped": 1,
+          "added": 4
+        },
+        "KNOWLEDGE": {
+          "status": "completed",
+          "artifact": "05-knowledge/knowledge-report.md#安全口径要能事后核对不能只在启动时喊一句"
+        },
+        "SUMMARY": {
+          "status": "completed",
+          "artifact": "workflow-summary.md#第十一轮增量2026-11-29隔离强度可核对"
+        }
+      },
+      "real_codex_verified": [
+        "真实 codex 跑一张卡后 show 打印 exec_sandbox=bypass / review_sandbox=service，stats 的「无沙箱执行」为 1"
       ]
     }
   ]

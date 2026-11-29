@@ -266,3 +266,14 @@ Python 侧唯一来源是 `bitlink/versions.py`；`versions.as_dict()` 给需要
 | 看板 `GET /` | 任务表多一列「优先」 |
 
 未实现：运行中抢占。已经在跑的卡不会因为来了更高优先级的卡而被打断。
+
+## 隔离强度（2026-11-29）
+
+每次尝试记录执行与复审各自使用的沙箱模式，事后可核对：
+
+| 字段 | 取值 | 说明 |
+| --- | --- | --- |
+| `exec_sandbox` | `bypass` / `service` / 空串 | 执行 agent 的沙箱模式（`exec.windows_sandbox`） |
+| `review_sandbox` | `service` / 空串 | 复审进程的沙箱模式；静态闸门判定（未启动 reviewer）为空串 |
+
+`bitlink show` 逐条打印 `exec_sandbox=` / `review_sandbox=`；`bitlink stats` 与看板统计给「无沙箱执行」次数（`exec_sandbox = 'bypass'` 的尝试数）。非 Windows 下两者为空串、计数为 0。
