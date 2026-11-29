@@ -32,7 +32,11 @@
             "items": { "type": "string" },
             "description": "必须先完成的卡 key，或已存在的任务 id"
           },
-          "max_attempts": { "type": "integer", "minimum": 1, "maximum": 5 }
+          "max_attempts": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "priority": {
+            "type": "integer",
+            "description": "派发优先级，越大越先跑；缺省 0，负数表示排在普通卡之后"
+          }
         }
       }
     }

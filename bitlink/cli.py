@@ -310,6 +310,11 @@ def cmd_plan(args):
     return EXIT_OK
 
 
+def _priority_text(row):
+    """旧库没有 priority 列时按 0 显示，而不是渲染成 None。"""
+    return str(row.get("priority") or 0)
+
+
 def cmd_list(args):
     config, repo = _open_repository(args)
     try:
@@ -322,11 +327,12 @@ def cmd_list(args):
     if not rows:
         print("（没有任务）")
         return EXIT_OK
-    print(f"{'id':<10}{'status':<12}{'attempts':<10}title")
+    print(f"{'id':<10}{'status':<12}{'attempts':<10}{'prio':<6}title")
     for row in rows:
         print(
             f"{row['id'][:8]:<10}{row['status']:<12}"
-            f"{str(row['attempt_count']) + '/' + str(row['max_attempts']):<10}{row['title']}"
+            f"{str(row['attempt_count']) + '/' + str(row['max_attempts']):<10}"
+            f"{_priority_text(row):<10}{row['title']}"
         )
     return EXIT_OK
 
@@ -402,6 +408,7 @@ def cmd_show(args):
     print(f"title: {task['title']}")
     print(f"status: {task['status']}")
     print(f"attempts: {task['attempt_count']}/{task['max_attempts']}")
+    print(f"priority: {task.get('priority') or 0}")
     print(f"blocked_by: {task['blocked_by']}")
     print(f"branch: {task['branch']}")
     print(f"worktree: {task['worktree_path']}")

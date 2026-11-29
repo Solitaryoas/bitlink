@@ -251,3 +251,19 @@ OK (skipped=1)
 | `...test_lessons_shows_rejection_history_grouped_by_category` | 注入内容人看不到，或 `--json` 字段漂移 |
 
 `AC22` 映射：以上 13 条。
+
+### 派发优先级后的计数（第九轮）
+
+| 用例 | 防的回归 |
+| --- | --- |
+| `unit.test_cards.PriorityTest.test_priority_defaults_to_zero` | 缺省值漂移，老卡被当成高优先级 |
+| `...test_priority_is_kept` | 字段在 normalize 时被丢掉 |
+| `...test_negative_priority_is_allowed` | 把「排队尾」误判成非法输入 |
+| `...test_non_integer_priority_is_rejected` | `true`/`1.5`/`"high"` 被静默转成数字 |
+| `unit.test_repository...test_create_cards_records_priority` | 落库丢字段（只在内存里排序） |
+| `...test_claim_ready_prefers_higher_priority` | 排序没生效，等于功能没做 |
+| `...test_migration_from_v6_adds_priority` | 旧库升级后 `SELECT *` 崩 |
+| `integration.test_cli` 的 show 断言 | `priority` 只在 JSON 里有，人看不到 |
+| `integration.test_dashboard...list_page` | 看板看不出谁插了队 |
+
+`AC23` 映射：以上 9 条。

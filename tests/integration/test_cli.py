@@ -179,6 +179,7 @@ class CliTest(unittest.TestCase):
         self.assertIn("review_category=execute", result.stdout)
         self.assertIn("review_score=41", result.stdout)
         self.assertIn("plan_schema_version: 1", result.stdout)
+        self.assertIn("priority: 0", result.stdout)
         self.assertIn("review_mode=", result.stdout)
         self.assertIn("evidence=1 条，可复核", result.stdout)
 

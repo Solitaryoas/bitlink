@@ -191,3 +191,16 @@ P1 第三条：planner 提示词写死，历史失败经验不回流。
 取舍：只回流「次数 + 样例」不给硬规则；经验只影响拆卡，不影响执行与复审；注入内容必须可查。
 
 验证：`Ran 327 tests in 155.136s`、`OK (skipped=1)`，新增 13 条。AC 侧新增 AC22。
+
+## 第十轮增量（2026-11-29）：派发优先级
+
+P2 第二条：卡多了以后没有插队手段。
+
+| 层 | 改动 |
+| --- | --- |
+| 卡契约 | `priority` 整数，缺省 0，允许负数；非整数含 bool 一律拒绝 |
+| 派发 | `CLAIM_QUERY` 改 `ORDER BY t.priority DESC, t.created_at, t.id`，依赖门控不变 |
+| 存储 | schema v7，`tasks.priority`，旧库迁移后为 0 |
+| 可见性 | `list` 的 `prio` 列、`show` 的 `priority:`、看板「优先」列 |
+
+验证：`Ran 335 tests in 161.447s`、`OK (skipped=1)`；真实冒烟（concurrency 1，三张卡 9/0/-5）执行顺序 9 → 0 → -5，全部 done，新增 8 条（另在既有 show/看板用例里补断言）。AC 侧新增 AC23。

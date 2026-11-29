@@ -109,3 +109,5 @@ AC11–AC16 的用例映射见 `04-test/test-report.md` 的「增量轮次」一
 - AC21 小 diff 静态闸门：当 `review.small_diff_lines = N > 0` 且一次 attempt 的 diff 改动行数（新增+删除，不含文件头）不超过 N 时，不启动 reviewer，改由静态闸门判定——要求 ① diff 非空 ② `files_changed` 与 diff 涉及的文件完全一致（多报少报都拒） ③ 至少一条可复核证据。三条都过判 pass、任一不过判 reject 并按归因落 `parse`/`criteria`/`execute`；两种结果都写 `attempts.review_mode = "static"`。默认 `N = 0`（关闭），即默认仍然每次调用 reviewer；静态判定不给分（`review_score` 为 `unknown`），`stats` 与看板能数出静态判定的次数。
 
 - AC22 慢环（经验回流）：被打回的尝试按 `review_category` 聚合后，作为「历史打回经验」注入 planner 提示词——每类药物给次数与最多两条近期样例；条数上限由 `plan.lessons` 控制（默认 5，0 关闭），无经验时提示词里不出现该段落。`bitlink lessons [--json]` 必须能打印「当前会注入的内容」（上限、每类次数、样例），保证回流对人是可见的，不是黑盒。旧库缺 `review_category` 列时归入 `unknown`，不得报错。
+
+- AC23 派发优先级：卡可以带 `priority`（整数，缺省 0，允许负数）。daemon 认领 ready 卡时按 `priority` 降序、其次 `created_at` 升序；优先级只改派发顺序，不改依赖门控（被阻塞的卡无论多高优先级都不派发）。`priority` 必须是整数，非整数（含 `true/false`）在 `add`/`plan` 阶段以退出码 2 拒绝。`list`/`show`/看板必须看得见优先级；旧库（v6）升级后所有卡按 0 处理且不报错。

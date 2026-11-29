@@ -165,5 +165,35 @@ class AcceptanceLintTest(unittest.TestCase):
         self.assertEqual(len(parsed), 1)
 
 
+class PriorityTest(unittest.TestCase):
+    def test_priority_defaults_to_zero(self):
+        parsed = cards.parse_cards(
+            [{"title": "t", "description": "d", "acceptance": "a"}]
+        )
+        self.assertEqual(parsed[0]["priority"], 0)
+
+    def test_priority_is_kept(self):
+        parsed = cards.parse_cards(
+            [{"title": "t", "description": "d", "acceptance": "a", "priority": 7}]
+        )
+        self.assertEqual(parsed[0]["priority"], 7)
+
+    def test_negative_priority_is_allowed(self):
+        """负数=排在普通卡之后，比引入第二个等级概念简单。"""
+        parsed = cards.parse_cards(
+            [{"title": "t", "description": "d", "acceptance": "a", "priority": -3}]
+        )
+        self.assertEqual(parsed[0]["priority"], -3)
+
+    def test_non_integer_priority_is_rejected(self):
+        for bad in ("high", 1.5, None, True):
+            with self.subTest(bad=bad):
+                with self.assertRaises(cards.CardError) as ctx:
+                    cards.parse_cards(
+                        [{"title": "t", "description": "d", "acceptance": "a", "priority": bad}]
+                    )
+                self.assertIn("priority", str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

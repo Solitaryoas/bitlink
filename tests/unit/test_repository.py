@@ -421,5 +421,38 @@ class RepositoryTest(unittest.TestCase):
         self.assertEqual(version, str(db.SCHEMA_VERSION))
 
 
+    # ---- P2-2 优先级 ----
+    def test_create_cards_records_priority(self):
+        self.repo.create_cards([card("low"), card("high", priority=5)])
+        self.assertEqual(self.repo.get_task("low")["priority"], 0)
+        self.assertEqual(self.repo.get_task("high")["priority"], 5)
+
+    def test_claim_ready_prefers_higher_priority(self):
+        """插队只在派发顺序上生效：高优先级的 ready 卡先被认领，低的后。"""
+        self.repo.create_cards([card("first"), card("later", priority=9)])
+        self.assertEqual(self.repo.claim_ready(1)[0]["id"], "later")
+        self.assertEqual(self.repo.claim_ready(1)[0]["id"], "first")
+
+    def test_migration_from_v6_adds_priority(self):
+        conn = db.connect(self.data_dir)
+        try:
+            conn.executescript(
+                "DELETE FROM meta WHERE key = 'schema_version';"
+                "INSERT INTO meta(key, value) VALUES('schema_version', '6');"
+                "ALTER TABLE tasks DROP COLUMN priority;"
+            )
+            db.migrate(conn)
+            columns = {
+                row["name"] for row in conn.execute("PRAGMA table_info(tasks)").fetchall()
+            }
+            version = conn.execute(
+                "SELECT value FROM meta WHERE key = 'schema_version'"
+            ).fetchone()["value"]
+        finally:
+            conn.close()
+        self.assertIn("priority", columns)
+        self.assertEqual(version, str(db.SCHEMA_VERSION))
+
+
 if __name__ == "__main__":
     unittest.main()

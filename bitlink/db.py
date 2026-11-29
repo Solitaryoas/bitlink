@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 
 from bitlink import versions
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 DB_FILENAME = "bitlink.db"
 
 STATUS_READY = "ready"
@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     blocked_by TEXT NOT NULL DEFAULT '[]',
     attempt_count INTEGER NOT NULL DEFAULT 0,
     max_attempts INTEGER NOT NULL DEFAULT 3,
+    priority INTEGER NOT NULL DEFAULT 0,
     timeout_seconds INTEGER,
     block_reason TEXT,
     branch TEXT,
@@ -106,6 +107,7 @@ _TASK_UPDATE_FIELDS = frozenset(
         "commit_sha",
         "max_attempts",
         "timeout_seconds",
+        "priority",
         "plan_schema_version",
         "planner_prompt_version",
         "template_version",
@@ -141,7 +143,7 @@ WHERE t.status = 'ready'
     LEFT JOIN tasks dep ON dep.id = d.value
     WHERE dep.id IS NULL OR dep.status <> 'done'
   )
-ORDER BY t.created_at, t.id
+ORDER BY t.priority DESC, t.created_at, t.id
 LIMIT ?
 """
 
@@ -239,6 +241,14 @@ def migrate(conn):
         }
         if "review_mode" not in columns:
             conn.execute("ALTER TABLE attempts ADD COLUMN review_mode TEXT")
+    if version < 7:
+        # v7：卡多时需要能插队；没有优先级就只能删卡重加来调顺序。
+        columns = {
+            column["name"]
+            for column in conn.execute("PRAGMA table_info(tasks)").fetchall()
+        }
+        if "priority" not in columns:
+            conn.execute("ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
     if version < SCHEMA_VERSION:
         conn.execute(
             "UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(SCHEMA_VERSION),)
@@ -320,9 +330,9 @@ class Repository:
             for card in cards:
                 self.conn.execute(
                     "INSERT INTO tasks(id, title, description, acceptance, status, blocked_by, "
-                    "attempt_count, max_attempts, timeout_seconds, "
+                    "attempt_count, max_attempts, priority, timeout_seconds, "
                     "plan_schema_version, planner_prompt_version, created_at, updated_at) "
-                    "VALUES(?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)",
+                    "VALUES(?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         card["id"],
                         card["title"],
@@ -331,6 +341,7 @@ class Repository:
                         STATUS_READY,
                         json.dumps(card.get("blocked_by") or [], ensure_ascii=False),
                         card.get("max_attempts", 3),
+                        card.get("priority") or 0,
                         card.get("timeout_seconds"),
                         versions.PLAN_SCHEMA_VERSION,
                         planner_prompt_version or versions.UNKNOWN_VERSION,

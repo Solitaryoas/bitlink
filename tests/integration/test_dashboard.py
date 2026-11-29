@@ -98,6 +98,7 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertIn('content="5"', body)
         self.assertIn("attempts", body)
+        self.assertIn("<th>优先</th>", body)
         self.assertIn("报告摘要ABC", body)
         self.assertIn("done", body)
 

@@ -252,3 +252,17 @@
 它们与库的 `schema_version` 不是一回事：那一个描述库结构（迁移用），这三个描述产物出处。`bitlink show` 会打印 `plan_schema_version:`、`planner_prompt_version:`，以及每条尝试的 `attempt_template=`。
 
 Python 侧唯一来源是 `bitlink/versions.py`；`versions.as_dict()` 给需要一次性输出三者的地方（事件、报表）。
+
+## 派发优先级（2026-11-29）
+
+卡可选带 `priority`：整数，缺省 `0`，允许负数（负数等于排在普通卡之后）。它**只影响派发顺序**，不影响能否派发——依赖没完成的卡，优先级再高也不会被认领。
+
+| 入口 | 表现 |
+| --- | --- |
+| `add --file` / `plan --apply` / `say` 的 task 模式 | 卡 JSON 里可带 `priority`；非整数（含 `true`/`false`）整批拒绝，退出码 2 |
+| daemon 认领 | `ORDER BY priority DESC, created_at ASC, id`：先按优先级降序，同优先级回到「先来先跑」 |
+| `bitlink list` | 多一列 `prio` |
+| `bitlink show` | 多一行 `priority:`（旧库缺列时显示 0） |
+| 看板 `GET /` | 任务表多一列「优先」 |
+
+未实现：运行中抢占。已经在跑的卡不会因为来了更高优先级的卡而被打断。

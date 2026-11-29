@@ -28,7 +28,7 @@
   "next_stage": null,
   "awaiting_approval": null,
   "created_at": "2026-11-25T15:09:52+00:00",
-  "updated_at": "2026-11-29T11:40:00+00:00",
+  "updated_at": "2026-11-29T11:52:00+00:00",
   "stages": {
     "PHASE-0": {
       "status": "completed",
@@ -637,6 +637,18 @@
       "type": "incremental_round_completed",
       "round": 9,
       "stage": "SUMMARY"
+    },
+    {
+      "at": "2026-11-29T11:52:00+00:00",
+      "type": "incremental_round_started",
+      "round": 10,
+      "stage": "REQUIREMENT"
+    },
+    {
+      "at": "2026-11-29T11:52:00+00:00",
+      "type": "incremental_round_completed",
+      "round": 10,
+      "stage": "SUMMARY"
     }
   ],
   "incremental_rounds": [
@@ -1001,6 +1013,50 @@
         }
       },
       "real_codex_verified": []
+    },
+    {
+      "round": 10,
+      "started_at": "2026-11-29T11:31:00+00:00",
+      "completed_at": "2026-11-29T11:52:00+00:00",
+      "trigger": "改进路线 P2-2：卡多了没有插队手段，只能删卡重加",
+      "status": "completed",
+      "stages": {
+        "REQUIREMENT": {
+          "status": "completed",
+          "note": "新增 AC23 派发优先级（只改顺序不改门控）"
+        },
+        "DESIGN": {
+          "status": "completed",
+          "note": "单整数字段、ORDER BY 生效、bool 拒绝、可见性三处"
+        },
+        "IMPLEMENT": {
+          "status": "completed",
+          "files": 5,
+          "note": "cards/db/cli/dashboard/plan.schema 五处；schema v7"
+        },
+        "REVIEW": {
+          "status": "completed",
+          "note": "自审：优先级不进 WHERE，避免绕过依赖；不做运行中抢占"
+        },
+        "TEST": {
+          "status": "completed",
+          "tests": 335,
+          "skipped": 1,
+          "added": 8
+        },
+        "KNOWLEDGE": {
+          "status": "completed",
+          "artifact": "05-knowledge/knowledge-report.md#优先级的最小实现是不引入第二个概念"
+        },
+        "SUMMARY": {
+          "status": "completed",
+          "artifact": "workflow-summary.md#第十轮增量2026-11-29派发优先级"
+        }
+      },
+      "real_codex_verified": [
+        "daemon --concurrency 1 上三张卡（priority 9 / 0 / -5）实际执行顺序 9 → 0 → -5，逐张 done",
+        "两张同优先级卡并发认领时 started_at 相同，说明并发不改变优先级语义（只决定谁先被摘牌）"
+      ]
     }
   ]
 }

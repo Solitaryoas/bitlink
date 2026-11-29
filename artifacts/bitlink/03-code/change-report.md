@@ -424,3 +424,15 @@ OK (skipped=1)
 | `bitlink/router.py` | `say` 的 task 模式同样注入经验（否则对话入口与 CLI 入口的卡质量不可比） |
 
 验证：全量 327 条、`OK (skipped=1)`；新增 13 条（聚合 9、提示词注入 3、CLI 1）。真实数据上 `bitlink lessons --project D:\DevRepository\BitLink` 输出 1 条 `unknown` 经验（历史那次 `review_output_invalid`），样例里带卡标题与理由。
+
+### 增量修正：派发优先级（P2-2）
+
+| 位置 | 改动 |
+| --- | --- |
+| `bitlink/cards.py` | `ALLOWED_FIELDS` 加 `priority`；`DEFAULT_PRIORITY = 0`；非整数（含 bool）报 `CardError` |
+| `bitlink/db.py` | `SCHEMA_VERSION = 7`；`tasks.priority INTEGER NOT NULL DEFAULT 0`；`CREATE` 与 `INSERT` 带上该列；migrate `if version < 7` 补列；`CLAIM_QUERY` 按 `priority DESC, created_at, id` 排序 |
+| `bitlink/cli.py` | `list` 加 `prio` 列；`show` 打 `priority:`（旧库缺列显示 0） |
+| `bitlink/dashboard.py` | 首页任务表加「优先」列 |
+| `bitlink/schemas/plan.schema.json` | `priority` 为可选整数，供 planner 在明显该插队时使用 |
+
+验证：全量 335 条、`OK (skipped=1)`；真实 codex 冒烟——`daemon --concurrency 1` 上三张卡（priority 9 / 0 / -5）实际执行顺序为 9 → 0 → -5，全部 done；新增 8 条用例（`parse_cards` 4、落库/派发顺序/迁移 3、`lessons` 无关），另在既有 show 与看板列表用例里补了断言。

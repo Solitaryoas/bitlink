@@ -211,7 +211,7 @@ def render_list_html(tasks, stats=None):
     else:
         head = (
             "<tr><th>id</th><th>标题</th><th>状态</th><th>attempts</th>"
-            "<th>最近报告摘要</th><th>block_reason</th><th>updated_at</th></tr>"
+            "<th>优先</th><th>最近报告摘要</th><th>block_reason</th><th>updated_at</th></tr>"
         )
         rows = []
         for task in tasks:
@@ -223,6 +223,7 @@ def render_list_html(tasks, stats=None):
                 f"<td>{html.escape(str(task['title']))}</td>"
                 f"<td>{html.escape(str(task['status']))}</td>"
                 f"<td>{html.escape(str(task['attempt_count']))}/{html.escape(str(task['max_attempts']))}</td>"
+                f"<td>{html.escape(str(task.get('priority') or 0))}</td>"
                 f"<td>{html.escape(str(task['report_summary'] or ''))}</td>"
                 f"<td>{html.escape(str(task['block_reason'] or ''))}</td>"
                 f"<td class=\"muted\">{html.escape(str(task['updated_at']))}</td>"

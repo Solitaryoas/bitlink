@@ -18,7 +18,11 @@ ALLOWED_FIELDS = {
     "blocked_by",
     "max_attempts",
     "timeout_seconds",
+    "priority",
 }
+# 优先级只影响派发顺序，不影响能否派发：数值大的先跑，缺省 0，允许负数
+# （负数等于「排在所有普通卡后面」，比引入第二个等级概念简单）。
+DEFAULT_PRIORITY = 0
 DEFAULT_MAX_ATTEMPTS = 3
 
 # 可机检特征：测试命令、常用 CLI、HTTP 状态码、断言、具体文件路径。
@@ -125,6 +129,10 @@ def _validate_card(index, raw, existing_ids, batch_ids):
     if timeout_seconds is not None and not _is_positive_int(timeout_seconds):
         raise CardError(f"第 {index} 张卡的 timeout_seconds 必须是 >= 1 的整数或 null")
 
+    priority = raw.get("priority", DEFAULT_PRIORITY)
+    if isinstance(priority, bool) or not isinstance(priority, int):
+        raise CardError(f"第 {index} 张卡的 priority 必须是整数")
+
     return {
         "id": card_id,
         "title": raw["title"].strip(),
@@ -133,6 +141,7 @@ def _validate_card(index, raw, existing_ids, batch_ids):
         "blocked_by": normalized,
         "max_attempts": max_attempts,
         "timeout_seconds": timeout_seconds,
+        "priority": priority,
     }
 
 
