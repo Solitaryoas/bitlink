@@ -23,6 +23,8 @@ Windows 上第一次跑 daemon 前，要在数据目录的 `config.json` 里选�
 
 `bitlink serve` 同时托管浏览器看板：按状态分列的卡片、单卡抽屉（描述/验收标准/尝试时间线，含复审结论、分数、归因、执行与复审沙箱）、项目切换与统计。状态变化走 SSE 推送，不用刷新。
 
+顶上有一条「需我处理」：只挑 `复审中 / 失败 / 卡住` 的卡，按该先看的顺序排（复审挡着依赖链，排最前）。没有这类卡时整条消失。
+
 抽屉里可以直接做人工干预：`通过`、`打回`（必填原因）、`重试`、`取消`（二次确认）。可用动作由卡片当前状态决定，不合法的动作返回 409 而不是悄悄忽略。
 
 写操作默认只允许本机（回环地址）。要让别的机器也能改，在 `config.json` 里配一个 token：
@@ -50,7 +52,10 @@ Windows 上第一次跑 daemon 前，要在数据目录的 `config.json` 里选�
 ## 测试
 
 ```bash
-PYTHONUTF8=1 PYTHONPATH=tests python3 -m unittest discover -s tests -t .
+PYTHONUTF8=1 PYTHONPATH=tests python3 -m unittest discover -s tests -t .   # 后端与集成
+cd web && pnpm test                                                        # 前端（vitest）
 ```
+
+两套分开跑：后端 373 条（含真实子进程与临时仓库），前端 15 条（收件箱排序、动作栏的按钮与错误处理）。
 
 产物与设计记录在 `artifacts/bitlink/`（需求、设计、代码报告、测试报告、知识沉淀）。

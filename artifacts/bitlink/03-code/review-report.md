@@ -382,3 +382,20 @@ bitlink say "这个仓库现在有几个任务卡？" --project <该仓库>
 验证探针：
 - `tests/unit/test_actions.py` 8 条、`tests/unit/test_server.py::TaskActionTest` 8 条、`LoopbackTest` 1 条。
 - 真实服务：`cancel` → 200 且 `events` 有 `actor=human`；`approve` 对 `cancelled` → 409；未知动作 → 400；缺 `project` → 400 且状态不变。
+
+## 第十四轮（增量）：收件箱与前端单测（2026-11-29）
+
+范围：`web/src/lib/inbox.ts`、`web/src/components/Inbox.tsx`（新增）、`web/src/App.tsx` 挂载、vitest 配置、两组前端用例。
+
+结论：无阻断问题；自审留下 2 条判断项。
+
+| 编号 | 位置 | 问题 | 处理 |
+| --- | --- | --- | --- |
+| P1 | `web/src/components/Inbox.tsx` | 用 `STATUS_META[task.status]` 直接索引，状态多一个值时 `meta` 是 `undefined` | 已加 `?? "neutral"` / `?? task.status` 兜底，前端不会因为后端新增状态而白屏 |
+| P2-1 | `web/src/lib/inbox.ts` `inboxOf` | 对传入数组排序前先 `filter` 生成新数组，不改入参 | 保留现状并加用例固定（`空列表返回空，不改动入参顺序`） |
+| P2-2 | 前端测试范围 | 只测组件行为，不测 SSE 与网络栈 | 有意为之：跨进程链路由 Python 集成测试守（`test_live`、`test_server`），e2e 的成本高一个数量级 |
+
+已核查无问题：
+- 收件箱与看板共享同一份快照数据，不额外请求，离线态下不会出现「收件箱有、看板没有」。
+- 空态返回 `null` 而不是占位元素，避免每天都要处理一条「暂无待办」。
+- 时间字段缺失或非法时排序稳定（按 0 处理，不抛错）。

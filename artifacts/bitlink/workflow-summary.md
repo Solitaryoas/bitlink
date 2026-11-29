@@ -256,3 +256,22 @@ P2 第三条：启动时会警告 bypass 失去沙箱，但事后无法核对某
 
 - 看板不再是纯只读客户端——`bitlink serve` 现在有两个写入口（`POST /say` 与 `POST /api/tasks/<id>/actions`），api-docs 的「全部只读」表述已改。
 - 人工动作从「只能命令行」变成「命令行与看板等价」，两条路走同一个 `actions.apply_action`，不会出现两边行为不一致。
+
+## 第十四轮增量（2026-11-29）：收件箱与前端单测
+
+改了什么：
+
+- 新增 `web/src/lib/inbox.ts` 与 `web/src/components/Inbox.tsx`：看板顶部的「需我处理」条，只列 `review/failed/blocked`，复审优先、同状态按更新时间倒序，每条给一句「等的是什么」；为空时整条不渲染。
+- 接入 vitest（jsdom）：`web/src/lib/inbox.test.ts` 9 条、`web/src/components/ActionBar.test.tsx` 6 条，`pnpm test` 跑。
+- 契约 AC27；README 补收件箱说明与两套测试的命令。
+
+验证：
+
+- `cd web && pnpm test` → 15 条通过；`pnpm build`（含 `tsc -b` 严格类型）通过。
+- 后端 `Ran 373 tests in 157.997s` / `OK (skipped=1)`（本轮未改后端）。
+- headless Chrome：三张卡（1 复审 / 1 失败 / 1 待派发）时顶部显示「需我处理 2」，顺序与文案符合预期。
+
+与上一轮的差异：
+
+- 前端从「只有构建验证」变成「有 15 条行为单测」，动作栏的按钮可见性与错误显示都被固定住。
+- 看板多了一条聚合视图；`StatsBar` 仍是纯统计，两者不重叠（一个回答「怎么样」，一个回答「现在做什么」）。

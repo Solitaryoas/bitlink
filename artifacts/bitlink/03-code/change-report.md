@@ -491,3 +491,26 @@ OK (skipped=1)
 - `Ran 373 tests in 157.997s` / `OK (skipped=1)`（新增 17 条：`test_actions` 8、`test_server.TaskActionTest` 8、`LoopbackTest` 1）。
 - 真实服务（`127.0.0.1:8788`）跑通：临时项目加卡 → `POST .../actions {action: cancel}` 回 `200 {"result":{...,"from":"ready","to":"cancelled"}}` 且库里 `events` 有 `actor=human, type=cancel`；`approve` 对 `cancelled` 回 `409 state.not_allowed`；未知动作回 `400 action.unknown`；缺 `project` 回 `400 project.required` 且状态不变。
 - headless Chrome 截图确认 `review` 状态的抽屉显示「通过 / 打回 / 重试 / 取消」。
+
+## 增量修正：收件箱与前端单测（2026-11-29，AC27）
+
+看板按状态分列适合看全局，但一天里真正要做的判断只有几条。这一轮加「需我处理」条，并给前端补上第一组单测。
+
+| 文件 | 改动 |
+| --- | --- |
+| `web/src/lib/inbox.ts`（新增） | `NEEDS_ATTENTION = ["review", "failed", "blocked"]`、`needsAttention()`、`asksForAttention()`（每种状态一句「等的是什么」）、`inboxOf()`（先按状态序 `review → failed → blocked`，再按 `updated_at` 倒序；时间缺失或非法按 0 处理，不抛错） |
+| `web/src/components/Inbox.tsx`（新增） | 横向卡片条，为空时整体返回 `null`；点卡片打开同一个抽屉（复用 `onOpen`） |
+| `web/src/App.tsx` | 在 `StatsBar` 与 `Board` 之间挂 `Inbox` |
+| `web/vite.config.ts`、`web/package.json`、`web/tsconfig.json` | 接入 vitest（`environment: "jsdom"`、`src/**/*.test.{ts,tsx}`、`pnpm test`）、`types` 加 `vitest/globals` |
+| `web/src/lib/inbox.test.ts`（新增） | 9 条：三种状态入选、四种进行中状态排除、排序（复审优先 / 同状态按时间倒序 / 时间缺失不炸）、空列表不改入参、每种状态都有提示文案 |
+| `web/src/components/ActionBar.test.tsx`（新增） | 6 条：`review` 出四个动作、`done` 只说「没有可执行的人工动作」、`ready` 只能取消、打回必填原因（按钮先禁用、提交 body 带 reason 与 `project.data_dir`）、取消两次点击才发请求、`409` 时显示 `detail` 且不触发 `onChanged` |
+
+两个决定：
+
+1. **收件箱只放「有动作可做」的状态**。`done`/`cancelled`/`ready`/`running` 不进收件箱——前者不需要人，后者还在自己跑。收件箱里每一条都对应抽屉里的一个按钮，看到就能处理。
+2. **前端测试用 vitest + jsdom，不引 e2e**。这里要守的是「按钮什么时候出现、点下去发什么请求、失败怎么显示」，纯组件行为；Playwright 那套成本高一个数量级，留给真正的跨进程流程（那部分已由 Python 集成测试覆盖）。
+
+验证：
+- `cd web && pnpm test` → 2 个文件 15 条通过；`pnpm build`（`tsc -b` 严格类型）通过。
+- 后端 `Ran 373 tests` / `OK (skipped=1)`。
+- headless Chrome 截图确认：临时项目三张卡（1 复审 / 1 失败 / 1 待派发）时，顶部显示「需我处理 2」，复审在前、失败在后，各带一句说明。

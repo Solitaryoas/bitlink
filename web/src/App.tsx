@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { useBoard, type Task } from "./lib/api";
 import { Board } from "./components/Board";
+import { Inbox } from "./components/Inbox";
 import { StatsBar } from "./components/StatsBar";
 import { TaskDrawer } from "./components/TaskDrawer";
 import { Badge } from "./components/ui/badge";
@@ -148,6 +149,10 @@ export default function App() {
       )}
 
       <StatsBar stats={project?.stats ?? null} />
+
+      {project && (
+        <Inbox project={project} selectedId={selectedTaskId} onOpen={openTask} />
+      )}
 
       <main className="flex min-h-0 flex-1">
         {project ? (
