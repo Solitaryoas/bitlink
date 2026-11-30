@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
 import type { ProjectEntry } from "../lib/api";
@@ -45,6 +45,21 @@ interface ChatMessage {
   interrupted?: boolean;
   done: boolean;
   attachments?: string[]; // 用户消息附带的文件名（仅展示）
+  queued?: boolean; // 用户消息已入队、等待当前回答完成
+  at?: number; // 本轮开始时间戳，给等待行的回合时钟用
+  thinking?: string; // dsh 的 thinking 事件（模型的推理草稿），与正文分开折叠展示
+}
+
+/** 一轮待发送的消息：发送时就冻结当时的模式/模型/权限/附件，避免被后续切换污染。 */
+interface QueuedTurn {
+  turnId: string;
+  userMessageId: string;
+  text: string;
+  mode: "chat" | "dispatch";
+  model: string;
+  permission: string;
+  attachments: string[];
+  attachmentNames: string[];
 }
 
 interface ChatOptions {
@@ -134,19 +149,22 @@ interface StoredChat {
   messages: ChatMessage[];
   draft: string;
   attachments: UploadedAttachment[];
+  queue: QueuedTurn[];
 }
 
-function chatStorageKey(project: ProjectEntry | null) {
-  return project ? `${CHAT_STORAGE_PREFIX}${project.data_dir}` : "";
+function chatStorageKey(project: ProjectEntry | null, conversationId = "") {
+  if (!project) return "";
+  return `${CHAT_STORAGE_PREFIX}${project.data_dir}${conversationId ? `:${conversationId}` : ""}`;
 }
 
-function turnStorageKey(project: ProjectEntry | null) {
-  return project ? `${TURN_STORAGE_PREFIX}${project.data_dir}` : "";
+function turnStorageKey(project: ProjectEntry | null, conversationId = "") {
+  if (!project) return "";
+  return `${TURN_STORAGE_PREFIX}${project.data_dir}${conversationId ? `:${conversationId}` : ""}`;
 }
 
 /** 活动轮次放 sessionStorage：同一标签页刷新能找回，其它标签页看不到，避免互停。 */
-function readActiveTurn(project: ProjectEntry | null) {
-  const key = turnStorageKey(project);
+function readActiveTurn(project: ProjectEntry | null, conversationId = "") {
+  const key = turnStorageKey(project, conversationId);
   if (!key) return null;
   try {
     return window.sessionStorage.getItem(key) || null;
@@ -155,8 +173,8 @@ function readActiveTurn(project: ProjectEntry | null) {
   }
 }
 
-function rememberActiveTurn(project: ProjectEntry | null, turnId: string) {
-  const key = turnStorageKey(project);
+function rememberActiveTurn(project: ProjectEntry | null, turnId: string, conversationId = "") {
+  const key = turnStorageKey(project, conversationId);
   if (!key) return;
   try {
     window.sessionStorage.setItem(key, turnId);
@@ -165,8 +183,8 @@ function rememberActiveTurn(project: ProjectEntry | null, turnId: string) {
   }
 }
 
-function forgetActiveTurn(project: ProjectEntry | null, turnId?: string) {
-  const key = turnStorageKey(project);
+function forgetActiveTurn(project: ProjectEntry | null, turnId?: string, conversationId = "") {
+  const key = turnStorageKey(project, conversationId);
   if (!key) return;
   try {
     if (!turnId || window.sessionStorage.getItem(key) === turnId) {
@@ -190,9 +208,9 @@ function compactForStorage(messages: ChatMessage[]): ChatMessage[] {
 }
 
 /** 本地记录只用于恢复显示；刷新前未完成的流必须标成中断，不能伪装成功或已停止。 */
-function loadStoredChat(project: ProjectEntry | null): StoredChat {
-  const empty: StoredChat = { messages: [], draft: "", attachments: [] };
-  const key = chatStorageKey(project);
+function loadStoredChat(project: ProjectEntry | null, conversationId = ""): StoredChat {
+  const empty: StoredChat = { messages: [], draft: "", attachments: [], queue: [] };
+  const key = chatStorageKey(project, conversationId);
   if (!key) return empty;
   try {
     const raw = window.localStorage.getItem(key);
@@ -219,22 +237,46 @@ function loadStoredChat(project: ProjectEntry | null): StoredChat {
       .filter((att): att is UploadedAttachment => Boolean(
         att && typeof att.path === "string" && typeof att.name === "string",
       ));
+    const messageIds = new Set(messages.map((msg) => msg.id));
+    const queue = (Array.isArray(parsed.queue) ? parsed.queue : [])
+      .filter((item): item is QueuedTurn => Boolean(
+        item && typeof item.turnId === "string" && typeof item.userMessageId === "string"
+        && typeof item.text === "string" && Array.isArray(item.attachments)
+        && Array.isArray(item.attachmentNames) && messageIds.has(item.userMessageId),
+      ))
+      .map((item) => ({
+        ...item,
+        mode: item.mode === "dispatch" ? "dispatch" as const : "chat" as const,
+        model: typeof item.model === "string" ? item.model : "",
+        permission: typeof item.permission === "string" ? item.permission : "workspace-write",
+      }));
     return {
       messages,
       draft: typeof parsed.draft === "string" ? parsed.draft : "",
       attachments,
+      queue,
     };
   } catch {
     return empty;
   }
 }
 
-export function Chat({ project }: { project: ProjectEntry | null }) {
-  // App 以项目 path 作为 Chat 的 key，所以一个组件实例只对应一个本地会话。
-  const [initial] = useState(() => loadStoredChat(project));
+export function Chat({
+  project,
+  conversationId = "",
+  onFirstMessage,
+}: {
+  project: ProjectEntry | null;
+  conversationId?: string;
+  onFirstMessage?: (text: string) => void;
+}) {
+  // 一个组件实例对应一个指挥会话：App/ChatWorkspace 以 (项目, 会话) 作为 key。
+  const [initial] = useState(() => loadStoredChat(project, conversationId));
   const [messages, setMessages] = useState<ChatMessage[]>(initial.messages);
   const [draft, setDraft] = useState(initial.draft);
   const [busy, setBusy] = useState(false);
+  const [activeMode, setActiveMode] = useState<"chat" | "dispatch" | null>(null);
+  const [queue, setQueue] = useState<QueuedTurn[]>(initial.queue);
   const [stopping, setStopping] = useState(false);
   const [notice, setNotice] = useState("");
   const [model, setModel] = useState("");
@@ -247,7 +289,20 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const followOutputRef = useRef(true);
   const activeTurnRef = useRef<string | null>(null);
+  const activeAssistantRef = useRef<string | null>(null);
+  const busyRef = useRef(false);
+  const queueRef = useRef<QueuedTurn[]>(initial.queue);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  // 滚动跟随：单条 rAF 循环把 scrollTop 缓动贴向底部，内容边长边追，
+  // 不是每个流式片段硬跳一次（硬跳会被下一个片段反复打断，观感就是卡顿）。
+  const scrollRafRef = useRef<number | null>(null);
+  const lastTopRef = useRef(0);
+  const didInitScrollRef = useRef(false);
+  const touchYRef = useRef<number | null>(null);
+  // 流式文本批处理：token 先攒进缓冲，~30ms 合并提交一次，渲染频率与 token 速率解耦。
+  // field 区分往哪条通道追加：正文 text 或思考草稿 thinking。
+  const textBufRef = useRef<{ id: string; field: "text" | "thinking"; text: string } | null>(null);
+  const textTimerRef = useRef<number | null>(null);
 
   // 拉一次模型 / 权限模式选项
   useEffect(() => {
@@ -272,7 +327,7 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
   // pagehide 与旧流断开存在时序竞争；恢复页面时再幂等停止一次，确保旧 agent 不继续跑。
   // 依赖 data_dir 而不是 project 对象：看板快照每次推送都会换新对象，按对象身份重跑会误停正在生成的轮次。
   useEffect(() => {
-    const turnId = readActiveTurn(project);
+    const turnId = readActiveTurn(project, conversationId);
     if (!project || !turnId) return;
     void fetch("/api/chat/stop", {
       method: "POST",
@@ -281,14 +336,14 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
       keepalive: true,
     }).then(() => {
       // 请求已送达就清掉记录；404 也表示该轮已经结束，不必下次再发。
-      forgetActiveTurn(project, turnId);
+      forgetActiveTurn(project, turnId, conversationId);
     }).catch(() => {
       // 旧轮次可能已正常结束或刚被 pagehide 停止；恢复显示不依赖该请求成功。
     });
-  }, [project?.data_dir]);
+  }, [project?.data_dir, conversationId]);
 
   useEffect(() => {
-    const key = chatStorageKey(project);
+    const key = chatStorageKey(project, conversationId);
     if (!key) return;
     try {
       window.localStorage.setItem(key, JSON.stringify({
@@ -296,15 +351,16 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
         messages: compactForStorage(messages),
         draft,
         attachments,
+        queue,
       }));
     } catch {
       // 隐私模式或配额不足时仍允许对话，只是不承诺刷新后恢复。
     }
-  }, [project, messages, draft, attachments, busy]);
+  }, [project, conversationId, messages, draft, attachments, queue, busy]);
 
   useEffect(() => {
     const onPageHide = () => {
-      const turnId = readActiveTurn(project) ?? activeTurnRef.current;
+      const turnId = readActiveTurn(project, conversationId) ?? activeTurnRef.current;
       if (!project || !turnId || typeof navigator.sendBeacon !== "function") return;
       // pagehide 中普通 fetch 不可靠；sendBeacon 会随页面卸载把真实停止请求交给服务端。
       navigator.sendBeacon(
@@ -316,50 +372,116 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
     };
     window.addEventListener("pagehide", onPageHide);
     return () => window.removeEventListener("pagehide", onPageHide);
-  }, [project]);
+  }, [project, conversationId]);
+
+  // 缓动贴底：每帧吃掉剩余距离的 30%，内容增长时目标跟着变，循环不被打断。
+  //  settled 且不再跟随时自行停表；下一次 messages 变化再启动。
+  const pumpScroll = () => {
+    if (scrollRafRef.current != null) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const step = () => {
+      scrollRafRef.current = null;
+      const node = scrollRef.current;
+      if (!node || !followOutputRef.current) return;
+      const target = node.scrollHeight - node.clientHeight;
+      const gap = target - node.scrollTop;
+      if (reduce || gap <= 0.5) {
+        node.scrollTop = target;
+        lastTopRef.current = node.scrollTop;
+        return;
+      }
+      node.scrollTop += Math.max(gap * 0.3, 0.75);
+      lastTopRef.current = node.scrollTop;
+      scrollRafRef.current = requestAnimationFrame(step);
+    };
+    scrollRafRef.current = requestAnimationFrame(step);
+  };
 
   useEffect(() => {
     const node = scrollRef.current;
-    // 用户向上翻时不再被每个流式片段拽回底部。
-    if (node && followOutputRef.current) {
+    if (!node || !followOutputRef.current) return;
+    setShowJump(false);
+    // 首次挂载（含刷新恢复的历史）直接落底，不做长距离 glide。
+    if (!didInitScrollRef.current) {
+      didInitScrollRef.current = true;
       node.scrollTop = node.scrollHeight;
-      setShowJump(false);
-    }
-  }, [messages]);
-
-  const updateLast = (mutate: (msg: ChatMessage) => ChatMessage) => {
-    setMessages((prev) => {
-      if (prev.length === 0) return prev;
-      const copy = prev.slice();
-      copy[copy.length - 1] = mutate(copy[copy.length - 1]);
-      return copy;
-    });
-  };
-
-  const send = async () => {
-    const text = draft.trim();
-    if (!text || busy) return;
-    if (!project) {
-      setNotice("先选一个项目，对话要对着一个项目目录干活");
+      lastTopRef.current = node.scrollTop;
       return;
     }
-    setNotice("");
-    setDraft("");
+    pumpScroll();
+  }, [messages]);
+
+  // 卸载时停掉滚动循环与文本批处理定时器
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current != null) cancelAnimationFrame(scrollRafRef.current);
+      if (textTimerRef.current != null) window.clearTimeout(textTimerRef.current);
+    };
+  }, []);
+
+  const updateMessage = (messageId: string, mutate: (msg: ChatMessage) => ChatMessage) => {
+    setMessages((prev) => prev.map((msg) => (msg.id === messageId ? mutate(msg) : msg)));
+  };
+
+  // 把缓冲里的文本一次性提交；非 text 事件与回合收尾前先调用，保证事件顺序不乱。
+  const flushText = () => {
+    if (textTimerRef.current != null) {
+      window.clearTimeout(textTimerRef.current);
+      textTimerRef.current = null;
+    }
+    const buf = textBufRef.current;
+    textBufRef.current = null;
+    if (buf && buf.text) {
+      if (buf.field === "thinking") {
+        updateMessage(buf.id, (msg) => ({ ...msg, thinking: (msg.thinking ?? "") + buf.text }));
+      } else {
+        updateMessage(buf.id, (msg) => ({ ...msg, text: msg.text + buf.text }));
+      }
+    }
+  };
+
+  const queueText = (assistantId: string, piece: string, field: "text" | "thinking" = "text") => {
+    if (!piece) return;
+    if (!textBufRef.current || textBufRef.current.id !== assistantId || textBufRef.current.field !== field) {
+      // 正文与思考交替到达时先各自落账，再做多行连续思考的换行分隔。
+      flushText();
+      if (field === "thinking") piece = piece.replace(/^\n+/, "");
+      textBufRef.current = { id: assistantId, field, text: "" };
+    } else if (field === "thinking") {
+      piece = "\n" + piece.replace(/^\n+/, "");
+    }
+    textBufRef.current.text += piece;
+    if (textTimerRef.current == null) {
+      textTimerRef.current = window.setTimeout(flushText, 30);
+    }
+  };
+
+  const setQueueItems = (items: QueuedTurn[]) => {
+    queueRef.current = items;
+    setQueue(items);
+  };
+
+  const runTurn = async (item: QueuedTurn) => {
+    if (!project) return;
+    busyRef.current = true;
     setBusy(true);
+    setActiveMode(item.mode);
     setStopping(false);
-    const turnId = nextId();
-    activeTurnRef.current = turnId;
-    rememberActiveTurn(project, turnId);
+    activeTurnRef.current = item.turnId;
+    const assistantId = nextId();
+    activeAssistantRef.current = assistantId;
+    rememberActiveTurn(project, item.turnId, conversationId);
     followOutputRef.current = true;
     setShowJump(false);
-    const sentAttachments = attachments.map((a) => a.path);
-    const sentNames = attachments.map((a) => a.name);
-    setMessages((prev) => [
-      ...prev,
-      { id: nextId(), role: "user", text, tools: [], done: true, attachments: sentNames },
-      { id: nextId(), role: "assistant", text: "", tools: [], done: false },
-    ]);
-    setAttachments([]);
+    setMessages((prev) => {
+      const index = prev.findIndex((msg) => msg.id === item.userMessageId);
+      const assistant: ChatMessage = { id: assistantId, role: "assistant", text: "", tools: [], done: false, at: Date.now() };
+      if (index < 0) return [...prev, assistant];
+      const copy = prev.slice();
+      copy[index] = { ...copy[index], queued: false };
+      copy.splice(index + 1, 0, assistant);
+      return copy;
+    });
 
     let failure = "";
     let finished = false;
@@ -369,12 +491,13 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           project: project.data_dir,
-          turn_id: turnId,
-          text,
-          mode,
-          model: model || undefined,
-          permission_mode: permission || undefined,
-          attachments: sentAttachments,
+          turn_id: item.turnId,
+          text: item.text,
+          mode: item.mode,
+          model: item.model || undefined,
+          permission_mode: item.permission || undefined,
+          attachments: item.attachments,
+          conversation_id: conversationId || undefined,
         }),
       });
       if (!response.ok || !response.body) {
@@ -394,7 +517,7 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
         while (sep >= 0) {
           const block = buffer.slice(0, sep);
           buffer = buffer.slice(sep + 2);
-          handleBlock(block);
+          handleBlock(block, assistantId);
           sep = buffer.indexOf("\n\n");
         }
       }
@@ -402,7 +525,8 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
     } catch (err) {
       failure = err instanceof Error ? err.message : String(err);
     } finally {
-      updateLast((msg) => ({
+      flushText();
+      updateMessage(assistantId, (msg) => ({
         ...msg,
         done: true,
         tools: msg.tools.map((tool) =>
@@ -412,17 +536,73 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
         ),
         error: failure && !msg.cancelled ? failure : msg.error,
       }));
+      busyRef.current = false;
       setBusy(false);
+      setActiveMode(null);
       setStopping(false);
-      activeTurnRef.current = null;
+      if (activeAssistantRef.current === assistantId) activeAssistantRef.current = null;
+      if (activeTurnRef.current === item.turnId) activeTurnRef.current = null;
       // 流异常中断（含刷新卸载）时保留轮次记录，交给下一次挂载或 pagehide 去真正停止。
-      if (finished) forgetActiveTurn(project, turnId);
-      else rememberActiveTurn(project, turnId);
+      if (finished) forgetActiveTurn(project, item.turnId, conversationId);
+      else rememberActiveTurn(project, item.turnId, conversationId);
     }
+  };
+
+  const drainQueue = async () => {
+    if (busyRef.current) return;
+    const item = queueRef.current[0];
+    if (!item) return;
+    setQueueItems(queueRef.current.slice(1));
+    await runTurn(item);
+    if (queueRef.current.length > 0) void drainQueue();
+  };
+
+  // 刷新后继续处理刷新前已经排队的消息；先等页面挂载时的 stop 请求把旧轮次清掉。
+  useEffect(() => {
+    if (initial.queue.length === 0) return;
+    const timer = window.setTimeout(() => {
+      void drainQueue();
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const send = () => {
+    const text = draft.trim();
+    if (!text) return;
+    if (!project) {
+      setNotice("先选一个项目，对话要对着一个项目目录干活");
+      return;
+    }
+    setNotice("");
+    setDraft("");
+    // 首条消息回调：父层据此给会话命名；App 当前未传，可选链零副作用
+    if (messages.length === 0) onFirstMessage?.(text);
+    const userMessageId = nextId();
+    const sentAttachments = attachments.map((a) => a.path);
+    const sentNames = attachments.map((a) => a.name);
+    const item: QueuedTurn = {
+      turnId: nextId(),
+      userMessageId,
+      text,
+      mode,
+      model,
+      permission,
+      attachments: sentAttachments,
+      attachmentNames: sentNames,
+    };
+    const shouldQueue = busyRef.current || queueRef.current.length > 0;
+    setMessages((prev) => [
+      ...prev,
+      { id: userMessageId, role: "user", text, tools: [], done: true, attachments: sentNames, queued: shouldQueue },
+    ]);
+    setAttachments([]);
+    setQueueItems([...queueRef.current, item]);
+    if (!busyRef.current) void drainQueue();
   };
 
   const stop = async () => {
     const turnId = activeTurnRef.current;
+    const assistantId = activeAssistantRef.current;
     if (!project || !turnId || stopping) return;
     setStopping(true);
     setNotice("");
@@ -430,27 +610,30 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
       const response = await fetch("/api/chat/stop", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project: project.data_dir, turn_id: turnId }),
+        body: JSON.stringify({ project: project.data_dir, turn_id: turnId, conversation_id: conversationId || undefined }),
       });
       if (!response.ok) {
         const detail = await response.text().catch(() => "");
         throw new Error(detail || `HTTP ${response.status}`);
       }
-      updateLast((msg) => ({
-        ...msg,
-        done: true,
-        cancelled: true,
-        tools: msg.tools.map((tool) =>
-          tool.status === "running" ? { ...tool, status: "cancelled" as ToolStatus } : tool,
-        ),
-      }));
+      if (assistantId) {
+        flushText();
+        updateMessage(assistantId, (msg) => ({
+          ...msg,
+          done: true,
+          cancelled: true,
+          tools: msg.tools.map((tool) =>
+            tool.status === "running" ? { ...tool, status: "cancelled" as ToolStatus } : tool,
+          ),
+        }));
+      }
     } catch (err) {
       setNotice(err instanceof Error ? err.message : String(err));
       setStopping(false);
     }
   };
 
-  const handleBlock = (block: string) => {
+  const handleBlock = (block: string, assistantId: string) => {
     let dataLines: string[] = [];
     for (const line of block.split("\n")) {
       if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
@@ -462,27 +645,34 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
     } catch {
       return;
     }
-    applyEvent(event);
+    applyEvent(event, assistantId);
   };
 
-  const applyEvent = (event: Record<string, unknown>) => {
+  const applyEvent = (event: Record<string, unknown>, assistantId: string) => {
     const type = event.type as string;
     if (type === "text") {
-      const piece = (event.text as string) ?? "";
-      updateLast((msg) => ({ ...msg, text: msg.text + piece }));
-    } else if (type === "tool_call") {
+      queueText(assistantId, (event.text as string) ?? "");
+      return;
+    }
+    if (type === "thinking") {
+      queueText(assistantId, (event.text as string) ?? "", "thinking");
+      return;
+    }
+    // 非文本事件先把攒着的文本落账，保证「文本 → 工具卡」的先后顺序不乱
+    flushText();
+    if (type === "tool_call") {
       const card: ToolCard = {
         callId: String(event.callId ?? nextId()),
         tool: String(event.tool ?? "tool"),
         input: event.input,
         status: "running",
       };
-      updateLast((msg) => ({ ...msg, tools: [...msg.tools, card] }));
+      updateMessage(assistantId, (msg) => ({ ...msg, tools: [...msg.tools, card] }));
     } else if (type === "tool_result") {
       const callId = String(event.callId ?? "");
       const ok = (event.status as string) !== "error";
       const result = typeof event.result === "string" ? event.result : JSON.stringify(event.result ?? "");
-      updateLast((msg) => ({
+      updateMessage(assistantId, (msg) => ({
         ...msg,
         tools: msg.tools.map((tool) =>
           tool.callId === callId ? { ...tool, status: ok ? "completed" : "error", result } : tool,
@@ -491,11 +681,11 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
     } else if (type === "cards") {
       const cards = parseDispatchCards(event.cards);
       const message = typeof event.message === "string" ? event.message : "";
-      updateLast((msg) => ({ ...msg, cards, text: msg.text || message }));
+      updateMessage(assistantId, (msg) => ({ ...msg, cards, text: msg.text || message }));
     } else if (type === "error") {
-      updateLast((msg) => ({ ...msg, error: String(event.message ?? "出错了") }));
+      updateMessage(assistantId, (msg) => ({ ...msg, error: String(event.message ?? "出错了") }));
     } else if (type === "cancelled") {
-      updateLast((msg) => ({
+      updateMessage(assistantId, (msg) => ({
         ...msg,
         done: true,
         cancelled: true,
@@ -533,6 +723,8 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // 中文输入法用 Enter 确认候选词时不能当发送；keyCode 229 兼容旧浏览器。
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       void send();
@@ -547,30 +739,229 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
     );
   }
 
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "早上好" : hour < 18 ? "下午好" : "晚上好";
+
+  // composer 在空态与对话态各挂一次位置，内容只写一份
+  const composer = (
+    <div className="mx-auto w-full max-w-[760px]">
+      {notice && (
+        <div className="px-1 pb-2 text-[12px] text-rose-600 dark:text-rose-300">{notice}</div>
+      )}
+      {queue.length > 0 && (
+        <div className="mb-2 flex items-center gap-1.5 px-1 text-[12px] text-[color:var(--color-faint)]">
+          <span className="size-1.5 rounded-full bg-amber-500" />
+          队列中 {queue.length} 条，当前回答完成后依次发送
+        </div>
+      )}
+
+      {/* composer 卡：聚焦态由 .bl-composer 画发丝边提亮 + halo（STYLE.md「Focus」） */}
+      <div className="bl-composer overflow-hidden rounded-[16px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)]">
+        {attachments.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 border-b-[0.5px] border-[color:var(--color-edge)] px-3 pb-2.5 pt-3">
+            {attachments.map((att) => (
+              <span
+                key={att.path}
+                className="inline-flex items-center gap-1.5 rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] px-2 py-1 text-[12px] text-[color:var(--color-muted)]"
+              >
+                <span className="max-w-[180px] truncate">{att.name}</span>
+                <button
+                  type="button"
+                  onClick={() => setAttachments((prev) => prev.filter((a) => a.path !== att.path))}
+                  className="grid size-4 place-items-center rounded-full leading-none hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
+                  title="移除"
+                  aria-label={`移除附件 ${att.name}`}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        <textarea
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={onKeyDown}
+          aria-label="消息"
+          rows={1}
+          placeholder={busy
+            ? (activeMode === "dispatch" ? "正在拆解任务卡…可继续输入，加入队列等待派发" : "正在回答…可继续输入，加入队列等待发送")
+            : (mode === "dispatch" ? "描述要拆成任务卡的需求，Enter 派发，Shift+Enter 换行" : "输入消息，Enter 发送，Shift+Enter 换行")}
+          className="block max-h-[200px] min-h-[60px] w-full resize-none bg-transparent px-4 pb-2 pt-4 text-[14px] leading-6 text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)]"
+        />
+
+        {/* 底部托盘：附件 · 模式 · 模型 · 权限 …… 目录 …… 停止 / 发送 */}
+        <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
+          <input
+            ref={fileRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(e) => void uploadFiles(e.target.files)}
+          />
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={uploading}
+            title="添加附件（图片 / 文件）"
+            aria-label="添加附件"
+            className="grid size-7 shrink-0 place-items-center rounded-full border border-[color:var(--color-edge)] text-[15px] leading-none text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)] disabled:opacity-50"
+          >
+            ＋
+          </button>
+
+          {/* 模式：带底的分段组，选中项从画布上「剪」出来带发丝边 */}
+          <div className="inline-flex rounded-full bg-[color:var(--color-hover)] p-0.5">
+            {(["chat", "dispatch"] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => setMode(item)}
+                aria-pressed={mode === item}
+                className={cn(
+                  "rounded-full px-2.5 py-1 text-[12px] transition-colors",
+                  mode === item
+                    ? "bg-[color:var(--color-panel)] font-medium text-[color:var(--color-ink)] shadow-[0_0_0_0.5px_var(--color-edge)]"
+                    : "text-[color:var(--color-muted)] hover:text-[color:var(--color-ink)]",
+                )}
+              >
+                {item === "chat" ? "对话" : "派发任务"}
+              </button>
+            ))}
+          </div>
+
+          {mode === "chat" && (
+            <>
+              <label className="inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-[12px] text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)]">
+                <select
+                  aria-label="模型"
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  className="max-w-[160px] cursor-pointer bg-transparent text-[12px] text-[color:var(--color-ink)] outline-none"
+                >
+                  {(options?.models ?? (model ? [{ id: model, label: model, default: true }] : [])).map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-[12px] text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)]">
+                <select
+                  aria-label="权限模式"
+                  value={permission}
+                  onChange={(e) => setPermission(e.target.value)}
+                  className="cursor-pointer bg-transparent text-[12px] text-[color:var(--color-ink)] outline-none"
+                >
+                  {(options?.permission_modes ?? ["read-only", "workspace-write", "danger-full-access"]).map((m) => (
+                    <option key={m} value={m}>
+                      {PERMISSION_LABEL[m] ?? m}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
+
+          {/* 当前目录（只读展示，就是选中的项目仓库） */}
+          <span
+            className="ml-1 hidden min-w-0 flex-1 items-center gap-1 truncate px-1 font-mono text-[12px] text-[color:var(--color-faint)] sm:inline-flex"
+            title={project.path}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+            </svg>
+            <span className="truncate">{project.path}</span>
+          </span>
+
+          <div className="ml-auto flex items-center gap-1.5">
+            {busy && activeMode === "chat" && (
+              <Button variant="ghost" onClick={() => void stop()} disabled={stopping} aria-label="停止生成">
+                <span className="size-2 rounded-[2px] bg-current" aria-hidden />
+                {stopping ? "停止中…" : "停止生成"}
+              </Button>
+            )}
+            {busy && activeMode === "dispatch" && (
+              <span className="text-[12px] text-[color:var(--color-faint)]">拆解中…</span>
+            )}
+            {/* 主按钮走 pill（STYLE.md「Shapes」：CTA 用 pill） */}
+            <Button
+              variant="primary"
+              onClick={() => void send()}
+              disabled={!draft.trim()}
+              className="rounded-full px-4"
+            >
+              {busy ? "加入队列" : (mode === "dispatch" ? "派发" : "发送")}
+            </Button>
+          </div>
+        </div>
+
+        {mode === "dispatch" && (
+          <div className="border-t-[0.5px] border-[color:var(--color-edge)] px-4 py-2 text-[12px] text-[color:var(--color-faint)]">
+            只建任务卡，不会自动执行；需要另开 bitlink daemon
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  // 空态（STYLE.md「Home · Classic」）：serif 问候居中，composer 在滚动体垂直居中
+  if (messages.length === 0) {
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="flex min-h-full flex-col items-center justify-center gap-8 px-6 py-10">
+          <div className="bl-enter flex flex-col items-center gap-4 text-center">
+            <div className="grid size-10 place-items-center rounded-[12px] bg-[color:var(--color-accent)] text-[17px] font-bold text-[color:var(--color-accent-ink)]">
+              B
+            </div>
+            <h1 className="bl-serif m-0 text-[30px] leading-tight text-[color:var(--color-ink)]">{greeting}</h1>
+            <p className="m-0 max-w-[420px] text-[14px] leading-6 text-[color:var(--color-muted)]">
+              对着 <span className="font-medium text-[color:var(--color-ink)]">{project.name}</span> 聊点什么，agent 会在这个项目目录里读文件、跑命令。
+            </p>
+          </div>
+          <div className="w-full max-w-[760px]">{composer}</div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="relative min-h-0 flex-1">
         <div
           ref={scrollRef}
+          onWheel={(event) => {
+            // 向上滚轮立刻断开跟随，不等滚出 96px 判定带，避免和缓动贴底「拔河」
+            if (event.deltaY < 0) followOutputRef.current = false;
+          }}
+          onTouchStart={(event) => {
+            touchYRef.current = event.touches[0]?.clientY ?? null;
+          }}
+          onTouchMove={(event) => {
+            const y = event.touches[0]?.clientY;
+            if (y != null && touchYRef.current != null && y > touchYRef.current + 2) {
+              followOutputRef.current = false;
+            }
+            if (y != null) touchYRef.current = y;
+          }}
           onScroll={(event) => {
             const node = event.currentTarget;
-            const nearBottom = node.scrollHeight - node.scrollTop - node.clientHeight < 96;
-            followOutputRef.current = nearBottom;
+            const top = node.scrollTop;
+            const nearBottom = node.scrollHeight - top - node.clientHeight < 96;
             setShowJump(!nearBottom);
+            // 只在「人为向上」时断开跟随：rAF 贴底写入只会向下，不会误判；
+            // 内容收起导致 scrollTop 被浏览器钳回时仍在底部附近，也不误判。
+            if (nearBottom) {
+              followOutputRef.current = true;
+            } else if (top < lastTopRef.current - 1) {
+              followOutputRef.current = false;
+            }
+            lastTopRef.current = top;
           }}
-          className="h-full overflow-y-auto px-3 py-5 sm:px-4"
+          className="bl-transcript h-full overflow-y-auto px-4 pb-[calc(var(--bl-composer-fade-h)+24px)] pt-6"
         >
-          <div className="mx-auto flex max-w-[720px] flex-col gap-6">
-            {messages.length === 0 && (
-              <div className="mt-16 flex flex-col items-center gap-2 text-center">
-                <div className="grid size-11 place-items-center rounded-[14px] bg-[color:var(--color-accent-tint)] text-[18px] font-bold text-[color:var(--color-accent)] dark:bg-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)] dark:text-[#9bb6ff]">
-                  B
-                </div>
-                <p className="text-[13px] text-[color:var(--color-faint)]">
-                  对着 <span className="font-medium text-[color:var(--color-muted)]">{project.name}</span> 聊点什么，agent 会在这个项目目录里读文件、跑命令。
-                </p>
-              </div>
-            )}
+          <div className="mx-auto flex max-w-[760px] flex-col gap-7">
             {messages.map((msg) => <MessageRow key={msg.id} msg={msg} />)}
           </div>
         </div>
@@ -579,176 +970,21 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
             type="button"
             onClick={() => {
               followOutputRef.current = true;
-              const node = scrollRef.current;
-              if (node) node.scrollTop = node.scrollHeight;
               setShowJump(false);
+              pumpScroll();
             }}
-            className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-3 py-1.5 text-[12px] text-[color:var(--color-muted)] shadow-[0_2px_10px_rgba(20,20,19,0.10)] hover:text-[color:var(--color-ink)]"
+            className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-3 py-1.5 text-[12px] text-[color:var(--color-muted)] shadow-[0_2px_10px_rgba(20,20,19,0.10)] transition-colors hover:text-[color:var(--color-ink)]"
           >
             ↓ 回到最新
           </button>
         )}
       </div>
 
-      {notice && (
-        <div className="mx-auto w-full max-w-[720px] px-4 pb-1 text-[12px] text-rose-500">{notice}</div>
-      )}
-
-      {/* 输入区：底部不淡出，composer 卡片自持一块实体底板（STYLE.md「Bottom edge」） */}
-      <div className="shrink-0 px-4 pb-4 pt-2">
-        <div className="mx-auto max-w-[720px]">
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-0.5">
-              {(["chat", "dispatch"] as const).map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  onClick={() => setMode(item)}
-                  disabled={busy}
-                  aria-pressed={mode === item}
-                  className={cn(
-                    "rounded-[6px] px-2.5 py-1 text-[11px] transition-colors disabled:opacity-50",
-                    mode === item
-                      ? "bg-[color:var(--color-accent-tint)] font-medium text-[color:var(--color-accent)]"
-                      : "text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)]",
-                  )}
-                >
-                  {item === "chat" ? "对话" : "派发任务"}
-                </button>
-              ))}
-            </div>
-            {mode === "dispatch" && (
-              <span className="text-[11px] text-[color:var(--color-faint)]">
-                只建任务卡，不会自动执行；需要另开 bitlink daemon
-              </span>
-            )}
-          </div>
-          {attachments.length > 0 && (
-            <div className="mb-2 flex flex-wrap gap-1.5">
-              {attachments.map((att) => (
-                <span
-                  key={att.path}
-                  className="inline-flex items-center gap-1 rounded-full border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] px-2.5 py-1 text-[11px] text-[color:var(--color-muted)]"
-                >
-                  {att.name}
-                  <button
-                    type="button"
-                    onClick={() => setAttachments((prev) => prev.filter((a) => a.path !== att.path))}
-                    className="text-[color:var(--color-faint)] hover:text-rose-500"
-                    title="移除"
-                    aria-label={`移除附件 ${att.name}`}
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-
-          <div className="overflow-hidden rounded-[16px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] shadow-[0_2px_8px_rgba(20,20,19,0.06)] transition-shadow focus-within:border-[color:var(--color-accent)]/35 focus-within:shadow-[0_4px_18px_rgba(20,20,19,0.10),0_1px_3px_rgba(20,20,19,0.05)]">
-            <textarea
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={onKeyDown}
-              aria-label="消息"
-              rows={1}
-              placeholder={busy
-                ? (mode === "dispatch" ? "正在拆解任务卡…" : "正在生成…")
-                : (mode === "dispatch" ? "描述要拆成任务卡的需求，Enter 派发，Shift+Enter 换行" : "输入消息，Enter 发送，Shift+Enter 换行")}
-              className="max-h-[180px] min-h-[52px] w-full resize-none bg-transparent px-3.5 py-3 text-[13px] leading-6 text-[color:var(--color-ink)] outline-none"
-            />
-
-            <div className="flex flex-wrap items-center gap-1 border-t border-[color:var(--color-edge)] px-2 py-1.5">
-              {/* 附件 */}
-              <input
-                ref={fileRef}
-                type="file"
-                multiple
-                className="hidden"
-                onChange={(e) => void uploadFiles(e.target.files)}
-              />
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                disabled={uploading || busy}
-                title="添加附件（图片 / 文件）"
-                className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)] disabled:opacity-50"
-              >
-                <span className="text-[14px] leading-none">＋</span>
-                {uploading ? "上传中" : "附件"}
-              </button>
-
-              {mode === "chat" && (
-                <>
-                  {/* 模型 */}
-                  <label className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)]">
-                    <span className="text-[color:var(--color-faint)]">模型</span>
-                    <select
-                      value={model}
-                      onChange={(e) => setModel(e.target.value)}
-                      disabled={busy}
-                      className="max-w-[150px] cursor-pointer bg-transparent text-[12px] text-[color:var(--color-ink)] outline-none"
-                    >
-                      {(options?.models ?? (model ? [{ id: model, label: model, default: true }] : [])).map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  {/* 权限模式 */}
-                  <label className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)]">
-                    <span className="text-[color:var(--color-faint)]">权限</span>
-                    <select
-                      value={permission}
-                      onChange={(e) => setPermission(e.target.value)}
-                      disabled={busy}
-                      className="cursor-pointer bg-transparent text-[12px] text-[color:var(--color-ink)] outline-none"
-                    >
-                      {(options?.permission_modes ?? ["read-only", "workspace-write", "danger-full-access"]).map((m) => (
-                        <option key={m} value={m}>
-                          {PERMISSION_LABEL[m] ?? m}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </>
-              )}
-
-              {/* 当前目录（只读展示，就是选中的项目仓库） */}
-              <span
-                className="ml-1 hidden min-w-0 flex-1 items-center gap-1 truncate px-1 text-[11px] text-[color:var(--color-faint)] sm:inline-flex"
-                title={project.path}
-              >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
-                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                </svg>
-                <span className="truncate">{project.path}</span>
-              </span>
-
-              <div className="ml-auto">
-                {busy ? (
-                  mode === "dispatch" ? (
-                    <Button variant="default" disabled>
-                      拆解中…
-                    </Button>
-                  ) : (
-                    <Button variant="default" onClick={() => void stop()} disabled={stopping} aria-label="停止生成">
-                      <span className="size-2 rounded-[1px] bg-current" aria-hidden />
-                      {stopping ? "停止中…" : "停止生成"}
-                    </Button>
-                  )
-                ) : (
-                  <Button variant="primary" onClick={() => void send()} disabled={!draft.trim()}>
-                    {mode === "dispatch" ? "派发" : "发送"}
-                  </Button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      {/*
+        composer 座位：不透明 surface 横条，上沿压一条渐变带盖住滚出来的最后一行，
+        transcript 的底部留白 = 渐变带高度（STYLE.md「Bottom edge」）
+      */}
+      <div className="bl-composer-seat relative shrink-0 px-4 pb-4">{composer}</div>
     </div>
   );
 }
@@ -756,18 +992,18 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
 function DispatchCardList({ cards }: { cards: DispatchCard[] }) {
   return (
     <div className="flex flex-col gap-1.5 rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-2.5">
-      <div className="text-[11px] font-medium text-[color:var(--color-muted)]">
+      <div className="text-[12px] font-medium text-[color:var(--color-muted)]">
         本次派发 {cards.length} 张任务卡
       </div>
       {cards.map((card) => (
         <div key={card.id} className="rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2.5 py-2">
           <div className="flex items-start justify-between gap-2">
             <span className="text-[12px] font-medium leading-5 text-[color:var(--color-ink)]">{card.title}</span>
-            <span className="shrink-0 rounded-full bg-[color:var(--color-panel-2)] px-2 py-0.5 text-[10px] text-[color:var(--color-muted)]">
+            <span className="shrink-0 rounded-full bg-[color:var(--color-panel-2)] px-2 py-0.5 text-[11px] text-[color:var(--color-muted)]">
               {CARD_STATUS_LABEL[card.status] ?? card.status}
             </span>
           </div>
-          <div className="mt-0.5 font-mono text-[10px] text-[color:var(--color-faint)]">
+          <div className="mt-0.5 font-mono text-[11px] text-[color:var(--color-faint)]">
             {card.id}
             {card.blocked_by && card.blocked_by.length > 0 ? ` · 依赖 ${card.blocked_by.join(", ")}` : ""}
           </div>
@@ -777,45 +1013,57 @@ function DispatchCardList({ cards }: { cards: DispatchCard[] }) {
   );
 }
 
-function MessageRow({ msg }: { msg: ChatMessage }) {
+// memo：流式期间只有正在生成的那条消息对象换新，其余消息行整行跳过重渲染
+const MessageRow = memo(function MessageRow({ msg }: { msg: ChatMessage }) {
   if (msg.role === "user") {
     return (
-      <div className="flex flex-col items-end gap-1.5">
+      <div className="bl-enter flex flex-col items-end gap-1.5">
         {msg.attachments && msg.attachments.length > 0 && (
           <div className="flex flex-wrap justify-end gap-1">
             {msg.attachments.map((name) => (
               <span
                 key={name}
-                className="rounded-full border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] px-2.5 py-0.5 text-[11px] text-[color:var(--color-muted)]"
+                className="rounded-full border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2.5 py-0.5 text-[12px] text-[color:var(--color-muted)]"
               >
                 {name}
               </span>
             ))}
           </div>
         )}
-        {/* 读者气泡：DeepSeek 卡的 bubble 洗色，而非品牌实心（STYLE.md「Palette」） */}
-        <div className="max-w-[82%] whitespace-pre-wrap break-words rounded-[16px] rounded-br-[6px] bg-[color:var(--color-bubble)] px-3.5 py-2.5 text-[13px] leading-6 text-[color:var(--color-ink)]">
+        {/* 读者气泡：Claude 卡的暖灰 bubble，右上角收小做「指向」；助手消息不套气泡（STYLE.md「Palette」） */}
+        <div className="max-w-[78%] whitespace-pre-wrap break-words rounded-[16px] rounded-tr-[6px] bg-[color:var(--color-bubble)] px-3.5 py-2.5 text-[14px] leading-6 text-[color:var(--color-ink)]">
           {msg.text}
         </div>
+        {msg.queued && (
+          <div className="flex items-center gap-1 text-[12px] text-[color:var(--color-faint)]">
+            <span className="size-1.5 rounded-full bg-[color:var(--color-faint)]" />
+            排队中
+          </div>
+        )}
       </div>
     );
   }
+
+  // 还没有任何可读内容且本轮未结束：画等待行（只有思考草稿时也算有内容，不再画等待行）
+  const waiting = !msg.text && !msg.done && !msg.cards?.length && !msg.thinking;
+
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="bl-enter flex flex-col gap-3">
+      {msg.thinking && (
+        <ThinkingBlock
+          text={msg.thinking}
+          live={!msg.done && !msg.text && !(msg.cards && msg.cards.length > 0)}
+        />
+      )}
       {msg.tools.length > 0 && <ProcessGroup tools={msg.tools} />}
       {msg.text && (
-        <div className="text-[13px] leading-7 text-[color:var(--color-ink)]">
+        <div className="bl-fade-in text-[14px] leading-[1.75] text-[color:var(--color-ink)]">
           <Markdown text={msg.text} />
           {!msg.done && <span className="bl-caret" aria-hidden />}
         </div>
       )}
       {msg.cards && msg.cards.length > 0 && <DispatchCardList cards={msg.cards} />}
-      {!msg.text && !msg.done && msg.tools.length === 0 && !msg.cards?.length && (
-        <div className="flex items-center gap-1.5 text-[12px] text-[color:var(--color-faint)]">
-          <span className="size-1.5 animate-pulse rounded-full bg-[color:var(--color-accent)]" />
-          正在思考…
-        </div>
-      )}
+      {waiting && <WaitingLine since={msg.at} />}
       {msg.cancelled && (
         <div className="text-[12px] text-[color:var(--color-muted)]">已停止生成</div>
       )}
@@ -829,14 +1077,99 @@ function MessageRow({ msg }: { msg: ChatMessage }) {
       )}
     </div>
   );
+});
+
+/** 回合时钟：从本轮开始计时，tabular 数字，本轮结束就不再渲染。 */
+function TurnClock({ since }: { since: number }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => tick((n) => n + 1), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const total = Math.max(0, Math.floor((Date.now() - since) / 1000));
+  const mm = String(Math.floor(total / 60)).padStart(2, "0");
+  const ss = String(total % 60).padStart(2, "0");
+  return (
+    <span className="font-mono text-[12px] tabular-nums text-[color:var(--color-faint)]">
+      {mm}:{ss}
+    </span>
+  );
 }
 
 /**
- * 过程行（STYLE.md「Process rows · Column」）：一组工具调用收成一张卡片，
- * 1px 描边 + 8px 圆角，每行 36px、12px 内缩，行间 0.5px 分隔线，行首无图标，
- * 行尾一个 chevron 表示可展开——比"每行一张独立卡片"更像 Claude Code。
+ * 等待行（STYLE.md「Waiting line」）：accent 点阵 + 高光带扫过的文案 + 回合时钟。
  */
-function ProcessGroup({ tools }: { tools: ToolCard[] }) {
+function WaitingLine({ since }: { since?: number }) {
+  return (
+    <div className="flex h-6 items-center gap-2 text-[12px]">
+      <span className="bl-dots" aria-hidden>
+        <span />
+        <span />
+        <span />
+      </span>
+      <span className="bl-shimmer-text">正在思考…</span>
+      {since !== undefined && <TurnClock since={since} />}
+    </div>
+  );
+}
+
+/**
+ * 思考草稿（dsh 的 thinking 事件）。Claude Code 的读法：正文还没出、本轮仍在生成时默认展开，
+ * 一旦开始写正文就自动收起只留一行摘要，想看可点开。留白紧一点，和过程行同一梯队，不抢正文。
+ */
+const ThinkingBlock = memo(function ThinkingBlock({ text, live }: { text: string; live: boolean }) {
+  const [open, setOpen] = useState(live);
+  useEffect(() => {
+    setOpen(live);
+  }, [live]);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className="-mx-1 flex h-6 items-center gap-2 rounded-[6px] px-1 text-left text-[12px] text-[color:var(--color-muted)] transition-colors hover:text-[color:var(--color-ink)]"
+      >
+        {live ? (
+          <span className="bl-dots" aria-hidden>
+            <span />
+            <span />
+            <span />
+          </span>
+        ) : (
+          <span className="size-1.5 rounded-full bg-[color:var(--color-faint)]" aria-hidden />
+        )}
+        <span className={cn(live && "bl-shimmer-text")}>{live ? "正在思考" : "思考过程"}</span>
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          className={cn("shrink-0 text-[color:var(--color-faint)] transition-transform duration-200", open && "rotate-90")}
+        >
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </button>
+      <div className="bl-collapse" data-open={open}>
+        <div className="bl-collapse-inner">
+          <div className="border-l-2 border-[color:var(--color-edge)] pl-3 text-[13px] leading-[1.7] whitespace-pre-wrap break-words text-[color:var(--color-muted)]">
+            {text}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+/**
+ * 过程行（STYLE.md「Process rows · Column」）：一组工具调用收成一张卡片，
+ * 1px 描边 + 8px 圆角，每行 36px、12px 内缩，行间 0.5px 分隔线，行首无图标。
+ * 计数行在卡外上方；整组跑完后默认收起，只留计数行（Claude Code 的读法）。
+ */
+const ProcessGroup = memo(function ProcessGroup({ tools }: { tools: ToolCard[] }) {
   const count = tools.length;
   const running = tools.filter((t) => t.status === "running").length;
   const failed = tools.filter((t) => t.status === "error").length;
@@ -852,40 +1185,69 @@ function ProcessGroup({ tools }: { tools: ToolCard[] }) {
           : interrupted > 0
             ? `已中断 · ${interrupted} 步未完成`
             : `处理完成 · ${count} 步`;
+
+  // 只在「忙/闲」切换时改默认开合，中途的手动开合不被覆盖
+  const idle = running === 0;
+  const [open, setOpen] = useState(!idle);
+  useEffect(() => {
+    setOpen(!idle);
+  }, [idle]);
+
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-1.5 text-[11px] text-[color:var(--color-faint)]">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className="-mx-1 flex h-6 items-center gap-2 rounded-[6px] px-1 text-left text-[12px] text-[color:var(--color-muted)] transition-colors hover:text-[color:var(--color-ink)]"
+      >
         {running > 0 ? (
-          <span className="size-1.5 animate-pulse rounded-full bg-amber-500" />
+          <span className="bl-dots" aria-hidden>
+            <span />
+            <span />
+            <span />
+          </span>
         ) : failed > 0 ? (
           <span className="size-1.5 rounded-full bg-rose-500" />
-        ) : cancelled > 0 || interrupted > 0 ? (
-          <span className="size-1.5 rounded-full bg-[color:var(--color-faint)]" />
-        ) : (
-          <span className="size-1.5 rounded-full bg-emerald-500" />
-        )}
-        {header}
-      </div>
-      <div className="overflow-hidden rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)]">
-        {tools.map((tool, index) => (
-          <ToolRow key={tool.callId} tool={tool} first={index === 0} />
-        ))}
+        ) : null}
+        <span className={cn(running > 0 && "bl-shimmer-text")}>{header}</span>
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          className={cn("shrink-0 text-[color:var(--color-faint)] transition-transform duration-200", open && "rotate-90")}
+        >
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </button>
+      {/* 开合走 grid 行高过渡：收起不是瞬间卸载，而是一段时间内高度淡出到 0 */}
+      <div className="bl-collapse" data-open={open}>
+        <div className="bl-collapse-inner">
+          <div className="overflow-hidden rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)]">
+            {tools.map((tool, index) => (
+              <ToolRow key={tool.callId} tool={tool} first={index === 0} />
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );
-}
+});
 
-function ToolRow({ tool, first }: { tool: ToolCard; first: boolean }) {
+const ToolRow = memo(function ToolRow({ tool, first }: { tool: ToolCard; first: boolean }) {
   const [open, setOpen] = useState(false);
   const [showFull, setShowFull] = useState(false);
+  // 完成态不画点：只有进行中（accent 脉冲）与失败（rose）才有状态记号
   const dot =
     tool.status === "running"
-      ? "bg-amber-500 animate-pulse"
+      ? "bg-[color:var(--color-accent)] animate-pulse"
       : tool.status === "error"
         ? "bg-rose-500"
-        : tool.status === "cancelled" || tool.status === "interrupted"
-          ? "bg-[color:var(--color-faint)]"
-          : "bg-emerald-500";
+        : "bg-transparent";
   const verb =
     tool.status === "running"
       ? "正在"
@@ -898,56 +1260,64 @@ function ToolRow({ tool, first }: { tool: ToolCard; first: boolean }) {
             : "完成";
   const summary = toolSummary(tool.input);
   return (
-    <div className={first ? "" : "border-t-[0.5px] border-[color:var(--color-edge)]"}>
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        className="flex w-full items-center gap-2 px-3 text-left transition-colors hover:bg-[color:var(--color-hover)]"
-        style={{ height: 36 }}
-      >
-        <span className={cn("size-1.5 shrink-0 rounded-full", dot)} />
-        <span className="shrink-0 text-[12px] font-medium text-[color:var(--color-ink)]">
-          {verb} {toolTitle(tool.tool)}
-        </span>
-        {summary && (
-          <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-[color:var(--color-faint)]">
-            {summary}
-          </code>
-        )}
-        <svg
-          width="12"
-          height="12"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          className={cn("shrink-0 text-[color:var(--color-faint)] transition-transform", open && "rotate-90")}
+    // 新行挂载时从 0 高长出；key=callId + memo 保证已挂载的行不因流式更新重播动画
+    <div className="bl-row bl-row-in">
+      <div className={cn("bl-row-inner", !first && "border-t-[0.5px] border-[color:var(--color-edge)]")}>
+        <button
+          type="button"
+          onClick={() => setOpen((value) => !value)}
+          aria-expanded={open}
+          className="flex w-full items-center gap-2 px-3 text-left transition-colors hover:bg-[color:var(--color-hover)]"
+          style={{ height: 36 }}
         >
-          <path d="m9 6 6 6-6 6" />
-        </svg>
-      </button>
-      {open && (
-        <div className="px-3 pb-2.5">
+          <span className={cn("size-1.5 shrink-0 rounded-full", dot)} />
+          {/* 文案：动词 + 工具与目的；chevron 跟在文字后同色，展开时转向下 */}
+          <span className="shrink-0 text-[13px] text-[color:var(--color-ink)]">
+            {verb} {toolTitle(tool.tool)}
+          </span>
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            className={cn("shrink-0 text-[color:var(--color-ink)] opacity-60 transition-transform duration-200", open && "rotate-90")}
+          >
+            <path d="m9 6 6 6-6 6" />
+          </svg>
           {summary && (
-            <pre className="mb-1.5 overflow-x-auto whitespace-pre-wrap break-words rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-2 font-mono text-[11px] leading-5 text-[color:var(--color-muted)]">
+            <code className="min-w-0 flex-1 truncate font-mono text-[12px] text-[color:var(--color-faint)]">
               {summary}
-            </pre>
+            </code>
           )}
-          {tool.result !== undefined && (
-            <pre
-              onClick={() => setShowFull((v) => !v)}
-              title={showFull ? "点击收起" : "点击展开全部"}
-              className={cn(
-                "bl-code cursor-pointer p-2.5 whitespace-pre-wrap break-words",
-                showFull ? "max-h-none" : "max-h-[240px] overflow-auto",
+        </button>
+        {/* 详情在卡内该行下打开，开合走 grid 行高过渡 */}
+        <div className="bl-collapse" data-open={open}>
+          <div className="bl-collapse-inner">
+            <div className="px-3 pb-3">
+              {summary && (
+                <pre className="mb-1.5 overflow-x-auto whitespace-pre-wrap break-words rounded-[6px] bg-[color:var(--color-hover)] p-2 font-mono text-[12px] leading-5 text-[color:var(--color-muted)]">
+                  {summary}
+                </pre>
               )}
-            >
-              {tool.result || "(空)"}
-            </pre>
-          )}
+              {tool.result !== undefined && (
+                <pre
+                  onClick={() => setShowFull((v) => !v)}
+                  title={showFull ? "点击收起" : "点击展开全部"}
+                  className={cn(
+                    "bl-code cursor-pointer p-2.5 whitespace-pre-wrap break-words",
+                    showFull ? "max-h-none" : "max-h-[240px] overflow-auto",
+                  )}
+                >
+                  {tool.result || "(空)"}
+                </pre>
+              )}
+            </div>
+          </div>
         </div>
-      )}
+      </div>
     </div>
   );
-}
+});

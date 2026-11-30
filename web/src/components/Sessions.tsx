@@ -12,6 +12,7 @@ import {
 } from "../lib/api";
 import { Badge, type Tone } from "./ui/badge";
 import { Button } from "./ui/button";
+import { PipelineFlow, activityHeadline } from "./Pipeline";
 import { cn, formatTime } from "../lib/utils";
 
 const TASK_LABEL: Record<string, string> = {
@@ -123,7 +124,7 @@ function Section({
       <div className="mb-2 flex flex-wrap items-baseline gap-2 px-0.5">
         <h2 className="text-[13px] font-semibold text-[color:var(--color-ink)]">{title}</h2>
         <Badge tone="neutral">{count}</Badge>
-        <span className="text-[11px] text-[color:var(--color-faint)]">{hint}</span>
+        <span className="text-[12px] text-[color:var(--color-faint)]">{hint}</span>
       </div>
       {children}
     </section>
@@ -145,7 +146,7 @@ function StatCard({ label, value, hint }: { label: string; value: number | strin
         {value}
       </div>
       <div className="mt-1 text-[12px] text-[color:var(--color-muted)]">{label}</div>
-      <div className="mt-0.5 truncate text-[11px] text-[color:var(--color-faint)]" title={hint}>
+      <div className="mt-0.5 truncate text-[12px] text-[color:var(--color-faint)]" title={hint}>
         {hint}
       </div>
     </div>
@@ -176,7 +177,7 @@ function ConversationRow({
           <Badge tone={sourceTone}>{sourceLabel}</Badge>
           {active && <Badge tone="green">进行中</Badge>}
         </div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[color:var(--color-faint)]">
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[color:var(--color-faint)]">
           <span className="text-[color:var(--color-muted)]">{conversation.project_name || "未知项目"}</span>
           <span title={conversation.session_id || undefined}>
             session <code className="bl-inline-code">{shortId(conversation.session_id)}</code>
@@ -213,6 +214,7 @@ function ExecutionCard({
   const reviewing = execution.status === "review" || execution.phase === "reviewing";
   const tone = reviewing ? "violet" : TASK_TONE[execution.status] ?? "neutral";
   const label = reviewing ? "复审中" : TASK_LABEL[execution.status] ?? execution.status;
+  const activity = activityHeadline(execution.pipeline?.activity);
   return (
     <div className="flex flex-col rounded-[16px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-4">
       <div className="flex items-start gap-2">
@@ -220,7 +222,7 @@ function ExecutionCard({
           <div className="truncate text-[13px] font-semibold text-[color:var(--color-ink)]" title={execution.title}>
             {execution.title || execution.task_id}
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[color:var(--color-faint)]">
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[color:var(--color-faint)]">
             <span>{execution.project_name}</span>
             <span>·</span>
             <span>尝试 #{execution.attempt_no}</span>
@@ -231,7 +233,19 @@ function ExecutionCard({
         <Badge tone={tone}>{label}</Badge>
       </div>
 
-      <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-[11px]">
+      {/* 这张卡此刻走到哪一步、在做什么 */}
+      {execution.pipeline && (
+        <div className="mt-3 rounded-[10px] bg-[color:var(--color-panel-2)] px-2 pt-2.5 pb-2" data-testid="execution-pipeline">
+          <PipelineFlow pipeline={execution.pipeline} compact />
+          {activity && (
+            <p className="mt-1.5 truncate text-[12px] text-[color:var(--color-muted)]" title={activity}>
+              {activity}
+            </p>
+          )}
+        </div>
+      )}
+
+      <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-[12px]">
         <Metric label="已运行" value={formatElapsed(execution.elapsed_seconds)} />
         <Metric label="超时" value={formatElapsed(execution.timeout_seconds)} />
         <Metric
@@ -263,13 +277,13 @@ function ExecutionCard({
       </div>
 
       {execution.worktree_path && (
-        <div className="mt-3 truncate rounded-[8px] bg-[color:var(--color-panel-2)] px-2 py-1.5 text-[11px] text-[color:var(--color-muted)]" title={execution.worktree_path}>
+        <div className="mt-3 truncate rounded-[8px] bg-[color:var(--color-panel-2)] px-2 py-1.5 text-[12px] text-[color:var(--color-muted)]" title={execution.worktree_path}>
           worktree · {execution.worktree_path}
         </div>
       )}
 
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-[color:var(--color-edge)] pt-3">
-        <span className="text-[11px] text-[color:var(--color-faint)]">
+        <span className="text-[12px] text-[color:var(--color-faint)]">
           开始 {relativeTime(execution.started_at)}
         </span>
         <Button variant="ghost" onClick={() => onOpen(execution.project_path, execution.task_id)}>
@@ -299,7 +313,7 @@ function Metric({
       <div
         className={cn(
           "mt-0.5 truncate text-[12px] text-[color:var(--color-ink)]",
-          mono && "font-mono text-[11px]",
+          mono && "font-mono text-[12px]",
           tone === "amber" && "text-amber-700 dark:text-amber-300",
         )}
       >
@@ -330,20 +344,20 @@ function RecentRow({
           </span>
           <Badge tone={tone}>{TASK_LABEL[recent.status] ?? recent.status}</Badge>
         </div>
-        <div className="mt-0.5 truncate text-[11px] text-[color:var(--color-faint)]">
+        <div className="mt-0.5 truncate text-[12px] text-[color:var(--color-faint)]">
           {recent.project_name} · 尝试 #{recent.attempt_no} · 结束 {relativeTime(recent.ended_at)}
         </div>
       </div>
       <span className="hidden text-[12px] tabular-nums text-[color:var(--color-muted)] sm:inline">
         {formatElapsed(recent.duration_seconds)}
       </span>
-      <span className="hidden text-[11px] text-[color:var(--color-faint)] sm:inline">
+      <span className="hidden text-[12px] text-[color:var(--color-faint)] sm:inline">
         {recent.review_verdict ?? "—"}
       </span>
-      <span className="hidden min-w-0 truncate font-mono text-[11px] text-[color:var(--color-muted)] sm:inline" title={recent.exec_session_id ?? undefined}>
+      <span className="hidden min-w-0 truncate font-mono text-[12px] text-[color:var(--color-muted)] sm:inline" title={recent.exec_session_id ?? undefined}>
         exec {shortId(recent.exec_session_id, 8, 4)}
       </span>
-      <span className="hidden min-w-0 truncate font-mono text-[11px] text-[color:var(--color-muted)] sm:inline" title={recent.review_session_id ?? undefined}>
+      <span className="hidden min-w-0 truncate font-mono text-[12px] text-[color:var(--color-muted)] sm:inline" title={recent.review_session_id ?? undefined}>
         review {shortId(recent.review_session_id, 8, 4)}
       </span>
     </button>
@@ -367,7 +381,7 @@ function ManagerProjectRow({ project }: { project: ManagerProject }) {
           </Badge>
           {project.restart_count > 0 && <Badge tone="amber">重启 {project.restart_count}</Badge>}
         </div>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[color:var(--color-faint)]">
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-[color:var(--color-faint)]">
           <span>槽位 {used}/{total || "—"}</span>
           <span>待派发 {project.stats?.ready ?? 0}</span>
           <span>执行 {byStatus.running ?? 0}</span>
@@ -376,7 +390,7 @@ function ManagerProjectRow({ project }: { project: ManagerProject }) {
           <span>失败 {byStatus.failed ?? 0}</span>
         </div>
         {project.error && (
-          <div className="mt-1 truncate text-[11px] text-amber-700 dark:text-amber-300" title={project.error}>
+          <div className="mt-1 truncate text-[12px] text-amber-700 dark:text-amber-300" title={project.error}>
             {project.error}
           </div>
         )}
@@ -388,10 +402,10 @@ function ManagerProjectRow({ project }: { project: ManagerProject }) {
 function ManagerEventRow({ event }: { event: ManagerEvent }) {
   return (
     <div className="flex items-start gap-2 border-t border-[color:var(--color-edge)] px-4 py-2 first:border-t-0">
-      <span className="w-[62px] shrink-0 text-[11px] tabular-nums text-[color:var(--color-faint)]">
+      <span className="w-[62px] shrink-0 text-[12px] tabular-nums text-[color:var(--color-faint)]">
         {relativeTime(event.at)}
       </span>
-      <span className="min-w-0 flex-1 text-[11px] leading-5 text-[color:var(--color-muted)]">
+      <span className="min-w-0 flex-1 text-[12px] leading-5 text-[color:var(--color-muted)]">
         {event.message}
         {event.project_name ? (
           <span className="text-[color:var(--color-faint)]"> · {event.project_name}</span>
@@ -420,12 +434,12 @@ function ManagerSection({ manager }: { manager: ManagerSnapshot }) {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
           <Badge tone={stateTone}>{stateLabel}</Badge>
           {manager.running && manager.pid ? (
-            <span className="text-[11px] text-[color:var(--color-muted)]">PID {manager.pid}</span>
+            <span className="text-[12px] text-[color:var(--color-muted)]">PID {manager.pid}</span>
           ) : null}
-          <span className="text-[11px] text-[color:var(--color-faint)]">
+          <span className="text-[12px] text-[color:var(--color-faint)]">
             巡检间隔 {manager.interval_seconds}s · 心跳 {relativeTime(manager.last_heartbeat)}
           </span>
-          <span className="text-[11px] text-[color:var(--color-muted)]">
+          <span className="text-[12px] text-[color:var(--color-muted)]">
             槽位 {manager.totals.active_slots}/{manager.totals.concurrency || "—"} · 待派发{" "}
             {manager.totals.ready_tasks} · 执行 {manager.totals.running_tasks} · 复审{" "}
             {manager.totals.review_tasks} · 失败 {manager.totals.failed_tasks}
@@ -443,7 +457,7 @@ function ManagerSection({ manager }: { manager: ManagerSnapshot }) {
         )}
         {events.length > 0 && (
           <>
-            <div className="border-t border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] px-4 py-2 text-[11px] font-medium text-[color:var(--color-muted)]">
+            <div className="border-t border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] px-4 py-2 text-[12px] font-medium text-[color:var(--color-muted)]">
               最近巡检事件
             </div>
             {events.map((event, index) => (
@@ -482,7 +496,7 @@ export function SessionsPage({
             常驻对话与任务执行会话，一屏看到谁在持续接活、谁在跑代码。
           </p>
         </div>
-        <div className="flex items-center gap-2 text-[11px] text-[color:var(--color-faint)]">
+        <div className="flex items-center gap-2 text-[12px] text-[color:var(--color-faint)]">
           <span>快照 {snapshot.generated_at ? formatTime(snapshot.generated_at) : "—"}</span>
           <Badge tone={state === "live" ? "green" : state === "offline" ? "red" : "amber"}>
             {state === "live" ? "实时" : state === "offline" ? "离线" : "连接中"}

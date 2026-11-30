@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     last_cwd TEXT,
     label TEXT,
     source TEXT NOT NULL DEFAULT 'hub',
+    conversation_id TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     last_used_at TEXT NOT NULL
 );
@@ -92,10 +93,13 @@ def _connect(path):
 
 
 def _migrate_conversations(conn):
-    """旧库补 source 列：区分中枢 /say 会话与对话页的 dsh 会话。"""
+    """旧库补 source / conversation_id 列：区分中枢 /say 会话与对话页的 dsh 会话，
+    并让同一项目的多个指挥会话各自保留上下文。"""
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(conversations)").fetchall()}
     if "source" not in columns:
         conn.execute("ALTER TABLE conversations ADD COLUMN source TEXT NOT NULL DEFAULT 'hub'")
+    if "conversation_id" not in columns:
+        conn.execute("ALTER TABLE conversations ADD COLUMN conversation_id TEXT NOT NULL DEFAULT ''")
 
 
 def scan_projects(home=None):
@@ -344,16 +348,17 @@ class HubStore:
 
     # --- conversations --------------------------------------------------
 
-    def upsert_conversation(self, session_id, project_path, last_cwd, label, source="hub"):
+    def upsert_conversation(self, session_id, project_path, last_cwd, label, source="hub", conversation_id=""):
         timestamp = db.now_iso()
         with self._lock:
             self.conn.execute(
                 "INSERT INTO conversations(session_id, project_path, last_cwd, label, source, "
-                "created_at, last_used_at) VALUES(?, ?, ?, ?, ?, ?, ?) "
+                "conversation_id, created_at, last_used_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(session_id) DO UPDATE SET last_cwd = excluded.last_cwd, "
                 "last_used_at = excluded.last_used_at, label = COALESCE(conversations.label, excluded.label), "
-                "source = COALESCE(conversations.source, excluded.source)",
-                (session_id, project_path, last_cwd, label, source, timestamp, timestamp),
+                "source = COALESCE(conversations.source, excluded.source), "
+                "conversation_id = excluded.conversation_id",
+                (session_id, project_path, last_cwd, label, source, conversation_id or "", timestamp, timestamp),
             )
 
     def get_conversation(self, session_id):

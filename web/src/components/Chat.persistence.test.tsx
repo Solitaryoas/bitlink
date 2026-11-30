@@ -89,6 +89,10 @@ describe("Chat 刷新连续性", () => {
     expect(screen.getByText("部分输出")).not.toBeNull();
     expect(screen.getByText("页面刷新，输出未完整接收")).not.toBeNull();
     expect(screen.getByText("已中断 · 1 步未完成")).not.toBeNull();
+    // 整组已停 → 过程卡默认收起，计数行可点开
+    const group = screen.getByRole("button", { name: "已中断 · 1 步未完成" });
+    expect(group.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(group);
     expect(screen.getByText("中断 运行命令")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "停止生成" })).toBeNull();
     expect(screen.getByRole("button", { name: "发送" })).not.toBeNull();

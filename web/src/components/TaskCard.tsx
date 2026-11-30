@@ -1,6 +1,7 @@
 import type { Task, TaskStatus } from "../lib/api";
 import type { Tone } from "./ui/badge";
 import { Badge } from "./ui/badge";
+import { PipelineFlow, activityHeadline } from "./Pipeline";
 import { formatTime, parseBlockedBy } from "../lib/utils";
 
 export const STATUS_META: Record<TaskStatus, { label: string; tone: Tone; dot: string }> = {
@@ -40,6 +41,9 @@ export function TaskCard({
 }) {
   const dependencies = parseBlockedBy(task.blocked_by);
   const priority = task.priority ?? 0;
+  const currentStage = task.pipeline?.stages.find((stage) => stage.key === task.pipeline?.current);
+  const headline =
+    currentStage?.state === "active" ? activityHeadline(task.pipeline?.activity) : "";
   return (
     <button
       type="button"
@@ -81,6 +85,21 @@ export function TaskCard({
         )}
       </div>
 
+      {/* 执行中 / 复审中的卡直接在看板上亮出走到哪一步、此刻在做什么 */}
+      {task.pipeline && (
+        <div
+          className="mt-2.5 rounded-[8px] bg-[color:var(--color-panel-2)] px-1.5 pt-2 pb-1.5"
+          data-testid="card-pipeline"
+        >
+          <PipelineFlow pipeline={task.pipeline} compact />
+          {headline && (
+            <p className="mt-1 truncate text-[12px] text-[color:var(--color-muted)]" title={headline}>
+              {headline}
+            </p>
+          )}
+        </div>
+      )}
+
       {task.last_summary && (
         <p className="mt-2 line-clamp-2 text-[12px] leading-4 text-[color:var(--color-muted)]">
           {task.last_summary}
@@ -90,7 +109,7 @@ export function TaskCard({
         <p className="mt-1 line-clamp-2 text-[12px] leading-4 text-amber-700 dark:text-amber-300/80">{task.block_reason}</p>
       )}
 
-      <div className="mt-2.5 flex items-center justify-between text-[11px] text-[color:var(--color-faint)]">
+      <div className="mt-2.5 flex items-center justify-between text-[12px] text-[color:var(--color-faint)]">
         <code className="truncate font-mono">{task.id.slice(0, 10)}</code>
         <span>{formatTime(task.updated_at)}</span>
       </div>

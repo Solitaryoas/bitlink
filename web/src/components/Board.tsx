@@ -103,7 +103,8 @@ export function Board({
               onDrop={(event) => onDropTo(status, event)}
               className={[
                 // 列本身无底板、无描边（HiFox 风格），只保留 24px 列头。
-                "flex h-full w-[340px] shrink-0 flex-col rounded-lg transition-colors",
+                // 手机上 340px 会超出内容区，按可用宽度收窄，避免卡片右侧被裁掉。
+                "flex h-full w-[340px] max-w-[calc(100vw-88px)] shrink-0 flex-col rounded-lg transition-colors",
                 dragOver === status
                   ? isCancelTarget
                     ? "bg-[color:var(--color-accent-tint)] ring-1 ring-[color:var(--color-accent)]/40 dark:bg-[color:color-mix(in_srgb,var(--color-accent)_15%,transparent)]"
@@ -136,8 +137,8 @@ export function Board({
       </div>
 
       {collapsed.length > 0 && (
-        <aside className="w-[200px] shrink-0">
-          <div className="mb-1.5 px-1 text-[11px] font-medium uppercase tracking-wide text-[color:var(--color-faint)]">
+        <aside className="hidden w-[180px] shrink-0 sm:block">
+          <div className="mb-1.5 px-1 text-[12px] font-medium uppercase tracking-wide text-[color:var(--color-faint)]">
             折叠的列
           </div>
           <ul className="space-y-1">

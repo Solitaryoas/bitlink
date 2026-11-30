@@ -126,7 +126,7 @@ export function SearchPalette({
             placeholder="搜索任务标题…"
             className="w-full bg-transparent text-[14px] text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)]"
           />
-          <kbd className="rounded border border-[color:var(--color-edge)] px-1.5 py-0.5 text-[11px] text-[color:var(--color-faint)]">
+          <kbd className="rounded border border-[color:var(--color-edge)] px-1.5 py-0.5 text-[12px] text-[color:var(--color-faint)]">
             Esc
           </kbd>
         </div>
@@ -150,7 +150,7 @@ export function SearchPalette({
                   ].join(" ")}
                 >
                   <span className="min-w-0 flex-1 truncate">{task.title}</span>
-                  <span className="shrink-0 text-[11px] text-[color:var(--color-faint)]">
+                  <span className="shrink-0 text-[12px] text-[color:var(--color-faint)]">
                     {project.name}
                   </span>
                 </button>

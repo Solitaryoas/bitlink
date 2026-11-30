@@ -563,3 +563,132 @@ OK (skipped=1)
 
 - 后端：`PYTHONUTF8=1 PYTHONPATH=".;tests" python3 -m unittest discover -s tests -t .` → `Ran 431 tests in 176.547s / OK (skipped=1)`。
 - 前端：`cd web && pnpm test -- --run` → `8 passed` 文件、`34 passed` 条；`pnpm build`（`tsc -b` + `vite build`）成功，产物 `web/dist/assets/index-D4-sjMKC.js`（339.33 kB）、`index-90S6c9gK.css`（38.62 kB）。
+
+## AC43 常驻会话消息队列（2026-11-30）
+
+### 用例映射
+
+| 目标 | 用例 | 回归点 |
+| --- | --- | --- |
+| 当前回答未结束时继续发送，消息进入队列 | `web/src/components/Chat.test.tsx::Chat 消息队列::当前回答未结束时发送的消息进入队列，等回答完成后再按顺序发送` | 首轮流未关闭时 `/api/chat` 只调用 1 次；第二条用户消息显示「排队中」，队列提示「队列中 1 条」 |
+| 当前回答完成后按发送顺序自动发送 | 同上 | 关闭首轮流后自动发出第二条，`payloads[1].text` 为「第二条」，第二条助手内容正常渲染，排队标记消失 |
+
+### 实现边界
+
+- 队列在对话页前端按项目维护：发送时冻结当时的模式、模型、权限与附件；当前轮次结束后按 FIFO 依次调用 `/api/chat`，不会并发向同一 dsh 会话发起两个轮次。
+- 队列随消息一起写入 `bitlink.chat.v1:<data_dir>` localStorage；刷新后先按既有逻辑停止旧轮次，再继续处理队列；`busy` 不再阻止输入和发送，输入框保持可用。
+- 本次未改变后端 `/api/chat` 协议；后端仍以 SSE 逐事件返回，前端通过 `assistant message id` 更新当前轮次，避免队列中后续用户消息导致流式文本写错气泡。
+
+### 计数与构建
+
+- 前端：`cd web && pnpm test -- --run` → `8 passed` 文件、`35 passed` 条（新增 1 条队列用例）；`pnpm build`（`tsc -b` + `vite build`）成功，产物 `web/dist/assets/index-C2NysuLy.js`（341.35 kB）、`index-90S6c9gK.css`（38.62 kB）。
+
+## AC44 任务流水线与详情实时日志（2026-11-30）
+
+### 用例映射
+
+| 目标 | 用例 | 回归点 |
+| --- | --- | --- |
+| 日志解析：条目配对、进行中、退出码、截断 | `tests/unit/test_pipeline.py::ReadLogTest`（7 条） | `item.started` / `item.completed` 按 `item.id` 配对；PowerShell `-Command` 包装被剥掉；只保留最近 200 条并标 `truncated`；文件不存在返回 `None` |
+| 五个阶段的状态判定 | `tests/unit/test_pipeline.py::BuildTest`（7 条） | ready 卡停在排队；running 卡执行进行中且带 `in_progress`；复审进行中时提交仍是 `pending` 而不是 `skipped`；执行失败后复审、提交 `skipped`；静态闸门直接到提交；blocked 卡停在排队并带 `block_reason`；已取消全 `skipped` |
+| 重试卡按最新一次尝试判定 | `tests/unit/test_pipeline.py::LoadTest` | `attempt_no=2`；排队结束时间取 `attempts.started_at`，不被第一次 `claimed` 事件带偏 |
+| 详情与实时快照带流水线 | `tests/unit/test_server.py::test_task_detail_includes_pipeline`、`::test_task_live_returns_task_events_and_pipeline_together` | `/live` 一次返回 `task`、`events`、`pipeline`、`generated_at`；完整版带 `activity.log` 与进行中的条目 |
+| 实时快照的错误码 | `tests/unit/test_server.py::test_task_live_requires_known_project_and_known_task` | 缺 `project` 回 400 `project.required`；卡不存在回 404 `tasks.not_found` |
+| 看板与会话页只给执行中的卡带精简流水线 | `tests/unit/test_server.py::test_running_card_carries_compact_pipeline_in_board_and_sessions` | 卡片上有 `current=exec` 与 `in_progress`，但没有整份日志 |
+| 流水线各状态的画法 | `web/src/components/Pipeline.test.tsx::PipelineFlow`（3 条） | 五个阶段各带可读状态；进行中的节点带 `bl-pulse`；失败 `×`、不经过为虚线；精简视图不显示用时；无数据时不画 |
+| 执行日志列表 | `web/src/components/Pipeline.test.tsx::ActivityFeed`（3 条） | 命令 / 改动 / 回复按时间排列；进行中的条目带「实时」与高亮；非零退出码显示 `exit N`；复审阶段标题切换；空日志有占位说明 |
+| 卡片与会话页的精简流水线 | `web/src/components/Pipeline.test.tsx::TaskCard 流水线`、`web/src/components/Sessions.test.tsx::正在执行的卡带上流水线` | 执行中的卡显示当前阶段与动作，未入队的卡不画 |
+| 详情实时更新 | `web/src/components/TaskDetail.test.tsx`（2 条） | 打开即显示流水线、当前动作与日志；卡片跑完后不刷新页面，下一个轮询周期内流水线、状态、事件一起变化；`/live` 不可用时退回一次性详情并显示「实时更新不可用」 |
+
+### 实现边界
+
+- `bitlink/pipeline.py` 只读：全部结论来自 `tasks` / `attempts` / `events` 表与 `attempts/<task>/<n>/` 下已有文件的时间，不写库、不改 daemon。
+- 看板快照（`/api/board`、`/api/sessions`）只给 `running` / `review` 的卡附精简流水线，且去掉阶段用时与日志条目，避免快照体积随日志增长。
+- 详情页用 `/api/tasks/<id>/live` 轮询：执行 / 复审中 1.5 秒，其余 6 秒；失败时放慢到 5 秒并标记离线。打开时的一次性详情与事件仍保留，作为第一帧与旧后端的兜底。
+- 日志只保留最近 200 条、单文件最多读 8 MB、每条文本截到 400 字；超出部分界面标注「只显示最近 200 条」。
+
+### 计数与构建
+
+- 后端：`PYTHONUTF8=1 PYTHONPATH=".;tests" python3 -m unittest discover -s tests -t .` → `Ran 446 tests in 187.992s`、`OK (skipped=1)`（新增 `test_pipeline.py` 11 条、`test_server.py` 4 条）。
+- 前端：`cd web && pnpm test -- --run` → `10 passed` 文件、`46 passed` 条（新增 `Pipeline.test.tsx` 8 条、`TaskDetail.test.tsx` 2 条、`Sessions.test.tsx` 1 条）；`pnpm build` 成功，产物 `web/dist/assets/index-Co7BTOQQ.js`（352.23 kB）、`index-DS1CSOIG.css`（40.99 kB）。
+- 真实库冒烟（8788）：`/api/board` 12 张卡；`/live` 对已完成的 `0e0fdd8a` 返回 90 条日志、3 条状态事件（`claimed` / `approve` / `done_transition_missed`）。
+
+## AC45 对话页与全站视觉切到 Claude 卡（2026-11-30）
+
+视觉改动，不动后端与对话逻辑。令牌层由 DeepSeek 卡换成 dsh-claude-style 的 Claude 卡（accent #d97757、暖灰、浅画布 #ffffff / 深画布 #191919），其余页面靠令牌联动换色。
+
+### 改动点
+
+- `web/src/index.css` 重写令牌：surface / panel / edge / ink / accent / hover / bubble / code / focus-ring / link 全套浅暗两色；新增 `.bl-enter`、`.bl-dots`、`.bl-shimmer-text`、`.bl-open`、`.bl-composer-seat`、`.bl-composer`，`prefers-reduced-motion` 下动效归零。
+- 对话页：空态改为 serif 问候 + 品牌标 + 垂直居中的 composer；消息列宽 760px；等待行带三点 loader 与回合时钟；过程卡跑完默认收起、进行中展开，行高 36px、行间 0.5px 分隔；composer 底部托盘改为 pill 分段组 + 模型 / 权限 / 目录；输入框上方叠 48px 渐变带。
+- 壳层：图标轨、项目侧栏、徽章去掉暗色下的 accent hack，选中态改 hover-plate 洗色；主按钮 focus 描边改 focus-ring；markdown 链接改中性蓝。
+- 测试：`Chat.persistence.test.tsx` 的「刷新前未完成的输出恢复为中断」改为先展开过程卡再断言行可见（过程卡默认收起后行不在首屏）。
+
+### 计数与视觉核对
+
+- `cd web && npx tsc -b` → 0 错；`npx vitest run` → `10 passed` 文件、`46 passed` 条（含 AC43 的对话队列用例与 AC44 的流水线用例）；`npx vite build --outDir dist` 成功。
+- headless Chrome + CDP 对 8788 逐页截图：看板、对话空态、对话有消息、过程卡展开、手机宽 390、任务详情、会话页，浅暗两色各一张，共 14 张。截图脚本与产物放在仓库外的 `%LOCALAPPDATA%\Temp\bl-ui-shots\`，不进仓库。
+
+## AC46 多指挥会话与执行流水线侧边栏（2026-11-30）
+
+按项目开多条指挥会话（各自独立 dsh 上下文），并在看板右侧加「执行流水线」侧边栏，显示当前项目有几张卡在跑、每张卡走到哪一步、由哪个 agent/模型在处理该步。
+
+### 改动点
+
+- `bitlink/hub.py`：`conversations` 表加 `conversation_id` 列（旧库自动补列默认 `""`）；`upsert_conversation` 写入并按 `ON CONFLICT` 更新；`list_conversations` 返回 `conversation_id`。
+- `bitlink/server.py`：`/api/chat`、`/api/chat/stop` 接受可选 `conversation_id`；会话缓存键改为 `(conversation_key(cwd), conversation_id)`；重启恢复按 `(项目, 会话)` 分别恢复；非字符串 `conversation_id` 返回 400。
+- `bitlink/pipeline.py`：每阶段附 `agent` / `model`（读 `config.json` 的 `exec.model` / `review.model`；静态闸门与确定性步骤 `model=null`），看板/session 的精简 pipeline 也保留。
+- 前端：新增 `web/src/components/ChatWorkspace.tsx`（会话下拉切换、新建、重命名、删除，按 (项目, 会话) 分键持久化，默认会话向后兼容）；`web/src/components/PipelineSidebar.tsx`（在跑卡数 + 每卡 compact 流水线 + 当前阶段与 agent/模型 + 正在做什么）；`Chat.tsx` 接受 `conversationId` 并在 `/api/chat`、`/api/chat/stop`、pagehide stop 带上；`App.tsx` 用 `ChatWorkspace` 替换单 `Chat` 并在看板右侧挂 `PipelineSidebar`（`lg` 及以上可见）；`lib/api.ts` 的 `PipelineStage` 加 `agent?` / `model?`。
+
+### 用例映射
+
+- 后端：`test_pipeline.py` 新增 `test_stages_carry_agent_and_model_from_config`、`test_static_gate_review_has_no_model`、`test_missing_config_leaves_llm_model_none`；`test_server.py` 新增 `test_chat_sessions_restore_per_conversation`、`test_conversations_keep_separate_sessions`、`test_chat_rejects_non_string_conversation_id`，并把恢复测试改成 `(项目, "")` 的 tuple 键。
+- 前端：新增 `ChatWorkspace.test.tsx` 4 条（新建/切换/重命名/删除会话、默认会话不可删、各自渲染独立 Chat）、`PipelineSidebar.test.tsx` 3 条（只列执行中/复审中的卡并显示数量、当前阶段与 agent/模型、空态）。
+
+### 计数与构建
+
+- 后端：`PYTHONUTF8=1 PYTHONPATH=".;tests" python3 -m unittest discover -s tests -t .` → `Ran 452 tests in 188.861s`、`OK (skipped=1)`。
+- 前端：`cd web && pnpm test -- --run` → `12 passed` 文件、`53 passed` 条；`pnpm build` 成功，产物 `web/dist/assets/index-Cb3J8uHT.js`（359.81 kB）、`index-2y9qztd8.css`（41.97 kB）。
+- 真实库冒烟（8788 重启后）：`/api/board` 两项目（yindesk-blog 4 卡、BitLink 12 卡，暂无 running/review）；`/api/tasks/0e0fdd8a…` 返回五阶段且每阶段带 `agent`（调度器 / git worktree / Codex / Codex 复审 / git），`model=null`（未显式配置）；`/api/tasks/0e0fdd8a…/live` 返回 `{events, pipeline, project, task, generated_at}`；`POST /api/chat` 带非字符串 `conversation_id` 返回 400。
+
+---
+
+## AC47 会话移入项目侧栏（2026-11-30）
+
+### 需求
+用户要求把「指挥会话」清单从对话页顶部下拉移到**每个项目的侧栏列表里**，整体交互参考 codex / 正经 agent（克制、沉浸、少 chrome）。参考 `frontend-skill`：布局优先于卡片、单一 accent、少 chrome。
+
+### 改动点
+
+- `web/src/components/conversations.ts`（新增）：会话清单读写（`ConversationMeta`、`conversationsKey` / `loadConversations` / `saveConversations` / `titleFromText` / `newConversationMeta`），localStorage 键 `bitlink.convs.v1:<data_dir>` 与 active 键 `bitlink.conv.active.v1:<data_dir>`，默认会话 id `""` 向后兼容。
+- `web/src/components/Sidebar.tsx`：项目行改为「点项目名选中并展开 / 收起」，展开后在该项目下面列出其指挥会话（缩进 + 左侧细线）；项目行右侧 hover 出现 ＋ 新建会话；会话行 hover 出现重命名/删除，双击重命名；删除时清理该会话的 messages/turn 存储。
+- `web/src/components/ChatWorkspace.tsx`：精简为「当前项目 + 当前会话」的对话本体，订阅 `bitlink:conversations` 与 `storage` 事件读取当前 active 会话并渲染 `<Chat key conversationId>`，首条消息自动给占位标题命名。
+- `web/src/App.tsx`：`expandedPath` / `convTick` 状态；侧栏传入 `expandedPath`、`onToggleExpand`、`activeConvId`、`onSelectConversation`（点会话即切项目、进对话页、展开该项目）、`onConversationsChange`；`selectProject` 同时展开项目。
+
+### 用例映射
+
+- 前端：`ChatWorkspace.test.tsx` 重写 4 条（默认会话渲染、跟随 active 会话、收到 `bitlink:conversations` 后切换、命名规则不覆盖用户命名）；新增 `Sidebar.test.tsx` 3 条（展开项目列出**全部已创建会话**并显示总数「指挥会话 · N」、当前会话带标记、点 ＋ 新建会话会写入并选中；未展开不显示会话列表）。
+
+### 计数与构建
+
+- 前端：`cd web && pnpm test -- --run` → `13 passed` 文件、`56 passed` 条；`pnpm build` 成功，产物 `web/dist/assets/index-CDn3uWJi.js`（365.81 kB）、`index-CzsBZM7V.css`（42.57 kB）。
+- 后端全量未改动（本轮仅前端），此前 `Ran 452 tests ... OK (skipped=1)` 仍成立。
+
+## AC48 侧栏文件夹式项目 + 指挥/执行会话两段（2026-11-30）
+
+### 需求
+用户要求侧栏：① 项目做成文件夹式，点开展开、再点收起（默认收起）；② 会话按两个工作区分段——「指挥会话工作区」与「执行会话工作区」；指挥会话按最近使用时间倒序、默认会话始终排最前。
+
+### 改动点
+
+- `web/src/components/Sidebar.tsx`：项目行加旋转箭头（`aria-expanded`）与文件夹图标，文件夹式展开/收起；展开后在项目下用两个分段按钮切换「指挥会话 / 执行会话」（各带数量）；指挥会话由 `chatConvs()` 排序——默认会话 `id=""` 恒在最前，其余按 `lastUsedAt` 倒序；执行会话来自 `execSessions` prop，项点开后经 `onOpenTask(projectPath, taskId)` 打开任务详情；导出 `ExecSession` 接口（含 `kind`/`attemptNo`）。
+- `web/src/components/execSessions.ts`（新增，改为服务端 recent 版）：`buildExecSessions(recent, projectPath)` 直接消费 `/api/sessions` 的 `recent`（服务端已按尝试聚合、最近在前），按 `task_id` 去重、可按项目过滤，产出 `ExecSession[]`。
+- `web/src/lib/api.ts`：`Attempt` 补 `exec_session_id`/`review_session_id`（后端 `task_detail` 用 `SELECT *` 本就带，仅类型缺失）；新增 `TaskDetailPayload`、`useTaskDetails`，并把 `useTaskDetail` 主体抽成 `useTaskDetailFetch` 复用。
+- `web/src/App.tsx`：接入 `useSessions(5000)`，`buildExecSessions(sessions.recent, expandedPath)` 按当前展开项目过滤后传给两处 `<Sidebar>`；新增 `onOpenTask` → `openSessionTask`。
+
+### 用例映射
+- 前端 `Sidebar.test.tsx` 扩为 7 条：未展开不显示会话；`aria-expanded` 反映开合；默认会话置顶且其余按最近使用倒序；当前会话标记；＋ 新建写入并选中；切到执行会话分类后列出并可 `onOpenTask`；执行会话空态。
+
+### 计数与构建
+- 前端：`cd web && pnpm test -- --run` → `13 passed` 文件、`60 passed` 条；`pnpm build` 成功，产物 `web/dist/assets/index-BDikyejN.js`（368.62 kB）、`index-CyAcWtvz.css`（42.77 kB）。
+- 后端本轮未改（`Ran 452 tests ... OK (skipped=1)` 仍成立）。

@@ -69,7 +69,7 @@ function TaskRow({
         </p>
       </button>
       <div className="flex shrink-0 items-center gap-2">
-        <span className="text-[11px] text-[color:var(--color-faint)]">{formatTime(task.updated_at)}</span>
+        <span className="text-[12px] text-[color:var(--color-faint)]">{formatTime(task.updated_at)}</span>
         {trailing}
       </div>
     </li>
@@ -182,7 +182,7 @@ export function Inbox({
                         event.stopPropagation();
                         snooze(task.id);
                       }}
-                      className="rounded px-1.5 py-0.5 text-[11px] text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
+                      className="rounded px-1.5 py-0.5 text-[12px] text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
                       title="稍后再说"
                     >
                       稍后
@@ -194,7 +194,7 @@ export function Inbox({
                         event.stopPropagation();
                         unsnooze(task.id);
                       }}
-                      className="rounded px-1.5 py-0.5 text-[11px] text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
+                      className="rounded px-1.5 py-0.5 text-[12px] text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
                       title="移回收件箱"
                     >
                       移回

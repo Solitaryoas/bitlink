@@ -16,6 +16,44 @@ describe("Markdown", () => {
     expect(container.querySelectorAll("ol li")).toHaveLength(2);
   });
 
+  it("把标题渲染为标题节点，不显示井号原文", () => {
+    const { container } = render(<Markdown text={"## 已验证可行的两条路"} />);
+    expect(container.querySelector("h2")?.textContent).toBe("已验证可行的两条路");
+    expect(screen.queryByText(/##/)).toBeNull();
+  });
+
+  it("缩进的围栏代码同样渲染为代码块", () => {
+    const { container } = render(
+      <Markdown text={"   ```powershell\n$env:BITLINK_HOME = \".bitlink\"\n   ```"} />,
+    );
+    expect(container.querySelector("pre[data-language='powershell']")?.textContent).toBe(
+      "$env:BITLINK_HOME = \".bitlink\"",
+    );
+    expect(screen.queryByText(/```/)).toBeNull();
+  });
+
+  it("支持表格与对齐标记", () => {
+    const { container } = render(
+      <Markdown text={"| 名称 | 数量 |\n| :--- | ---: |\n| 甲 | 1 |\n| 乙 | 2 |"} />,
+    );
+    expect(container.querySelectorAll("table th")).toHaveLength(2);
+    expect(container.querySelectorAll("table tbody td")).toHaveLength(4);
+    expect(screen.queryByText(/\|/)).toBeNull();
+  });
+
+  it("保留嵌套列表层级", () => {
+    const { container } = render(<Markdown text={"- 甲\n  - 甲一\n- 乙"} />);
+    const outer = container.querySelector("div > ul");
+    expect(outer?.children).toHaveLength(2);
+    expect(container.querySelectorAll("ul ul li")).toHaveLength(1);
+  });
+
+  it("段落软换行不产生强制换行", () => {
+    const { container } = render(<Markdown text={"第一行\n第二行"} />);
+    expect(container.querySelector("p")?.textContent).toBe("第一行第二行");
+    expect(container.querySelector("br")).toBeNull();
+  });
+
   it("支持粗体、行内代码和安全链接", () => {
     const { container } = render(
       <Markdown text={"请看 **结果** 和 `README.md`：[文档](https://example.com/docs)"} />,

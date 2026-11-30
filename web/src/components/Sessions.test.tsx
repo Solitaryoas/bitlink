@@ -53,6 +53,25 @@ vi.mock("../lib/api", () => ({
           review_log_size: null,
           last_event_at: "2026-11-29T08:00:00Z",
           last_event_age_seconds: 3,
+          pipeline: {
+            attempt_no: 1,
+            attempt_count: 1,
+            current: "review",
+            stages: [
+              { key: "queued", label: "排队", state: "done" },
+              { key: "worktree", label: "准备工作区", state: "done" },
+              { key: "exec", label: "执行", state: "done" },
+              { key: "review", label: "复审", state: "active" },
+              { key: "commit", label: "提交", state: "pending" },
+            ],
+            activity: {
+              source: "review",
+              counts: { command_execution: 2 },
+              in_progress: ["pnpm review"],
+              last_message: "",
+              last_command: "pnpm review",
+            },
+          },
         },
       ],
       recent: [
@@ -133,5 +152,16 @@ describe("SessionsPage", () => {
     expect(screen.getByText("exec-sessi…abcdef")).toBeTruthy();
     expect(screen.getAllByText("最近执行会话").length).toBeGreaterThan(0);
     expect(screen.getByText("旧任务")).toBeTruthy();
+  });
+
+  it("正在执行的卡带上流水线：走到复审，并显示此刻在做什么", () => {
+    render(
+      <SessionsPage onOpenConversation={vi.fn()} onOpenProject={vi.fn()} onOpenTask={vi.fn()} />,
+    );
+    const block = screen.getByTestId("execution-pipeline");
+    expect(block.textContent).toContain("复审");
+    expect(block.textContent).toContain("提交");
+    expect(block.textContent).toContain("pnpm review");
+    expect(block.querySelector(".bl-pulse")).toBeTruthy();
   });
 });

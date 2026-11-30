@@ -290,11 +290,25 @@ Python 侧唯一来源是 `bitlink/versions.py`；`versions.as_dict()` 给需要
 | `GET /api/events` | SSE，首帧即当前快照；内容有变化再推一份完整快照（`event: snapshot`），空闲时每 15 秒发 `: keep-alive` |
 | `GET /api/tasks/<id>?project=<path\|data_dir\|name>` | 单卡详情：`{project, task:{...,attempts[]}}`；缺 `project` 或识别不到回 400 `project.required`，卡不存在回 404 `tasks.not_found` |
 | `GET /api/tasks/<id>/events?project=<path\|data_dir\|name>` | 单卡事件流：`{events:[{id, at, actor, type, payload}]}`，按事件 id 升序；`payload` 已由 JSON 字符串解码为对象（解不出原样给字符串）；缺 `project` 回 400 `project.required`，卡不存在回 404 `tasks.not_found`，卡存在但无事件回 `{events: []}` |
+| `GET /api/tasks/<id>/live?project=…` | 单卡实时快照（2026-11-30，AC44）：`{project, task:{...,attempts[]}, events[], pipeline, generated_at}`，一次请求同时拿到任务、状态变化与流水线，供详情页轮询；`project` 取值与错误码同上一行 |
 
 JSON 细节：
 - `tasks[]` 是 `tasks` 表的整行加上 `last_summary`（最近一次有摘要的 attempt）与 `last_verdict`（最近一次复审结论）；旧库缺列时字段为空，不补默认值。
 - `stats` 与 `GET /api/stats`、`bitlink stats` 同一份实现（`dashboard.summary_stats`）。
 - 单个项目库不可读时该项目的 `error` 有值、`tasks` 为空，其余项目不受影响；接口仍是 200。
+- `GET /api/tasks/<id>` 自 2026-11-30 起额外带 `pipeline`（见下节）。
+
+### 任务流水线（2026-11-30，AC44）
+
+`bitlink/pipeline.py` 只读地把一张卡「从排队到提交」整理成五个阶段，不写库、不改 daemon：
+
+- 阶段固定为 `queued` 排队 → `worktree` 准备工作区 → `exec` 执行 → `review` 复审 → `commit` 提交；每个阶段 `state` ∈ `done` / `active` / `failed` / `skipped`（不经过，例如静态闸门没有复审会话、执行失败后不再复审）/ `pending`。
+- 时间与状态全部来自已有产物：排队 = `created_at` → 最近一次 attempt 的 `started_at`；准备工作区 = `attempts/<task>/<n>/events.jsonl` 的创建时间；执行 = `report.json` 的修改时间；复审 = `review.jsonl` 创建 → `attempts.ended_at`；提交 = `done` 事件。重试的卡按最新一次 attempt 判定，不会被第一次 `claimed` 事件带偏。
+- `activity` 是 agent 这一刻在做什么：解析执行日志（复审进行中则读 `review.jsonl`），`item.started` / `item.completed` 按 `item.id` 配对，给出 `in_progress`（进行中的条目，最多 3 条）、`last_command`、`last_message`、`counts`（命令 / 改动 / 思考 / 搜索各自完成数）。日志单次最多读 8 MB、保留最近 200 条，每条文本截到 400 字。
+- 出现位置：`GET /api/board` 与 `GET /api/sessions` 里**只有 `running` / `review` 的卡**带 `task.pipeline`，且是精简版（去掉阶段用时与日志条目，只留阶段状态、`current` 与「正在做什么」），避免看板快照随日志增长；`GET /api/tasks/<id>` 与 `/live` 给完整版（含 `activity.log`）。
+- 每个阶段自 2026-11-30 起带 `agent` / `model`（2026-11-30，AC45）：`queued`=调度器、`worktree`=git worktree、`exec`=Codex（模型取 `config.exec.model`，缺省为 `null` 表示用默认模型）、`review`=Codex 复审或静态闸门（静态闸门无模型）、`commit`=git；确定性步骤的 `model` 为 `null`。看板右侧「执行流水线」侧边栏据此显示每张在跑的卡当前阶段与处理它的 agent/模型。
+- `current` 只指向进行中的阶段，没有进行中的阶段时为 `null`；前端据此在详情页显示「正在 <阶段> <动作>」「停在 <阶段> <原因>」或「已走完全部阶段」。
+- 详情页轮询间隔：卡在 `running` / `review` 时 1.5 秒，其余 6 秒；`/live` 不可用（后端重启中或旧版本）时放慢到 5 秒并显示「实时更新不可用」，同时退回打开时取到的一次性详情，不白屏。
 
 只读之外唯一可写入口（2026-11-29，AC26）：
 
@@ -323,11 +337,22 @@ JSON 细节：
 
 ### 对话接口（2026-11-29，AC33）
 
-`POST /api/chat`，body：`{"project": "<path|data_dir|name>", "text": "<用户消息>", "mode": "chat|dispatch"}`（`mode` 可省略，默认 `chat`；`dispatch` 见下节「对话页派发任务」）。
+`POST /api/chat`，body：`{"project": "<path|data_dir|name>", "text": "<用户消息>", "mode": "chat|dispatch", "conversation_id": "<可选，指挥会话 id>"}`（`mode` 可省略，默认 `chat`；`dispatch` 见下节「对话页派发任务」；`conversation_id` 见下节「多指挥会话」）。
 - 响应 `Content-Type: text/event-stream`，逐行 `event: <type>` + `data: <json>`；连接在 `final` 后关闭。
 - 事件类型：`session`（sessionId/cwd）、`status`（phase/turn/step/usage）、`tool_call`（callId/tool/input）、`tool_result`（callId/status/result）、`text`（流式文本片段）、`final`（reason/text）、`error`（message）、`stderr`（诊断行）。
 - 错误：缺 `text` → 400；缺/无法识别 `project` → `400 project.required`；跨机无 token → `403 write.forbidden`。
 - 同一项目的后续请求自动沿用上一轮的 dsh session（服务端内存缓存），实现多轮上下文。
+
+### 多指挥会话（2026-11-30，AC45）
+
+同一项目可以开多条「指挥会话」，每条各自一个独立的 dsh 上下文，避免长会话把上下文越拖越长。
+
+- `POST /api/chat` 的 body 增加可选 `conversation_id`（字符串，缺省 `""` 表示默认会话）。
+- 服务端会话缓存键从「项目」变为 `(conversation_key(项目路径), conversation_id)`：不同 `conversation_id` 互不 resume，同一 `conversation_id` 的多轮仍连续。
+- 会话登记到中枢库的 `conversations` 表新增 `conversation_id` 列（旧库自动补列，默认 `""`）；服务重启时按 `(项目, conversation_id)` 分别恢复，不再每项目只留最后一个。
+- `conversation_id` 非字符串 → 400 `{"error":"conversation_id 必须是字符串"}`。
+- `POST /api/chat/stop` 的 `turn_id` 全局唯一，按项目即可停到对应轮次；`conversation_id` 仅用于与请求侧字段对齐，不参与定位。
+- 前端每个项目的会话清单（id/标题/创建与最近使用时间）存在 `localStorage` 的 `bitlink.convs.v1:<data_dir>`；消息仍按 `bitlink.chat.v1:<data_dir>:<conversation_id>` 分键，默认会话沿用改造前的 `bitlink.chat.v1:<data_dir>`，向后兼容旧记录。
 
 ### 停止对话生成（2026-11-29，AC36）
 
@@ -410,3 +435,19 @@ JSON 细节：
 - `manager`：来自 `<BITLINK_HOME>/manager.json` 与 `manager-events.jsonl` 的只读巡检快照，由独立的 `bitlink manager` 进程写入；`running=false`/`stale=true` 表示没有 manager 或心跳过期，不影响 `/api/sessions` 的其它字段。`projects[].state` 取 `running/starting/error/external/failed/stopped`，`slots` 是该项目的 daemon 槽位，`events` 最多返回最近 40 条。
 - 单个项目库打不开只写进 `errors`，接口仍返回 200；队列计数来自 `hub.message_counts()`。
 - 覆盖测试：`tests/unit/test_sessions.py`（来源隔离、活跃轮次、运行中会话、最近双会话、坏项目容错）与 `tests/unit/test_server.py` 的 `test_sessions_endpoint_returns_snapshot`、`test_chat_sessions_are_restored_from_hub`。
+
+## 会话清单的前端归属（2026-11-30，AC47）
+
+指挥会话清单不再放在对话页顶部下拉，而是由**侧栏**（`web/src/components/Sidebar.tsx`）在各自项目行下渲染：
+
+- 点项目名：选中该项目并展开/收起其会话列表。
+- 项目行右侧 ＋：在该项目下新建会话（写入 localStorage `bitlink.convs.v1:<data_dir>` 并把它设为 active）。
+- 会话行：单击切换（写 active 键 `bitlink.conv.active.v1:<data_dir>`），双击重命名，hover 显示重命名/删除；删除默认会话被禁止，删除其它会话会清掉 `bitlink.chat.v1:<data_dir>:<convId>` 与 `bitlink.turn.v1:<data_dir>:<convId>`。
+
+`ChatWorkspace` 只负责渲染「当前项目 + 当前 active 会话」的对话本体（`<Chat conversationId>`），通过 `bitlink:conversations` / `storage` 事件与侧栏同步。所有会话元信息读写集中在 `web/src/components/conversations.ts`；接口层 `/api/chat`、`/api/chat/stop` 的 `conversation_id` 语义不变（见上一节）。
+
+## 侧栏会话可见性（AC48，2026-11-30）
+
+侧栏「执行会话工作区」不新增后端接口：直接复用 `GET /api/sessions` 的 `recent` 段（每次尝试的 `exec_session_id` / `review_session_id` / `started_at` / `ended_at` / `status` / `title`，服务端按 `COALESCE(ended_at, started_at) DESC` 排序并限条）。前端按 `task_id` 去重、按当前展开项目过滤后渲染，点击打开 `TaskDetail`。
+
+指挥会话仍全部在浏览器侧（localStorage `bitlink.convs.v1:<data_dir>` + active 键），不依赖后端；`GET /api/sessions` 的 `conversations` 段是后端记录的常驻会话历史（含 hub 会话），与本地会话清单相互独立。

@@ -4,7 +4,7 @@ import { cn } from "../lib/utils";
  * 图标轨（56px）：品牌标 + 六个导航项 + 底部本地机器图标。
  *
  * 视觉参照 DSH 侧栏：无描边、与内容同画布，仅 hover 时浮出底板；激活项用
- * accent 洗色 + accent 图标。只做视觉与导航切换，URL 持久化由 App 负责。
+ * hover-plate 洗色 + 主墨色图标。只做视觉与导航切换，URL 持久化由 App 负责。
  */
 export type NavView = "board" | "inbox" | "chat" | "sessions" | "stats" | "settings";
 
@@ -118,7 +118,7 @@ export function Rail({
                 className={cn(
                   "grid size-10 place-items-center rounded-[8px] transition-colors",
                   active
-                    ? "bg-[color:var(--color-accent-tint)] text-[color:var(--color-accent)] dark:bg-[color:color-mix(in_srgb,var(--color-accent)_22%,transparent)] dark:text-[#9bb6ff]"
+                    ? "bg-[color:var(--color-hover)] text-[color:var(--color-ink)]"
                     : "text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]",
                 )}
               >

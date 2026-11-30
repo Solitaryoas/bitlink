@@ -3,9 +3,9 @@ import type { ButtonHTMLAttributes } from "react";
 import { cn } from "../../lib/utils";
 
 const variants = {
-  /* 实心主按钮：DeepSeek 品牌蓝填充，走 --dsw-alias-button-primary-* 语义 */
+  /* 实心主按钮：Claude 卡 accent 填充，全站 accent 的主要落点之一 */
   primary:
-    "bg-[color:var(--color-accent)] text-[color:var(--color-accent-ink)] hover:bg-[color:var(--color-accent-hover)] shadow-[0_1px_2px_rgba(20,20,19,0.08)]",
+    "bg-[color:var(--color-accent-strong)] text-[color:var(--color-accent-ink)] hover:bg-[color:var(--color-accent-strong-hover)] shadow-[0_1px_2px_rgba(20,20,19,0.08)]",
   /* 次按钮：hover 底板 + 1px 描边，圆角 8px */
   default:
     "border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] text-[color:var(--color-ink)] hover:bg-[color:var(--color-hover)]",
@@ -26,7 +26,7 @@ export function Button({
     <button
       className={cn(
         "inline-flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13px] font-medium transition-colors",
-        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-accent)]",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)]",
         "disabled:pointer-events-none disabled:opacity-50",
         variants[variant],
         className,

@@ -14,6 +14,7 @@ from bitlink import config as config_module
 from bitlink import db as db_module
 from bitlink import hub as hub_module
 from bitlink import live as live_module
+from bitlink import pipeline as pipeline_module
 from bitlink import router as router_module
 from bitlink import sessions as sessions_module
 
@@ -96,7 +97,7 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
         _watcher = watcher
         _web_root = web_root
         _auth_token = auth_token
-        _chat_sessions = {}  # 每个项目的 dsh session id，跨请求续多轮
+        _chat_sessions = {}  # (项目, 指挥会话) → dsh session id，跨请求续多轮
 
         def log_message(self, fmt, *args):  # 不往 stderr 刷访问日志
             return
@@ -173,6 +174,8 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 return self._stream_events()
             if path.startswith("/api/tasks/") and path.endswith("/events"):
                 return self._send_task_events(path[len("/api/tasks/") : -len("/events")])
+            if path.startswith("/api/tasks/") and path.endswith("/live"):
+                return self._send_task_live(path[len("/api/tasks/") : -len("/live")])
             if path.startswith("/api/tasks/"):
                 return self._send_task_detail(path[len("/api/tasks/") :])
             if not path.startswith("/api/") and path != "/health":
@@ -199,11 +202,41 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 return self._send_internal_error()
             try:
                 detail = dashboard_module.task_detail(conn, task_id)
+                pipeline = pipeline_module.load(conn, project["data_dir"], detail) if detail is not None else None
             finally:
                 conn.close()
             if detail is None:
                 return self._send(404, {"error": "tasks.not_found"})
-            return self._send(200, {"project": project, "task": detail})
+            return self._send(200, {"project": project, "task": detail, "pipeline": pipeline})
+
+        def _send_task_live(self, task_id):
+            """详情页轮询用：任务、状态事件、流水线与执行日志一次取齐。
+
+            详情页打开一张执行中的卡时每隔一两秒拉一次；三样数据分开拉会让
+            「阶段」和「日志」来自不同时刻，流水线亮着执行、日志却已经是复审的。
+            """
+            query = self.path.split("?", 1)[1] if "?" in self.path else ""
+            params = parse_qs(query)
+            wanted = (params.get("project") or [""])[0]
+            project = self._find_project(wanted)
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project 参数"})
+            try:
+                conn = live_module._open_readonly(project["data_dir"])
+            except Exception:  # noqa: BLE001 - 库打不开是环境问题，兜成 500
+                return self._send_internal_error()
+            try:
+                detail = dashboard_module.task_detail(conn, task_id)
+                events = dashboard_module.task_events(conn, task_id) if detail is not None else None
+                pipeline = pipeline_module.load(conn, project["data_dir"], detail) if detail is not None else None
+            finally:
+                conn.close()
+            if detail is None:
+                return self._send(404, {"error": "tasks.not_found"})
+            return self._send(
+                200,
+                {"project": project, "task": detail, "events": events, "pipeline": pipeline, "generated_at": live_module._now()},
+            )
 
         def _send_task_events(self, task_id):
             """一张卡的事件流：动态页读它，不占看板快照的带宽。"""
@@ -374,6 +407,12 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 return self._send(
                     400, {"error": "mode.invalid", "detail": "mode 只能是 chat 或 dispatch"}
                 )
+            # 指挥会话 id：同一项目可开多个独立会话，各自一条 dsh 上下文，互不串味。
+            # 缺省 "" 兼容旧的单会话调用。
+            conversation_id = payload.get("conversation_id") or ""
+            if not isinstance(conversation_id, str):
+                return self._send(400, {"error": "conversation_id 必须是字符串"})
+            session_key = (chat_module.conversation_key(cwd), conversation_id)
 
             turn_id = payload.get("turn_id")
             if turn_id is not None and (not isinstance(turn_id, str) or not turn_id.strip()):
@@ -425,7 +464,7 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                         pass
                 return
 
-            session_id = self._chat_sessions.get(chat_module.conversation_key(cwd))
+            session_id = self._chat_sessions.get(session_key)
             model = payload.get("model")
             permission_mode = payload.get("permission_mode")
             # 附件放在项目外的 _chat 目录，read-only 等模式下 agent 读不到；
@@ -464,19 +503,25 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                     pass
                 return
             if resolved:
-                self._chat_sessions[chat_module.conversation_key(cwd)] = resolved
+                self._chat_sessions[session_key] = resolved
                 # 对话页的 dsh 会话登记到中枢会话表，会话页才能看见；
                 # source="chat" 让它不会被 router 当作 codex 会话去 resume。
+                # conversation_id 让重启后能按指挥会话各自恢复上下文。
                 try:
                     store.upsert_conversation(
-                        resolved, project["path"], cwd, project["name"], source="chat"
+                        resolved, project["path"], cwd, project["name"], source="chat",
+                        conversation_id=conversation_id,
                     )
                 except Exception:  # noqa: BLE001 - 登记失败不影响这轮对话
                     pass
             return
 
         def _chat_stop(self):
-            """停止指定项目的一轮对话；只结束对应 turn 的 dsh 进程树。"""
+            """停止指定项目的一轮对话；只结束对应 turn 的 dsh 进程树。
+
+            turn_id 全局唯一（前端生成），按项目即可定位；conversation_id 仅用于
+            与请求侧字段对齐，不影响停哪一轮。
+            """
             allowed, reason = self._write_allowed()
             if not allowed:
                 return self._send(403, {"error": "write.forbidden", "detail": reason})
@@ -566,7 +611,8 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
         project_path = conversation.get("project_path")
         session_id = conversation.get("session_id")
         if project_path and session_id:
-            Handler._chat_sessions[chat_module.conversation_key(project_path)] = session_id
+            conv_id = conversation.get("conversation_id") or ""
+            Handler._chat_sessions[(chat_module.conversation_key(project_path), conv_id)] = session_id
 
     return Handler
 

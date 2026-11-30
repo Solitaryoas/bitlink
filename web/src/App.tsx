@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { useBoard, type ProjectEntry, type Stats, type Task } from "./lib/api";
+import { useBoard, useSessions, type ConnectionState, type ProjectEntry, type Stats, type Task } from "./lib/api";
 import { Board } from "./components/Board";
-import { Chat } from "./components/Chat";
+import { ChatWorkspace } from "./components/ChatWorkspace";
+import { loadConversations } from "./components/conversations";
+import { PipelineSidebar } from "./components/PipelineSidebar";
 import { Inbox } from "./components/Inbox";
 import { Rail, type NavView } from "./components/Rail";
 import { SearchPalette } from "./components/SearchPalette";
 import { SessionsPage } from "./components/Sessions";
 import { Sidebar } from "./components/Sidebar";
+import { buildExecSessions } from "./components/execSessions";
 import { StatsBar } from "./components/StatsBar";
 import { TaskDetail } from "./components/TaskDetail";
 import { Badge } from "./components/ui/badge";
@@ -79,6 +82,38 @@ const CONNECTION = {
   live: { label: "实时", tone: "green" as const },
   offline: { label: "离线", tone: "red" as const },
 };
+
+/** 首屏还没拿到项目时的占位：连接中给骨架，离线给可重试的错误态，不冒充「没有项目」。 */
+function WorkspacePlaceholder({ state, onRetry }: { state: ConnectionState; onRetry: () => void }) {
+  if (state === "offline") {
+    return (
+      <div className="grid flex-1 place-items-center px-4 text-center">
+        <div className="flex flex-col items-center gap-3">
+          <p className="text-[13px] text-[color:var(--color-muted)]">
+            无法连接看板服务，项目列表没有加载出来。
+          </p>
+          <Button variant="default" onClick={onRetry}>重连</Button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 py-3" aria-busy="true" aria-live="polite">
+      <div className="flex items-center gap-2 text-[13px] text-[color:var(--color-muted)]">
+        <span className="size-1.5 rounded-full bg-[color:var(--color-accent)] animate-pulse" />
+        正在读取项目…
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {[0, 1, 2].map((item) => (
+          <div
+            key={item}
+            className="h-32 animate-pulse rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)]"
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 /** 统计页：把 8 个指标做成大卡片网格（24px 数字 + 12px 标签）。 */
 function StatsPage({ project }: { project: ProjectEntry | null }) {
@@ -184,6 +219,7 @@ function SettingsPage({ project }: { project: ProjectEntry | null }) {
 
 export default function App() {
   const { snapshot, state, reconnect } = useBoard();
+  const { snapshot: sessions } = useSessions(5000);
   const [activePath, setActivePath] = useState<string | null>(() => rememberedProject());
   const [view, setView] = useState<NavView>(rememberedView);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -191,6 +227,16 @@ export default function App() {
   // `?task=` 支持直接打开某张卡：分享一条链接就能让人看到同一次失败
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(
     () => new URLSearchParams(window.location.search).get("task"),
+  );
+  // 侧栏展开的项目（显示其指挥会话清单）
+  const [expandedPath, setExpandedPath] = useState<string | null>(null);
+  const [, setConvTick] = useState(0);
+
+  // 侧栏「执行会话」直接取 /api/sessions 的 recent（服务端已聚合、去重）；
+  // 只展示展开项目的，避免侧栏出现别项目的执行会话。
+  const execSessions = useMemo(
+    () => buildExecSessions(sessions.recent, expandedPath),
+    [sessions.recent, expandedPath],
   );
 
   const projects = snapshot.projects;
@@ -228,6 +274,10 @@ export default function App() {
   }, []);
 
   const connection = CONNECTION[state];
+  // 首屏连接中且还没有任何快照：显示读取中，而不是「没有项目」。
+  const noProjects = projects.length === 0;
+  const loading = state === "connecting" && noProjects;
+  const showPlaceholder = noProjects && state !== "live";
 
   const openTask = (task: Task) => {
     setSelectedTaskId((current) => (current === task.id ? null : task.id));
@@ -243,6 +293,7 @@ export default function App() {
   const selectProject = (path: string) => {
     setActivePath(path);
     setSelectedTaskId(null);
+    setExpandedPath(path);
     setMobileProjectsOpen(false);
   };
 
@@ -287,6 +338,18 @@ export default function App() {
               activePath={project?.path ?? null}
               onSelect={selectProject}
               onAddHint={addHint}
+              expandedPath={expandedPath}
+              onToggleExpand={(path) => setExpandedPath((cur) => (cur === path ? null : path))}
+              activeConvId={project ? loadConversations(project).active : undefined}
+              onSelectConversation={(path) => {
+                if (projects.some((p) => p.path === path)) setActivePath(path);
+                setSelectedTaskId(null);
+                setView("chat");
+                setExpandedPath(path);
+              }}
+              onConversationsChange={() => setConvTick((n) => n + 1)}
+              execSessions={expandedPath ? execSessions : []}
+              onOpenTask={(path, taskId) => openSessionTask(path, taskId)}
             />
           </div>
         )}
@@ -310,10 +373,10 @@ export default function App() {
                   aria-expanded={mobileProjectsOpen}
                   className="truncate rounded-[6px] px-1 py-0.5 text-left text-[13px] font-medium text-[color:var(--color-ink)] hover:bg-[color:var(--color-hover)] md:hidden"
                 >
-                  {view === "sessions" ? "全部项目" : project?.name ?? "选择项目"}
+                  {view === "sessions" ? "全部项目" : loading ? "读取项目…" : project?.name ?? "选择项目"}
                 </button>
                 <span className="hidden truncate text-[13px] font-medium text-[color:var(--color-ink)] md:inline">
-                  {view === "sessions" ? "全部项目" : project?.name ?? "未选择项目"}
+                  {view === "sessions" ? "全部项目" : loading ? "读取项目…" : project?.name ?? "未选择项目"}
                 </span>
                 {project && view !== "sessions" && (
                   <span className="hidden sm:inline-flex">
@@ -335,11 +398,11 @@ export default function App() {
               >
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
                 <span className="hidden flex-1 text-left sm:inline">搜索</span>
-                <kbd className="hidden rounded-[4px] border border-[color:var(--color-edge)] px-1 text-[11px] sm:inline">Ctrl K</kbd>
+                <kbd className="hidden rounded-[4px] border border-[color:var(--color-edge)] px-1 text-[12px] sm:inline">Ctrl K</kbd>
               </button>
 
               <div className="flex items-center gap-2 sm:ml-auto">
-                <span className="hidden text-[11px] text-[color:var(--color-faint)] lg:inline">
+                <span className="hidden text-[12px] text-[color:var(--color-faint)] lg:inline">
                   {snapshot.generated_at ? formatTime(snapshot.generated_at) : "—"}
                 </span>
                 <Badge tone={connection.tone}>{connection.label}</Badge>
@@ -355,9 +418,14 @@ export default function App() {
 
             {view === "board" && (
               <div className="flex min-h-0 flex-1 flex-col">
-                <StatsBar stats={project?.stats ?? null} />
-                {project ? (
-                  <Board project={project} selectedId={selectedTaskId} onOpen={openTask} />
+                <StatsBar stats={project?.stats ?? null} loading={loading} />
+                {showPlaceholder ? (
+                  <WorkspacePlaceholder state={state} onRetry={reconnect} />
+                ) : project ? (
+                  <div className="flex min-h-0 flex-1">
+                    <Board project={project} selectedId={selectedTaskId} onOpen={openTask} />
+                    <PipelineSidebar project={project} onOpen={(taskId) => setSelectedTaskId(taskId)} />
+                  </div>
                 ) : (
                   <div className="grid flex-1 place-items-center text-[13px] text-[color:var(--color-muted)]">没有可展示的项目</div>
                 )}
@@ -365,8 +433,10 @@ export default function App() {
             )}
 
             {view === "inbox" && (
-              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-                {project ? (
+              <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3">
+                {showPlaceholder ? (
+                  <WorkspacePlaceholder state={state} onRetry={reconnect} />
+                ) : project ? (
                   <Inbox project={project} selectedId={selectedTaskId} onOpen={openTask} />
                 ) : (
                   <div className="grid h-full place-items-center text-[13px] text-[color:var(--color-muted)]">没有可展示的项目</div>
@@ -382,8 +452,12 @@ export default function App() {
               />
             )}
 
-            {view === "stats" && <StatsPage project={project} />}
-            {view === "settings" && <SettingsPage project={project} />}
+            {view === "stats" && (showPlaceholder
+              ? <WorkspacePlaceholder state={state} onRetry={reconnect} />
+              : <StatsPage project={project} />)}
+            {view === "settings" && (showPlaceholder
+              ? <WorkspacePlaceholder state={state} onRetry={reconnect} />
+              : <SettingsPage project={project} />)}
           </>
         )}
 
@@ -396,10 +470,12 @@ export default function App() {
                   ? "flex min-h-0 flex-1 flex-col"
                   : "hidden"}
               >
-                <Chat project={item} />
+                <ChatWorkspace project={item} />
               </div>
             ))
-          : view === "chat" && <Chat project={null} />}
+          : view === "chat" && (showPlaceholder
+            ? <WorkspacePlaceholder state={state} onRetry={reconnect} />
+            : <ChatWorkspace project={null} />)}
       </div>
 
       {mobileProjectsOpen && !(project && selectedTaskId) && (
@@ -416,6 +492,18 @@ export default function App() {
               activePath={project?.path ?? null}
               onSelect={selectProject}
               onAddHint={addHint}
+              expandedPath={expandedPath}
+              onToggleExpand={(path) => setExpandedPath((cur) => (cur === path ? null : path))}
+              activeConvId={project ? loadConversations(project).active : undefined}
+              onSelectConversation={(path) => {
+                if (projects.some((p) => p.path === path)) setActivePath(path);
+                setSelectedTaskId(null);
+                setView("chat");
+                setExpandedPath(path);
+              }}
+              onConversationsChange={() => setConvTick((n) => n + 1)}
+              execSessions={expandedPath ? execSessions : []}
+              onOpenTask={(path, taskId) => openSessionTask(path, taskId)}
             />
           </div>
         </div>

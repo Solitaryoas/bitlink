@@ -20,13 +20,17 @@ const fixture = vi.hoisted(() => {
     stats: null,
     error: null,
   };
-  return { task, projects: [project] };
+  const board = {
+    state: "live" as "connecting" | "live" | "offline",
+    projects: [project] as typeof project[],
+  };
+  return { task, project, board };
 });
 
 vi.mock("./lib/api", () => ({
   useBoard: () => ({
-    snapshot: { generated_at: "2026-11-29T08:00:00Z", projects: fixture.projects },
-    state: "live",
+    snapshot: { generated_at: "2026-11-29T08:00:00Z", projects: fixture.board.projects },
+    state: fixture.board.state,
     reconnect: vi.fn(),
   }),
   useSessions: () => ({
@@ -101,6 +105,24 @@ describe("App 工作区状态", () => {
   beforeEach(() => {
     window.localStorage.clear();
     window.history.replaceState(null, "", "/?view=board");
+    fixture.board.state = "live";
+    fixture.board.projects = [fixture.project];
+  });
+
+  it("首屏连接中显示读取中，而不是「没有可展示的项目」", () => {
+    fixture.board.state = "connecting";
+    fixture.board.projects = [];
+    render(<App />);
+    expect(screen.getByText("正在读取项目…")).toBeTruthy();
+    expect(screen.queryByText("没有可展示的项目")).toBeNull();
+  });
+
+  it("首屏连接失败时给出重连入口", () => {
+    fixture.board.state = "offline";
+    fixture.board.projects = [];
+    render(<App />);
+    expect(screen.getByText("无法连接看板服务，项目列表没有加载出来。")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "重连" }).length).toBeGreaterThan(0);
   });
 
   it("从任务详情点击图标轨会真正进入对话，而不是停在详情", () => {

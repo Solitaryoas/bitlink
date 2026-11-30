@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from bitlink import dashboard as dashboard_module
 from bitlink import db as db_module
 from bitlink import hub as hub_module
+from bitlink import pipeline as pipeline_module
 
 POLL_SECONDS = 1.0
 QUEUE_SIZE = 8
@@ -59,6 +60,11 @@ def project_snapshot(project):
         return entry
     try:
         entry["tasks"] = [dict(row) for row in conn.execute(_TASKS_SQL).fetchall()]
+        # 执行中 / 复审中的卡附带一份精简流水线：阶段状态会随执行推进而变，
+        # 快照指纹里含 tasks，所以变化会照常触发广播。
+        for task in entry["tasks"]:
+            if task["status"] in (db_module.STATUS_RUNNING, db_module.STATUS_REVIEW):
+                task["pipeline"] = pipeline_module.load(conn, project["data_dir"], task, compact=True)
         entry["stats"] = dashboard_module.summary_stats(conn)
     except sqlite3.Error as exc:
         entry["error"] = f"{type(exc).__name__}: {exc}"

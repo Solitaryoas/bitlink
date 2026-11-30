@@ -13,6 +13,49 @@ const project: ProjectEntry = {
   tasks: [],
 };
 
+describe("Chat 输入法", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+  });
+
+  it("输入法组合中的 Enter 不会发送消息", async () => {
+    const chatCalls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/chat/options") {
+        return {
+          ok: true,
+          json: async () => ({
+            models: [{ id: "model-a", label: "Model A", default: true }],
+            permission_modes: ["workspace-write"],
+            default_permission_mode: "workspace-write",
+          }),
+        };
+      }
+      if (url === "/api/chat") {
+        chatCalls.push(url);
+        return {
+          ok: true,
+          body: new ReadableStream<Uint8Array>({ start(controller) { controller.close(); } }),
+        };
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }));
+
+    render(<Chat project={project} />);
+    await screen.findByRole("option", { name: "Model A" });
+    const box = screen.getByRole("textbox", { name: "消息" }) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "nihao" } });
+    fireEvent.keyDown(box, { key: "Enter", code: "Enter", isComposing: true });
+
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(chatCalls).toHaveLength(0);
+    expect(box.value).toBe("nihao");
+  });
+});
+
 describe("Chat 派发任务", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -120,5 +163,70 @@ describe("Chat 停止生成", () => {
     expect(screen.getByText("已停止 · 1 步未完成")).not.toBeNull();
     expect(stopPayload.turn_id).toBeTruthy();
     expect(stopPayload.turn_id).toBe(chatPayload.turn_id);
+  });
+});
+
+describe("Chat 消息队列", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+  });
+
+  it("当前回答未结束时发送的消息进入队列，等回答完成后再按顺序发送", async () => {
+    const encoder = new TextEncoder();
+    let firstController: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const firstStream = new ReadableStream<Uint8Array>({
+      start(c) {
+        firstController = c;
+        c.enqueue(encoder.encode('data: {"type":"tool_call","callId":"c1","tool":"pwsh","input":{"command":"long-run"}}\n\n'));
+      },
+    });
+    const secondStream = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(encoder.encode('data: {"type":"text","text":"第二答"}\n\n'));
+        c.close();
+      },
+    });
+    const payloads: { text?: string; mode?: string }[] = [];
+    let chatCalls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/chat/options") {
+        return {
+          ok: true,
+          json: async () => ({
+            models: [{ id: "model-a", label: "Model A", default: true }],
+            permission_modes: ["workspace-write"],
+            default_permission_mode: "workspace-write",
+          }),
+        };
+      }
+      if (url === "/api/chat") {
+        payloads.push(JSON.parse(String(init?.body)));
+        chatCalls += 1;
+        return { ok: true, body: chatCalls === 1 ? firstStream : secondStream };
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }));
+
+    render(<Chat project={project} />);
+    await screen.findByRole("option", { name: "Model A" });
+    fireEvent.change(screen.getByRole("textbox", { name: "消息" }), { target: { value: "第一条" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    await screen.findByText("正在 运行命令");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "消息" }), { target: { value: "第二条" } });
+    fireEvent.click(screen.getByRole("button", { name: "加入队列" }));
+    await screen.findByText("第二条");
+    expect(screen.getByText("排队中")).not.toBeNull();
+    expect(screen.getByText(/队列中 1 条/)).not.toBeNull();
+    expect(payloads).toHaveLength(1);
+
+    firstController?.close();
+    await waitFor(() => expect(payloads).toHaveLength(2));
+    expect(payloads[1].text).toBe("第二条");
+    await screen.findByText("第二答");
+    await waitFor(() => expect(screen.queryByText("排队中")).toBeNull());
   });
 });

@@ -21,6 +21,7 @@ from bitlink import chat as chat_module
 from bitlink import db as db_module
 from bitlink import hub as hub_module
 from bitlink import manager as manager_module
+from bitlink import pipeline as pipeline_module
 from bitlink import procs
 from bitlink import running as running_module
 
@@ -214,6 +215,8 @@ def _execution_payload(project, task, attempt):
         "review_log_size": review_size,
         "last_event_at": last_event_at,
         "last_event_age_seconds": _seconds_since(last_event_at),
+        # 精简流水线：阶段状态 + 正在做什么，不带日志条目
+        "pipeline": pipeline_module.build(project["data_dir"], task, attempt, compact=True),
     }
 
 

@@ -9,6 +9,55 @@ export type TaskStatus =
   | "blocked"
   | "cancelled";
 
+/** 流水线阶段的状态：还没轮到 / 正在进行 / 已完成 / 失败 / 这次尝试不经过。 */
+export type PipelineState = "pending" | "active" | "done" | "failed" | "skipped";
+
+export interface PipelineStage {
+  key: string;
+  label: string;
+  state: PipelineState;
+  started_at?: string | null;
+  ended_at?: string | null;
+  /** 看板快照里的精简版不带这个字段。 */
+  duration_seconds?: number | null;
+  detail?: string | null;
+  /** 处理这个阶段的 agent 名（排队=调度器、执行=Codex、复审=Codex 复审/静态闸门） */
+  agent?: string | null;
+  /** 该阶段所用的模型；确定性步骤（排队/工作区/提交）为 null。 */
+  model?: string | null;
+}
+
+/** 执行日志里的一条：item.started / item.completed 会配对，其余事件各占一行。 */
+export interface ActivityLogEntry {
+  kind: string;
+  item_type: string;
+  id: string;
+  status: "running" | "completed";
+  text: string;
+  exit_code?: number | null;
+}
+
+export interface PipelineActivity {
+  source: string | null;
+  counts: Record<string, number>;
+  in_progress: string[];
+  last_message: string;
+  last_command: string;
+  log_updated_at?: string | null;
+  log_size?: number;
+  /** 完整版才有日志条目；看板与会话页只拿计数和「正在做什么」。 */
+  log?: ActivityLogEntry[];
+  log_truncated?: boolean;
+}
+
+export interface TaskPipeline {
+  attempt_no: number;
+  attempt_count: number;
+  stages: PipelineStage[];
+  current: string | null;
+  activity: PipelineActivity | null;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -30,6 +79,8 @@ export interface Task {
   updated_at?: string;
   last_summary?: string | null;
   last_verdict?: string | null;
+  /** 只有执行中 / 复审中的卡才带，由看板快照附上。 */
+  pipeline?: TaskPipeline;
 }
 
 export interface Attempt {
@@ -47,6 +98,8 @@ export interface Attempt {
   review_mode?: string | null;
   exec_sandbox?: string | null;
   review_sandbox?: string | null;
+  exec_session_id?: string | null;
+  review_session_id?: string | null;
   commit_sha?: string | null;
 }
 
@@ -200,6 +253,8 @@ export interface SessionExecution {
   review_log_size: number | null;
   last_event_at: string | null;
   last_event_age_seconds: number | null;
+  /** 精简流水线：阶段状态 + 正在做什么，不带日志条目。 */
+  pipeline?: TaskPipeline;
 }
 
 /** 最近结束的执行会话（exec 与 review 两条 session id 都保留）。 */
@@ -355,12 +410,73 @@ export function useSessions(intervalMs = POLL_MS) {
   return { snapshot, state };
 }
 
-/** 一张卡的全部尝试；打开抽屉时取，不进看板快照（快照要小）。 */
+/** 一张卡的全部尝试与流水线；打开详情时取，不进看板快照（快照要小）。 */
 export function useTaskDetail(project: ProjectEntry | null, taskId: string | null) {
-  const [detail, setDetail] = useState<{ task: Task & { attempts: Attempt[] } } | null>(null);
+  const [detail, setDetail] = useState<{ task: Task & { attempts: Attempt[] }; pipeline: TaskPipeline | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  useTaskDetailFetch(project, taskId, refreshKey, setDetail, setError, setLoading);
+  const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
+  return { detail, error, loading, refresh };
+}
+
+/** 一次性拉某张卡的详情（不触发 loading 抖动），供侧栏「执行会话」按任务聚合 session。 */
+export type TaskDetailPayload = { task: Task & { attempts: Attempt[] }; pipeline: TaskPipeline | null };
+
+export function useTaskDetails(
+  project: ProjectEntry | null,
+  taskIds: string[],
+  intervalMs = 4000,
+): Record<string, TaskDetailPayload> {
+  const [map, setMap] = useState<Record<string, TaskDetailPayload>>({});
+  const key = taskIds.slice().sort().join(",");
+  const idsRef = useRef<string[]>(taskIds);
+  idsRef.current = taskIds;
+
+  useEffect(() => {
+    if (!project || !key) {
+      setMap({});
+      return;
+    }
+    let alive = true;
+    const pull = () => {
+      const ids = idsRef.current;
+      Promise.all(
+        ids.map((taskId) =>
+          fetch(`/api/tasks/${encodeURIComponent(taskId)}?project=${encodeURIComponent(project.data_dir)}`)
+            .then((r) => (r.ok ? (r.json() as Promise<TaskDetailPayload>) : null))
+            .catch(() => null),
+        ),
+      ).then((payloads) => {
+        if (!alive) return;
+        const next: Record<string, TaskDetailPayload> = {};
+        ids.forEach((id, i) => {
+          const p = payloads[i];
+          if (p && p.task) next[id] = p;
+        });
+        setMap(next);
+      });
+    };
+    pull();
+    const timer = setInterval(pull, intervalMs);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [project?.data_dir, key, intervalMs]);
+
+  return map;
+}
+
+function useTaskDetailFetch(
+  project: ProjectEntry | null,
+  taskId: string | null,
+  refreshKey: number,
+  setDetail: (v: TaskDetailPayload | null) => void,
+  setError: (v: string | null) => void,
+  setLoading: (v: boolean) => void,
+) {
   const requestId = useRef(0);
 
   useEffect(() => {
@@ -387,11 +503,7 @@ export function useTaskDetail(project: ProjectEntry | null, taskId: string | nul
       .finally(() => {
         if (current === requestId.current) setLoading(false);
       });
-  }, [project, taskId, refreshKey]);
-
-  const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
-
-  return { detail, error, loading, refresh };
+  }, [project, taskId, refreshKey, setDetail, setError, setLoading]);
 }
 
 export type TaskAction = "cancel" | "retry" | "approve" | "reject";
@@ -488,4 +600,83 @@ export function useTaskEvents(project: ProjectEntry | null, taskId: string | nul
   const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
 
   return { events, error, loading, refresh };
+}
+
+export type LiveState = "idle" | "live" | "offline";
+
+export interface TaskLiveSnapshot {
+  project: ProjectEntry;
+  task: Task & { attempts: Attempt[] };
+  events: TaskEvent[];
+  pipeline: TaskPipeline | null;
+  generated_at?: string;
+}
+
+/**
+ * 详情页实时视图：打开详情后按 `intervalMs` 轮询任务、事件与流水线。
+ *
+ * 轮询而不是再开一条 SSE：详情页同时只有一个读者，三样数据来自同一次请求，
+ * 「阶段亮在执行」和「日志已经进入复审」不会错开。
+ * `intervalFor` 按上一次快照决定下一次间隔（执行中的卡 1.5 秒、静止的卡 6 秒），
+ * 这样卡片从 ready 变成 running 时详情页会自己加快，不需要重新打开。
+ */
+export function useTaskLive(
+  project: ProjectEntry | null,
+  taskId: string | null,
+  intervalMs: number,
+  intervalFor?: (snapshot: TaskLiveSnapshot) => number,
+) {
+  const intervalForRef = useRef(intervalFor);
+  intervalForRef.current = intervalFor;
+  const [snapshot, setSnapshot] = useState<TaskLiveSnapshot | null>(null);
+  const [state, setState] = useState<LiveState>("idle");
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {
+    if (!project || !taskId) {
+      setSnapshot(null);
+      setState("idle");
+      return;
+    }
+    let alive = true;
+    let timer: number | undefined;
+    let failing = false;
+    let last: TaskLiveSnapshot | null = null;
+    const pull = () => {
+      fetch(`/api/tasks/${encodeURIComponent(taskId)}/live?project=${encodeURIComponent(project.data_dir)}`)
+        .then(async (response) => {
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.detail || payload.error || `HTTP ${response.status}`);
+          return payload as TaskLiveSnapshot;
+        })
+        .then((payload) => {
+          if (!alive) return;
+          failing = false;
+          last = payload;
+          setSnapshot(payload);
+          setState("live");
+        })
+        .catch(() => {
+          if (!alive) return;
+          failing = true;
+          setState("offline");
+        })
+        .finally(() => {
+          // 拉取失败（后端重启中、旧版本没有该接口）时放慢到 5 秒一次，恢复后回到正常间隔
+          if (!alive) return;
+          const normal = last && intervalForRef.current ? intervalForRef.current(last) : intervalMs;
+          timer = window.setTimeout(pull, failing ? Math.max(normal, 5000) : normal);
+        });
+    };
+    pull();
+    return () => {
+      alive = false;
+      if (timer) window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project, taskId, intervalMs, refreshKey]);
+
+  const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
+
+  return { snapshot, state, refresh };
 }

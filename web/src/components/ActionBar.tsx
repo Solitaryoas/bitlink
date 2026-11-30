@@ -100,7 +100,7 @@ export function ActionBar({
             </Button>
           );
         })}
-        {done && <span className="text-[12px] text-emerald-300">已提交：{LABELS[done]}</span>}
+        {done && <span className="text-[12px] text-emerald-700 dark:text-emerald-300">已提交：{LABELS[done]}</span>}
       </div>
 
       {rejecting && (
@@ -128,9 +128,9 @@ export function ActionBar({
       )}
 
       {confirmCancel && (
-        <p className="mt-2 text-[12px] text-amber-300">再点一次「确认取消？」，取消后不可恢复</p>
+        <p className="mt-2 text-[12px] text-amber-700 dark:text-amber-300">再点一次「确认取消？」，取消后不可恢复</p>
       )}
-      {error && <p className="mt-2 text-[12px] text-rose-300">{error}</p>}
+      {error && <p className="mt-2 text-[12px] text-rose-600 dark:text-rose-300">{error}</p>}
     </section>
   );
 }

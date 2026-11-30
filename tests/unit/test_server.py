@@ -116,8 +116,18 @@ class ServerTest(unittest.TestCase):
         cwd = os.getcwd()
         self.store.upsert_conversation("chat-restored-1", cwd, cwd, "对话", source="chat")
         handler = server.make_handler(self.store)
-        key = server.chat_module.conversation_key(cwd)
+        key = (server.chat_module.conversation_key(cwd), "")
         self.assertEqual(handler._chat_sessions.get(key), "chat-restored-1")
+
+    def test_chat_sessions_restore_per_conversation(self):
+        cwd = os.getcwd()
+        self.store.upsert_conversation("sess-a", cwd, cwd, "会话A", source="chat", conversation_id="a")
+        self.store.upsert_conversation("sess-b", cwd, cwd, "会话B", source="chat", conversation_id="b")
+        handler = server.make_handler(self.store)
+        conv_key = server.chat_module.conversation_key(cwd)
+        self.assertEqual(handler._chat_sessions.get((conv_key, "a")), "sess-a")
+        self.assertEqual(handler._chat_sessions.get((conv_key, "b")), "sess-b")
+        self.assertIsNone(handler._chat_sessions.get((conv_key, "")))
 
     def test_events_stream_starts_with_snapshot(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
@@ -204,6 +214,94 @@ class ServerTest(unittest.TestCase):
             "GET", "/api/tasks/nope/events?project=%s" % quote(repo, safe="")
         )
         self.assertEqual(status, 404)
+
+    def _running_project(self):
+        """一个带执行中卡片的临时项目：有认领事件、执行日志，返回 (repo, data_dir)。"""
+        repo = tempfile.mkdtemp(prefix="bitlink-live-repo-")
+        self.addCleanup(shutil.rmtree, repo, True)
+        data_dir = os.path.join(self.home, "live-run-001")
+        os.makedirs(data_dir)
+        conn = db.connect(data_dir)
+        db.migrate(conn)
+        conn.execute("INSERT INTO meta(key, value) VALUES('project_root', ?)", (repo,))
+        conn.execute(
+            "INSERT INTO tasks(id, title, description, acceptance, status, blocked_by,"
+            " attempt_count, max_attempts, created_at, updated_at) VALUES"
+            "('r1', '执行中的卡', '描述', '{\"items\": []}', 'running', '[]', 1, 3,"
+            " '2026-11-30T01:00:00+00:00', '2026-11-30T01:05:00+00:00')"
+        )
+        conn.execute(
+            "INSERT INTO attempts(task_id, attempt_no, phase, started_at)"
+            " VALUES('r1', 1, 'running', '2026-11-30T01:01:00+00:00')"
+        )
+        conn.commit()
+        repo_events = db.Repository(conn)
+        repo_events.record_event("r1", "daemon", "claimed", {"attempt_no": 1})
+        conn.close()
+        attempt_dir = os.path.join(data_dir, "attempts", "r1", "1")
+        os.makedirs(attempt_dir)
+        with open(os.path.join(attempt_dir, "events.jsonl"), "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"type": "thread.started", "thread_id": "th-live"}) + "\n")
+            handle.write(
+                json.dumps(
+                    {
+                        "type": "item.started",
+                        "item": {"id": "c1", "type": "command_execution", "command": "pnpm test"},
+                    }
+                )
+                + "\n"
+            )
+        return repo, data_dir
+
+    def test_task_detail_includes_pipeline(self):
+        repo, _ = self._running_project()
+        status, payload = self.request("GET", "/api/tasks/r1?project=%s" % quote(repo, safe=""))
+        self.assertEqual(status, 200)
+        self.assertEqual([stage["state"] for stage in payload["pipeline"]["stages"]][:3], ["done", "done", "active"])
+        self.assertEqual(payload["pipeline"]["current"], "exec")
+
+    def test_task_live_returns_task_events_and_pipeline_together(self):
+        repo, _ = self._running_project()
+        status, payload = self.request("GET", "/api/tasks/r1/live?project=%s" % quote(repo, safe=""))
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["task"]["id"], "r1")
+        self.assertEqual(payload["task"]["status"], "running")
+        self.assertEqual([event["type"] for event in payload["events"]], ["claimed"])
+        pipeline = payload["pipeline"]
+        self.assertEqual(pipeline["current"], "exec")
+        self.assertEqual(pipeline["attempt_no"], 1)
+        # 非精简视图带完整日志条目与进行中的条目
+        self.assertEqual(pipeline["activity"]["in_progress"], ["pnpm test"])
+        self.assertEqual([entry["status"] for entry in pipeline["activity"]["log"]], ["completed", "running"])
+        self.assertIn("generated_at", payload)
+
+    def test_task_live_requires_known_project_and_known_task(self):
+        status, payload = self.request("GET", "/api/tasks/r1/live")
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"], "project.required")
+        repo, _ = self._running_project()
+        status, payload = self.request("GET", "/api/tasks/nope/live?project=%s" % quote(repo, safe=""))
+        self.assertEqual(status, 404)
+        self.assertEqual(payload["error"], "tasks.not_found")
+
+    def test_running_card_carries_compact_pipeline_in_board_and_sessions(self):
+        repo, _ = self._running_project()
+        # 看板读的是 Watcher 缓存的快照；这里手动触发一轮重算，等同于下一个轮询周期
+        self.httpd.watcher.refresh()
+        status, payload = self.request("GET", "/api/board")
+        self.assertEqual(status, 200)
+        project = next(item for item in payload["projects"] if item["data_dir"].endswith("live-run-001"))
+        task = next(item for item in project["tasks"] if item["id"] == "r1")
+        self.assertEqual(task["pipeline"]["current"], "exec")
+        self.assertEqual(task["pipeline"]["activity"]["in_progress"], ["pnpm test"])
+        # 看板快照不推整份日志
+        self.assertNotIn("log", task["pipeline"]["activity"])
+
+        status, payload = self.request("GET", "/api/sessions")
+        self.assertEqual(status, 200)
+        execution = next(item for item in payload["executions"] if item["task_id"] == "r1")
+        self.assertEqual(execution["pipeline"]["current"], "exec")
+        self.assertNotIn("log", execution["pipeline"]["activity"])
 
     def test_unexpected_store_error_returns_500_json(self):
         with mock.patch.object(
@@ -575,6 +673,32 @@ class ChatApiTest(unittest.TestCase):
         with mock.patch.object(server.chat_module, "run_turn", side_effect=capture):
             self._chat({"project": self.data_dir, "text": "again"})
         self.assertEqual(captured["session"], "session-1")
+
+    def test_conversations_keep_separate_sessions(self):
+        def fake_run_turn(config, cwd, session_id, text, emit, **kwargs):
+            resolved = f"sess-{text}"
+            emit({"type": "final", "text": "ok"})
+            return {"type": "final"}, resolved
+
+        with mock.patch.object(server.chat_module, "run_turn", side_effect=fake_run_turn):
+            self._chat({"project": self.data_dir, "text": "a", "conversation_id": "conv-a"})
+            self._chat({"project": self.data_dir, "text": "b", "conversation_id": "conv-b"})
+
+        seen = []
+
+        def capture(config, cwd, session_id, text, emit, **kwargs):
+            seen.append(session_id)
+            emit({"type": "final", "text": "ok"})
+            return {"type": "final"}, session_id
+
+        with mock.patch.object(server.chat_module, "run_turn", side_effect=capture):
+            self._chat({"project": self.data_dir, "text": "probe-a", "conversation_id": "conv-a"})
+            self._chat({"project": self.data_dir, "text": "probe-b", "conversation_id": "conv-b"})
+        self.assertEqual(seen, ["sess-a", "sess-b"])
+
+    def test_chat_rejects_non_string_conversation_id(self):
+        status, raw = self._chat({"project": self.data_dir, "text": "hi", "conversation_id": 123})
+        self.assertEqual(status, 400)
 
     def test_run_turn_exception_becomes_error_event(self):
         def boom(config, cwd, session_id, text, emit, **kwargs):
