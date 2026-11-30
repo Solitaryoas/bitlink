@@ -130,6 +130,17 @@ body {
   background: transparent;
 }
 
+/* 键盘焦点：自定义按钮、下拉与搜索输入统一 2px 焦点环；textarea 由 composer 的
+ * focus-within 和打回框的 focus:border 自行表达，不再叠一圈。 */
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+input:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
 /* 展示字 */
 .bl-serif {
   font-family: var(--font-serif);

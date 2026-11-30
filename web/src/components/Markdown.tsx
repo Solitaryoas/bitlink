@@ -1,5 +1,7 @@
 import { memo, type ReactNode } from "react";
 
+import { CopyButton } from "./ui/copy-button";
+
 /**
  * 对话所需的轻量 Markdown：标题、段落、引用、列表（含嵌套）、表格、分隔线、
  * 围栏代码（允许缩进）、行内代码、粗体、删除线和 http(s) 链接。
@@ -242,9 +244,16 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
       {parseBlocks(text).map((block, index) => {
         if (block.kind === "code") {
           return (
-            <pre key={index} className="bl-code p-3" data-language={block.language || undefined}>
-              <code>{block.text}</code>
-            </pre>
+            <div key={index} className="relative">
+              <pre className="bl-code p-3 pr-16" data-language={block.language || undefined}>
+                <code>{block.text}</code>
+              </pre>
+              <CopyButton
+                text={block.text}
+                label="复制"
+                className="absolute right-2 top-2 shadow-[0_1px_2px_rgba(20,20,19,0.06)]"
+              />
+            </div>
           );
         }
         if (block.kind === "heading") {

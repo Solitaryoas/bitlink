@@ -2,7 +2,7 @@ import type { Task, TaskStatus } from "../lib/api";
 import type { Tone } from "./ui/badge";
 import { Badge } from "./ui/badge";
 import { PipelineFlow, activityHeadline } from "./Pipeline";
-import { formatTime, parseBlockedBy } from "../lib/utils";
+import { formatBlockReason, formatTime, parseBlockedBy } from "../lib/utils";
 
 export const STATUS_META: Record<TaskStatus, { label: string; tone: Tone; dot: string }> = {
   ready: { label: "待派发", tone: "neutral", dot: "bg-slate-400" },
@@ -106,7 +106,12 @@ export function TaskCard({
         </p>
       )}
       {task.block_reason && (
-        <p className="mt-1 line-clamp-2 text-[12px] leading-4 text-amber-700 dark:text-amber-300/80">{task.block_reason}</p>
+        <p
+          title={task.block_reason}
+          className="mt-1 line-clamp-2 text-[12px] leading-4 text-amber-700 dark:text-amber-300/80"
+        >
+          {formatBlockReason(task.block_reason)}
+        </p>
       )}
 
       <div className="mt-2.5 flex items-center justify-between text-[12px] text-[color:var(--color-faint)]">

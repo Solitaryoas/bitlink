@@ -34,3 +34,28 @@ export function parseBlockedBy(raw: unknown): string[] {
   }
   return [];
 }
+
+/** 把 daemon 的 `dependency:<id>:blocked` 原始原因转成一句人话。 */
+export function formatBlockReason(raw?: string | null): string {
+  if (!raw) return "";
+  const match = raw.match(/^dependency:([0-9a-zA-Z-]+)(?::([a-z_]+))?$/i);
+  if (!match) return raw;
+  const id = match[1];
+  const short = id.length > 10 ? `${id.slice(0, 8)}…` : id;
+  return `依赖 ${short} 尚未完成`;
+}
+
+/** 尝试阶段的中文名；未知值原样返回，避免后端新增阶段时显示空白。 */
+export function formatPhase(phase?: string | null): string {
+  if (!phase) return "—";
+  const labels: Record<string, string> = {
+    running: "执行中",
+    completed: "等待复审",
+    reviewing: "复审中",
+    passed: "已通过",
+    failed: "执行失败",
+    interrupted: "已中断",
+    cancelled: "已取消",
+  };
+  return labels[phase] ?? phase;
+}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useBoard, useSessions, type ConnectionState, type ProjectEntry, type Stats, type Task } from "./lib/api";
 import { Board } from "./components/Board";
@@ -230,7 +230,15 @@ export default function App() {
   );
   // 侧栏展开的项目（显示其指挥会话清单）
   const [expandedPath, setExpandedPath] = useState<string | null>(null);
-  const [, setConvTick] = useState(0);
+  const [convTick, setConvTick] = useState(0);
+  const [toast, setToast] = useState("");
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current != null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   // 侧栏「执行会话」直接取 /api/sessions 的 recent（服务端已聚合、去重）；
   // 只展示展开项目的，避免侧栏出现别项目的执行会话。
@@ -319,12 +327,24 @@ export default function App() {
     window.history.replaceState(null, "", url);
   }, [selectedTaskId]);
 
+  const showToast = (message: string) => {
+    setToast(message);
+    if (toastTimerRef.current != null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(""), 4200);
+  };
+
   const addHint = () => {
     // 加号是占位：daemon 侧没有创建项目 API，不做一个假的新建流程。
-    window.alert("项目由命令行初始化：在目标仓库运行 bitlink init，刷新后即出现在侧栏。");
+    showToast("项目由命令行初始化：在目标仓库运行 bitlink init，刷新后即出现在侧栏。");
   };
 
   const doneCount = project ? project.tasks.filter((task) => task.status === "done").length : 0;
+  // 对话页头部显示当前指挥会话名，避免必须展开侧栏才知道自己在哪个会话里。
+  const activeConversationTitle = useMemo(() => {
+    if (!project) return "";
+    const { list, active } = loadConversations(project);
+    return list.find((item) => item.id === active)?.title || "默认会话";
+  }, [project, convTick]);
 
   return (
     <div className="flex h-full overflow-hidden bg-[color:var(--color-surface)]">
@@ -378,6 +398,11 @@ export default function App() {
                 <span className="hidden truncate text-[13px] font-medium text-[color:var(--color-ink)] md:inline">
                   {view === "sessions" ? "全部项目" : loading ? "读取项目…" : project?.name ?? "未选择项目"}
                 </span>
+                {view === "chat" && project && (
+                  <span className="hidden min-w-0 truncate text-[12px] text-[color:var(--color-muted)] sm:inline">
+                    <span className="text-[color:var(--color-faint)]">/</span> {activeConversationTitle}
+                  </span>
+                )}
                 {project && view !== "sessions" && (
                   <span className="hidden sm:inline-flex">
                     <Badge tone="neutral">{project.tasks.length} 张卡</Badge>
@@ -506,6 +531,23 @@ export default function App() {
               onOpenTask={(path, taskId) => openSessionTask(path, taskId)}
             />
           </div>
+        </div>
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-4 left-1/2 z-50 flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-start gap-3 rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-4 py-2.5 shadow-[0_4px_18px_rgba(20,20,19,0.12)]"
+        >
+          <span className="text-[12px] leading-5 text-[color:var(--color-ink)]">{toast}</span>
+          <button
+            type="button"
+            onClick={() => setToast("")}
+            aria-label="关闭提示"
+            className="shrink-0 text-[color:var(--color-faint)] transition-colors hover:text-[color:var(--color-ink)]"
+          >
+            ×
+          </button>
         </div>
       )}
 

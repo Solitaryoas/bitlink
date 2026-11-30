@@ -3,6 +3,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { cn } from "../lib/utils";
 import type { ProjectEntry } from "../lib/api";
 import { Button } from "./ui/button";
+import { CopyButton } from "./ui/copy-button";
 import { Markdown } from "./Markdown";
 
 /**
@@ -293,6 +294,7 @@ export function Chat({
   const busyRef = useRef(false);
   const queueRef = useRef<QueuedTurn[]>(initial.queue);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   // 滚动跟随：单条 rAF 循环把 scrollTop 缓动贴向底部，内容边长边追，
   // 不是每个流式片段硬跳一次（硬跳会被下一个片段反复打断，观感就是卡顿）。
   const scrollRafRef = useRef<number | null>(null);
@@ -779,6 +781,7 @@ export function Chat({
           </div>
         )}
         <textarea
+          ref={textareaRef}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
@@ -919,6 +922,24 @@ export function Chat({
             <p className="m-0 max-w-[420px] text-[14px] leading-6 text-[color:var(--color-muted)]">
               对着 <span className="font-medium text-[color:var(--color-ink)]">{project.name}</span> 聊点什么，agent 会在这个项目目录里读文件、跑命令。
             </p>
+            <div className="flex max-w-[560px] flex-wrap justify-center gap-2">
+              {(mode === "dispatch"
+                ? ["拆解一个需求成任务卡", "把失败的卡重新拆解", "补一组可机检验收标准"]
+                : ["解释这个项目的目录结构", "找出最近失败任务的原因", "检查 .gitignore 是否遗漏"]
+              ).map((text) => (
+                <button
+                  key={text}
+                  type="button"
+                  onClick={() => {
+                    setDraft(text);
+                    textareaRef.current?.focus();
+                  }}
+                  className="rounded-full border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-3 py-1.5 text-[12px] text-[color:var(--color-muted)] transition-colors hover:border-[color:var(--color-edge-2)] hover:text-[color:var(--color-ink)]"
+                >
+                  {text}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="w-full max-w-[760px]">{composer}</div>
         </div>
@@ -1004,8 +1025,10 @@ function DispatchCardList({ cards }: { cards: DispatchCard[] }) {
             </span>
           </div>
           <div className="mt-0.5 font-mono text-[11px] text-[color:var(--color-faint)]">
-            {card.id}
-            {card.blocked_by && card.blocked_by.length > 0 ? ` · 依赖 ${card.blocked_by.join(", ")}` : ""}
+            {card.id.slice(0, 10)}
+            {card.blocked_by && card.blocked_by.length > 0
+              ? ` · 依赖 ${card.blocked_by.map((id) => id.slice(0, 8)).join(", ")}`
+              : ""}
           </div>
         </div>
       ))}
@@ -1063,6 +1086,14 @@ const MessageRow = memo(function MessageRow({ msg }: { msg: ChatMessage }) {
         </div>
       )}
       {msg.cards && msg.cards.length > 0 && <DispatchCardList cards={msg.cards} />}
+      {msg.text && msg.done && (
+        <div className="flex items-center gap-2">
+          <CopyButton text={msg.text} label="复制回复" />
+          {msg.at !== undefined && (
+            <span className="text-[12px] text-[color:var(--color-faint)]">{formatClock(msg.at)}</span>
+          )}
+        </div>
+      )}
       {waiting && <WaitingLine since={msg.at} />}
       {msg.cancelled && (
         <div className="text-[12px] text-[color:var(--color-muted)]">已停止生成</div>
@@ -1078,6 +1109,15 @@ const MessageRow = memo(function MessageRow({ msg }: { msg: ChatMessage }) {
     </div>
   );
 });
+
+/** 助手回复时间：只显示时分，保持过程区安静。 */
+function formatClock(value: number) {
+  return new Date(value).toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
 
 /** 回合时钟：从本轮开始计时，tabular 数字，本轮结束就不再渲染。 */
 function TurnClock({ since }: { since: number }) {
@@ -1303,16 +1343,39 @@ const ToolRow = memo(function ToolRow({ tool, first }: { tool: ToolCard; first: 
                 </pre>
               )}
               {tool.result !== undefined && (
-                <pre
-                  onClick={() => setShowFull((v) => !v)}
-                  title={showFull ? "点击收起" : "点击展开全部"}
-                  className={cn(
-                    "bl-code cursor-pointer p-2.5 whitespace-pre-wrap break-words",
-                    showFull ? "max-h-none" : "max-h-[240px] overflow-auto",
-                  )}
-                >
-                  {tool.result || "(空)"}
-                </pre>
+                <div>
+                  <div className="mb-1 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowFull((value) => !value)}
+                      aria-expanded={showFull}
+                      className="text-[12px] text-[color:var(--color-muted)] transition-colors hover:text-[color:var(--color-ink)]"
+                    >
+                      {showFull ? "收起输出" : "展开全部输出"}
+                    </button>
+                    <CopyButton text={tool.result || ""} label="复制输出" className="h-5 px-1.5" />
+                  </div>
+                  <pre
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={showFull}
+                    aria-label={showFull ? "收起输出" : "展开全部输出"}
+                    onClick={() => setShowFull((value) => !value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setShowFull((value) => !value);
+                      }
+                    }}
+                    title={showFull ? "点击收起" : "点击展开全部"}
+                    className={cn(
+                      "bl-code cursor-pointer p-2.5 whitespace-pre-wrap break-words",
+                      showFull ? "max-h-none" : "max-h-[240px] overflow-auto",
+                    )}
+                  >
+                    {tool.result || "(空)"}
+                  </pre>
+                </div>
               )}
             </div>
           </div>

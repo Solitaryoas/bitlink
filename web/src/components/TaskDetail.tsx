@@ -5,7 +5,7 @@ import { useTaskDetail, useTaskEvents, useTaskLive } from "../lib/api";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { STATUS_META, verdictTone } from "./TaskCard";
-import { formatDuration, formatTime, parseBlockedBy } from "../lib/utils";
+import { formatBlockReason, formatDuration, formatPhase, formatTime, parseBlockedBy } from "../lib/utils";
 import { ActionBar } from "./ActionBar";
 import { ActivityFeed, PipelineFlow, stageHeadline } from "./Pipeline";
 
@@ -71,7 +71,7 @@ function actorTone(actor: string): "accent" | "green" | "neutral" {
 /** 从事件 payload 里挑重点：标题/原因/判定等，拼成一句话摘要。 */
 function payloadSummary(payload: unknown): string {
   if (payload === null || payload === undefined) return "";
-  if (typeof payload === "string") return payload;
+  if (typeof payload === "string") return formatBlockReason(payload);
   if (typeof payload !== "object") return String(payload);
   const record = payload as Record<string, unknown>;
   const picks: string[] = [];
@@ -86,7 +86,8 @@ function payloadSummary(payload: unknown): string {
     const value = record[key];
     if (value === null || value === undefined || value === "") continue;
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-      picks.push(String(value));
+      const text = String(value);
+      picks.push(key === "reason" ? formatBlockReason(text) : text);
     }
   }
   if (picks.length > 0) return picks.join(" · ");
@@ -105,7 +106,7 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
         <div className="flex items-center gap-1.5">
           <Badge tone="neutral">#{attempt.attempt_no}</Badge>
           <Badge tone={attempt.phase === "passed" ? "green" : attempt.phase === "rejected" ? "red" : "accent"}>
-            {attempt.phase}
+            {formatPhase(attempt.phase)}
           </Badge>
           {attempt.review_verdict && (
             <Badge tone={verdictTone(attempt.review_verdict)}>{attempt.review_verdict}</Badge>
@@ -170,8 +171,7 @@ function EventRow({ event }: { event: TaskEvent }) {
           <p className="mt-1 whitespace-pre-wrap break-words text-[12px] leading-5 text-[color:var(--color-muted)]">
             {summary}
           </p>
-        )}
-      </div>
+        )}      </div>
     </li>
   );
 }
@@ -352,8 +352,11 @@ export function TaskDetail({
               )}
 
               {task.block_reason && (
-                <p className="rounded-[8px] bg-amber-500/12 px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300">
-                  {task.block_reason}
+                <p
+                  title={task.block_reason}
+                  className="rounded-[8px] bg-amber-500/12 px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300"
+                >
+                  {formatBlockReason(task.block_reason)}
                 </p>
               )}
 

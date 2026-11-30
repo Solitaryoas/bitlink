@@ -10,6 +10,11 @@ describe("Markdown", () => {
     expect(screen.queryByText(/```/)).toBeNull();
   });
 
+  it("围栏代码带复制按钮", () => {
+    render(<Markdown text={"```ts\nconst answer = 42\n```"} />);
+    expect(screen.getByRole("button", { name: "复制" })).toBeTruthy();
+  });
+
   it("支持无序与有序列表", () => {
     const { container } = render(<Markdown text={"- 甲\n- 乙\n\n1. 第一\n2. 第二"} />);
     expect(container.querySelectorAll("ul li")).toHaveLength(2);

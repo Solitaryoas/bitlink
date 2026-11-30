@@ -56,6 +56,40 @@ describe("Chat 输入法", () => {
   });
 });
 
+describe("Chat 空态起手式", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+  });
+
+  it("点击建议后填入草稿并聚焦输入框", async () => {
+    window.localStorage.clear();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/chat/options") {
+        return {
+          ok: true,
+          json: async () => ({
+            models: [{ id: "model-a", label: "Model A", default: true }],
+            permission_modes: ["workspace-write"],
+            default_permission_mode: "workspace-write",
+          }),
+        };
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }));
+
+    render(<Chat project={project} />);
+    await screen.findByRole("option", { name: "Model A" });
+    fireEvent.click(screen.getByRole("button", { name: "解释这个项目的目录结构" }));
+
+    const box = screen.getByRole("textbox", { name: "消息" }) as HTMLTextAreaElement;
+    expect(box.value).toBe("解释这个项目的目录结构");
+    expect(document.activeElement).toBe(box);
+  });
+});
+
 describe("Chat 派发任务", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
