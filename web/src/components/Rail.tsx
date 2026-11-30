@@ -129,14 +129,14 @@ export function Rail({
         })}
       </ul>
       <div
-        className="grid size-10 place-items-center text-[color:var(--color-faint)]"
+        className="flex flex-col items-center gap-1 pb-1 text-[10px] leading-none text-[color:var(--color-faint)]"
         title="本地机器"
-        aria-label="本地机器"
       >
-        <svg width="18" height="18" viewBox="0 0 24 24" {...stroke(false)}>
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden {...stroke(false)}>
           <rect x="3" y="4" width="18" height="12" rx="2" />
           <path d="M8 20h8M12 16v4" />
         </svg>
+        <span>本机</span>
       </div>
     </nav>
   );

@@ -4,7 +4,7 @@ import type { ProjectEntry, Task } from "../lib/api";
 import { asksForAttention, inboxOf } from "../lib/inbox";
 import { Badge } from "./ui/badge";
 import { STATUS_META } from "./TaskCard";
-import { formatTime } from "../lib/utils";
+import { formatRelativeTime, formatTime } from "../lib/utils";
 
 /** 稍后的本地存储键：记住用户手动压下去、暂不想处理的卡 id。 */
 export const SNOOZE_KEY = "bitlink.snoozed";
@@ -32,7 +32,7 @@ type InboxTab = "inbox" | "snoozed" | "cleared";
 const TAB_LABELS: Record<InboxTab, string> = {
   inbox: "收件箱",
   snoozed: "稍后",
-  cleared: "已清理",
+  cleared: "已结束",
 };
 
 function TaskRow({
@@ -69,7 +69,12 @@ function TaskRow({
         </p>
       </button>
       <div className="flex shrink-0 items-center gap-2">
-        <span className="text-[12px] text-[color:var(--color-faint)]">{formatTime(task.updated_at)}</span>
+        <span
+          title={formatTime(task.updated_at)}
+          className="text-[12px] text-[color:var(--color-faint)]"
+        >
+          {formatRelativeTime(task.updated_at)}
+        </span>
         {trailing}
       </div>
     </li>

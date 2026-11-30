@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { formatBlockReason, formatPhase } from "./utils";
+import { formatBlockReason, formatPhase, formatRelativeTime, formatTime } from "./utils";
 
 describe("formatBlockReason", () => {
   it("把 dependency:<id>:blocked 转成人话", () => {
@@ -22,5 +22,23 @@ describe("formatPhase", () => {
     expect(formatPhase("reviewing")).toBe("复审中");
     expect(formatPhase("weird")).toBe("weird");
     expect(formatPhase(null)).toBe("—");
+  });
+});
+
+describe("formatRelativeTime", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("按时间差给相对时间，超过一周回到绝对时间", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-30T10:00:00Z"));
+
+    expect(formatRelativeTime("2026-11-30T09:59:55Z")).toBe("刚刚");
+    expect(formatRelativeTime("2026-11-30T09:59:00Z")).toBe("1 分钟前");
+    expect(formatRelativeTime("2026-11-30T08:00:00Z")).toBe("2 小时前");
+    expect(formatRelativeTime("2026-11-27T10:00:00Z")).toBe("3 天前");
+
+    const old = "2026-11-20T10:00:00Z";
+    expect(formatRelativeTime(old)).toBe(formatTime(old));
+    expect(formatRelativeTime(null)).toBe("—");
   });
 });

@@ -12,6 +12,23 @@ export function formatTime(value?: string | null) {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
+/** 列表和卡片用的相对时间；超过一周回落为绝对时间。 */
+export function formatRelativeTime(value?: string | null) {
+  if (!value) return "—";
+  const at = Date.parse(value);
+  if (Number.isNaN(at)) return value;
+  const seconds = Math.max(0, Math.round((Date.now() - at) / 1000));
+  if (seconds < 10) return "刚刚";
+  if (seconds < 60) return `${seconds} 秒前`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} 分钟前`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days} 天前`;
+  return formatTime(value);
+}
+
 export function formatDuration(started?: string | null, ended?: string | null) {
   if (!started) return "—";
   const from = new Date(started).getTime();
