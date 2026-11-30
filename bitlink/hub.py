@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     project_path TEXT NOT NULL,
     last_cwd TEXT,
     label TEXT,
+    source TEXT NOT NULL DEFAULT 'hub',
     created_at TEXT NOT NULL,
     last_used_at TEXT NOT NULL
 );
@@ -86,7 +87,15 @@ def _connect(path):
     conn.execute("PRAGMA busy_timeout=5000")
     conn.row_factory = sqlite3.Row
     conn.executescript(_SCHEMA)
+    _migrate_conversations(conn)
     return conn
+
+
+def _migrate_conversations(conn):
+    """旧库补 source 列：区分中枢 /say 会话与对话页的 dsh 会话。"""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(conversations)").fetchall()}
+    if "source" not in columns:
+        conn.execute("ALTER TABLE conversations ADD COLUMN source TEXT NOT NULL DEFAULT 'hub'")
 
 
 def scan_projects(home=None):
@@ -335,15 +344,16 @@ class HubStore:
 
     # --- conversations --------------------------------------------------
 
-    def upsert_conversation(self, session_id, project_path, last_cwd, label):
+    def upsert_conversation(self, session_id, project_path, last_cwd, label, source="hub"):
         timestamp = db.now_iso()
         with self._lock:
             self.conn.execute(
-                "INSERT INTO conversations(session_id, project_path, last_cwd, label, "
-                "created_at, last_used_at) VALUES(?, ?, ?, ?, ?, ?) "
+                "INSERT INTO conversations(session_id, project_path, last_cwd, label, source, "
+                "created_at, last_used_at) VALUES(?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(session_id) DO UPDATE SET last_cwd = excluded.last_cwd, "
-                "last_used_at = excluded.last_used_at, label = COALESCE(conversations.label, excluded.label)",
-                (session_id, project_path, last_cwd, label, timestamp, timestamp),
+                "last_used_at = excluded.last_used_at, label = COALESCE(conversations.label, excluded.label), "
+                "source = COALESCE(conversations.source, excluded.source)",
+                (session_id, project_path, last_cwd, label, source, timestamp, timestamp),
             )
 
     def get_conversation(self, session_id):
@@ -353,17 +363,27 @@ class HubStore:
             ).fetchone()
         return dict(row) if row else None
 
-    def list_conversations(self, project_path=None, limit=50):
+    def list_conversations(self, project_path=None, limit=50, source=None):
+        clauses = []
+        params = []
+        if project_path:
+            clauses.append("project_path = ?")
+            params.append(project_path)
+        if source:
+            clauses.append("source = ?")
+            params.append(source)
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         with self._lock:
-            if project_path:
-                rows = self.conn.execute(
-                    "SELECT * FROM conversations WHERE project_path = ? "
-                    "ORDER BY last_used_at DESC LIMIT ?",
-                    (project_path, max(1, int(limit))),
-                ).fetchall()
-            else:
-                rows = self.conn.execute(
-                    "SELECT * FROM conversations ORDER BY last_used_at DESC LIMIT ?",
-                    (max(1, int(limit)),),
-                ).fetchall()
+            rows = self.conn.execute(
+                "SELECT * FROM conversations" + where + " ORDER BY last_used_at DESC LIMIT ?",
+                (*params, max(1, int(limit))),
+            ).fetchall()
         return [dict(row) for row in rows]
+
+    def message_counts(self):
+        """中枢队列各状态的消息数，供会话页概览显示。"""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT status, COUNT(*) AS n FROM messages GROUP BY status"
+            ).fetchall()
+        return {row["status"]: row["n"] for row in rows}

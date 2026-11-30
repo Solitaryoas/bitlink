@@ -1,12 +1,12 @@
 import { cn } from "../lib/utils";
 
 /**
- * 图标轨（56px）：品牌标 + 五个导航项 + 底部本地机器图标。
+ * 图标轨（56px）：品牌标 + 六个导航项 + 底部本地机器图标。
  *
  * 视觉参照 DSH 侧栏：无描边、与内容同画布，仅 hover 时浮出底板；激活项用
  * accent 洗色 + accent 图标。只做视觉与导航切换，URL 持久化由 App 负责。
  */
-export type NavView = "board" | "inbox" | "chat" | "stats" | "settings";
+export type NavView = "board" | "inbox" | "chat" | "sessions" | "stats" | "settings";
 
 interface NavItem {
   id: NavView;
@@ -51,6 +51,17 @@ const NAV: NavItem[] = [
       <svg width="20" height="20" viewBox="0 0 24 24" {...stroke(active)}>
         <path d="M21 12a8 8 0 0 1-8 8H7l-3 3v-4.5A8 8 0 0 1 3 8" opacity={active ? 1 : 0.95} />
         <path d="M8 9h8M8 13h5" />
+      </svg>
+    ),
+  },
+  {
+    id: "sessions",
+    label: "会话",
+    icon: (active) => (
+      <svg width="20" height="20" viewBox="0 0 24 24" {...stroke(active)}>
+        <rect x="3" y="4" width="18" height="16" rx="2.5" />
+        <path d="M7 9.5l2.8 2.6L7 14.7" />
+        <path d="M12.5 15h4.5" />
       </svg>
     ),
   },

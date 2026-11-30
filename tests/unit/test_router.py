@@ -363,5 +363,63 @@ class TaskModeTest(RouterTestBase):
             self.assertEqual(self.store.get_message(message["id"])["status"], hub.MESSAGE_DONE)
 
 
+class DispatchTaskTest(RouterTestBase):
+    """对话页直接派发时不需要 Router/消息表，也必须得到同一套规划与入队结果。"""
+
+    def test_dispatch_task_creates_cards_without_router_message(self):
+        with temp_repo() as repo_path:
+            data_dir = os.path.join(self.home, "data")
+            os.makedirs(data_dir, exist_ok=True)
+            repo = db.Repository(db.connect(data_dir))
+            db.migrate(repo.conn)
+            repo.set_meta("project_root", repo_path)
+            repo.close()
+
+            class FakePlanner:
+                def __init__(self, **kwargs):
+                    self.kwargs = kwargs
+
+                def plan(self, request, out_path, raw_path, **kwargs):
+                    return {
+                        "cards": [
+                            {
+                                "id": "b" * 32,
+                                "title": "修复登录流程",
+                                "description": "检查登录表单",
+                                "acceptance": "登录成功后跳转首页",
+                                "blocked_by": [],
+                                "max_attempts": 3,
+                                "timeout_seconds": None,
+                            }
+                        ],
+                        "draft_path": out_path,
+                        "raw_path": raw_path,
+                        "warnings": [],
+                        "session_id": "plan-session",
+                        "stderr_path": raw_path,
+                    }
+
+            result = router.dispatch_task(
+                {"path": repo_path, "name": os.path.basename(repo_path)},
+                "把登录流程修好",
+                message_id="chat-turn-1234",
+                executable=["codex"],
+                config_loader=self.config_loader,
+                planner_factory=FakePlanner,
+            )
+            self.assertEqual(result["mode"], "task")
+            self.assertEqual(result["cards"], ["b" * 32])
+            self.assertEqual(result["card_details"][0]["title"], "修复登录流程")
+            self.assertEqual(result["card_details"][0]["status"], db.STATUS_READY)
+            self.assertIn("bitlink daemon", result["note"])
+
+            repo = db.Repository(db.connect(data_dir))
+            try:
+                tasks = repo.list_tasks()
+            finally:
+                repo.close()
+            self.assertEqual([task["title"] for task in tasks], ["修复登录流程"])
+
+
 if __name__ == "__main__":
     unittest.main()

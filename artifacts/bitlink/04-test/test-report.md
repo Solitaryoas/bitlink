@@ -485,3 +485,81 @@ OK (skipped=1)
 | `tick` 返回时机 | FakeExecutor 的 `on_run` 仍阻塞在 `release.wait(5)` 时，`tick_done.wait(1)` 已返回真 |
 | 慢卡期间新卡 | A 卡 `a_started` 置位后创建 B，`b_started.wait(2)` 为真；`release_a.set()` 后 A/B 均 `status=done` |
 | 收尾 | daemon 集成 47 条全过；stop 路径 `_drain_futures` 有界等待，不遗留 running/review |
+
+## AC39 会话可视化验收（2026-11-29）
+
+### 用例映射
+
+| 验收点 | 用例 | 防的回归 |
+| --- | --- | --- |
+| 两类会话来源隔离 | `tests/unit/test_sessions.py::test_conversation_source_is_separated` | 对话页 dsh 会话被中枢 router 当成 codex 会话 resume |
+| 活跃轮次可见 | `test_active_chat_turn_marks_conversation_active` | 页面只能看到历史会话，看不到正在生成的轮次 |
+| 运行中执行会话 | `test_live_execution_session_read_from_events_jsonl` | 必须等子进程结束才能显示 exec session id |
+| 最近双会话 | `test_recent_execution_carries_both_sessions` | review session 被丢掉，或耗时算错 |
+| 坏项目容错 | `test_broken_project_reports_error_without_failing` | 一个项目库读不了导致整页失败 |
+| 临时项目过滤与坏 label | `test_conversations_outside_project_list_are_hidden` | 点开已删除项目；旧库乱码 label 直接展示 |
+| HTTP 聚合端点 | `tests/unit/test_server.py::test_sessions_endpoint_returns_snapshot` | `/api/sessions` 字段缺失 |
+| 重启后常驻会话恢复 | `tests/unit/test_server.py::test_chat_sessions_are_restored_from_hub` | 服务重启后 dsh 上下文丢失 |
+| 前端三段展示 | `web/src/components/Sessions.test.tsx` | 常驻会话/当前执行/最近执行任一段不渲染 |
+
+### 计数与构建
+
+- 后端：`PYTHONUTF8=1 PYTHONPATH=".;tests" python3 -m unittest discover -s tests -t .` → `Ran 421 tests in 186.187s / OK (skipped=1)`。
+- 前端：`cd web && pnpm test -- --run` → `8 passed` 文件、`33 passed` 条；`pnpm build`（`tsc -b` + `vite build`）成功，产物 `dist/assets/index-CzolrIdw.js 332.38kB`。
+- 实测：`GET http://127.0.0.1:8799/api/sessions` 返回 `generated_at`、`queue={done:6,failed:2}`、`conversations=2`、`executions=0`、`recent=11`、`errors=[]`。
+
+## AC40 对话页派发任务验收（2026-11-29）
+
+### 用例映射
+
+| 验收点 | 用例 | 防的回归 |
+| --- | --- | --- |
+| 共用建卡入口 | `tests/unit/test_router.py::DispatchTaskTest::test_dispatch_task_creates_cards_without_router_message` | 对话页与 `/say` 各写一套 planner/建卡逻辑，行为漂移 |
+| dispatch 不启动 dsh | `tests/unit/test_server.py::test_dispatch_mode_streams_cards_without_starting_chat_turn` | 派发模式误跑 agent，或 `cards` 事件缺失 |
+| planner 异常回传 | `test_dispatch_mode_reports_planner_error_as_event` | 拆卡失败时连接悬挂或静默 |
+| 非法 mode | `test_chat_rejects_unknown_mode` | 未知模式被静默当成 chat |
+| 前端卡片渲染与 daemon 提示 | `web/src/components/Chat.test.tsx::Chat 派发任务::以 dispatch 模式把 cards 事件渲染成任务卡，并提示另开 daemon` | 卡片不渲染、提示缺失、请求没带 `mode=dispatch` |
+
+### 计数与构建
+
+- 后端：`PYTHONUTF8=1 PYTHONPATH=".;tests" python3 -m unittest discover -s tests -t .` → `Ran 425 tests in 193.226s / OK (skipped=1)`。
+- 前端：`cd web && pnpm test -- --run` → `8 passed` 文件、`34 passed` 条；`pnpm build`（`tsc -b` + `vite build`）成功。
+
+## AC41 数据库迁移修复与真实库迁移（2026-11-29）
+
+### 用例映射
+
+| 验收点 | 用例 | 防的回归 |
+| --- | --- | --- |
+| v7 先补 priority、v8 后补 sandbox | `test_migration_from_v6_adds_priority`、`test_migration_from_v7_adds_sandbox_columns` | 迁移顺序写反、旧库缺列 |
+| 版本号已到 8 但缺列仍能修复 | `tests/unit/test_repository.py::RepositoryTest::test_migration_repairs_v8_database_missing_priority` | 历史坏库永远报 `no column named priority` |
+| 真实库迁移不丢卡 | `PRAGMA integrity_check` + `SELECT COUNT(*) FROM tasks` | 迁移过程损坏数据库 |
+
+### 实测结果
+
+- 真实库 `C:\Users\Solitaryoas\AppData\Local\BitLink\6ecae993f44f\bitlink.db`：迁移前 `schema_version=6`，迁移后 `schema_version=8`，`tasks.priority` 与 `attempts.exec_sandbox/review_sandbox` 均已存在，`integrity_check=ok`，8 张卡全部保留（8 张 done）。
+- 备份：`bitlink.db.bak-20261129-224415`（同目录）。
+- 全量后端：`Ran 426 tests in 181.524s / OK (skipped=1)`。
+
+## AC42 常驻调度 Manager 验收（2026-11-30）
+
+### 用例映射
+
+| 验收点 | 用例 | 防的回归 |
+| --- | --- | --- |
+| 扫描项目并为每个项目启动 daemon | `tests/unit/test_manager.py::ManagerTest::test_poll_once_starts_daemon_and_writes_running_state` | manager 只写状态、不真正守护 daemon |
+| daemon 异常退出按上限重启并停止 | `test_dead_daemon_restarts_then_gives_up` | 无限重启或失败后静默 |
+| 无状态时安全降级 | `test_status_snapshot_without_state_is_stopped` | 没跑 manager 时 `/api/sessions` 报错 |
+| 停止时回收所有 daemon | `test_stop_stops_managed_daemon` | 退出后残留子线程/进程 |
+| 会话页「调度会话」展示 | `web/src/components/Sessions.test.tsx` | 前端不显示 manager 状态与事件 |
+| CLI 入口 | `python3 -m bitlink manager --help` | 命令未注册 |
+
+### 设计边界
+
+- Manager 是确定性代码巡检，不调用模型：只负责扫描、启动/守护 daemon、记录快照与事件；任务分发、并发上限、优先级排序、依赖门控和失败重试仍由 `Daemon` 的既有规则执行。
+- 每项目仍有一个 `Daemon` 和独立 `daemon.lock`；manager 不绕过锁，也不会与手动 `bitlink daemon` 双跑（检测到 `AlreadyRunning` 会标为 `external` 并保留 60 秒重试间隔）。
+
+### 计数与构建
+
+- 后端：`PYTHONUTF8=1 PYTHONPATH=".;tests" python3 -m unittest discover -s tests -t .` → `Ran 431 tests in 176.547s / OK (skipped=1)`。
+- 前端：`cd web && pnpm test -- --run` → `8 passed` 文件、`34 passed` 条；`pnpm build`（`tsc -b` + `vite build`）成功，产物 `web/dist/assets/index-D4-sjMKC.js`（339.33 kB）、`index-90S6c9gK.css`（38.62 kB）。

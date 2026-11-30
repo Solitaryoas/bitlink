@@ -20,10 +20,15 @@ import signal
 import subprocess
 import threading
 import uuid
+from datetime import datetime, timezone
 
 # 一轮对话里，用户消息 → 助手回复；同一个 conversation 串多次 dsh 调用。
 _ACTIVE = {}
 _LOCK = threading.Lock()
+
+
+def _now_iso():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _dsh_env():
@@ -146,6 +151,29 @@ def _terminate_process(proc):
             pass
 
 
+def active_turns():
+    """当前进程里正在跑（或刚登记还没拉起进程）的对话轮次，供会话页只读展示。"""
+    with _LOCK:
+        entries = list(_ACTIVE.values())
+    turns = []
+    for entry in entries:
+        proc = entry.get("process")
+        turns.append(
+            {
+                "turn_id": entry.get("turn_id"),
+                "project_path": entry.get("project_path"),
+                "session_id": entry.get("session_id"),
+                "model": entry.get("model"),
+                "permission_mode": entry.get("permission_mode"),
+                "started_at": entry.get("started_at"),
+                "last_event_at": entry.get("last_event_at") or entry.get("started_at"),
+                "pid": getattr(proc, "pid", None),
+                "running": proc is not None and proc.poll() is None,
+            }
+        )
+    return turns
+
+
 def stop_turn(cwd, turn_id):
     """按项目 + 前端生成的 turn id 停止一轮；没有对应活动轮时返回 False。"""
     if not turn_id:
@@ -168,7 +196,17 @@ def run_turn(config, cwd, session_id, user_text, emit, model=None,
     """登记并运行一轮对话；turn_id 让停止端点能精确找到这一轮的进程。"""
     turn_id = turn_id or uuid.uuid4().hex
     key = (conversation_key(cwd), turn_id)
-    entry = {"process": None, "cancelled": threading.Event()}
+    entry = {
+        "process": None,
+        "cancelled": threading.Event(),
+        "turn_id": turn_id,
+        "project_path": cwd,
+        "session_id": session_id,
+        "model": model,
+        "permission_mode": permission_mode,
+        "started_at": _now_iso(),
+        "last_event_at": _now_iso(),
+    }
     with _LOCK:
         if key in _ACTIVE:
             emit({"type": "error", "message": "重复的对话轮次 id"})
@@ -253,8 +291,12 @@ def _run_turn(config, cwd, session_id, user_text, emit, model=None,
                 continue
             if event.get("type") == "session":
                 resolved_session = event.get("sessionId") or resolved_session
+                if entry is not None:
+                    entry["session_id"] = resolved_session
             if event.get("type") == "final":
                 final = event
+            if entry is not None:
+                entry["last_event_at"] = _now_iso()
             emit(event)
         proc.wait()
     except BaseException:

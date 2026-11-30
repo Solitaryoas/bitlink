@@ -143,7 +143,7 @@
 - 用途：列出已知项目与会话。
 - 响应：`200`，`{"projects": [{"path", "name", "data_dir"}], "conversations": [{...}]}`。
 - 项目来源：扫描中枢根目录下每个含 `bitlink.db` 且 `meta.project_root` 指向现存目录的子目录（`hub.scan_projects`），不维护额外注册表；按 `path` 字典序排序。
-- 会话来源：`conversations` 表按 `last_used_at` 倒序，最多 50 条。
+- 会话来源：`conversations` 表按 `last_used_at` 倒序，最多 50 条；每行带 `source`（`hub` = 中枢 `/say` 会话，`chat` = 对话页 dsh 会话）。
 
 ### GET /messages
 
@@ -323,7 +323,7 @@ JSON 细节：
 
 ### 对话接口（2026-11-29，AC33）
 
-`POST /api/chat`，body：`{"project": "<path|data_dir|name>", "text": "<用户消息>"}`。
+`POST /api/chat`，body：`{"project": "<path|data_dir|name>", "text": "<用户消息>", "mode": "chat|dispatch"}`（`mode` 可省略，默认 `chat`；`dispatch` 见下节「对话页派发任务」）。
 - 响应 `Content-Type: text/event-stream`，逐行 `event: <type>` + `data: <json>`；连接在 `final` 后关闭。
 - 事件类型：`session`（sessionId/cwd）、`status`（phase/turn/step/usage）、`tool_call`（callId/tool/input）、`tool_result`（callId/status/result）、`text`（流式文本片段）、`final`（reason/text）、`error`（message）、`stderr`（诊断行）。
 - 错误：缺 `text` → 400；缺/无法识别 `project` → `400 project.required`；跨机无 token → `403 write.forbidden`。
@@ -337,3 +337,76 @@ JSON 细节：
 - 已定位活动轮次：200 `{ "status": "stopping", "turn_id": "..." }`，后端设置取消标记并清理 dsh 进程树。
 - 未知或已结束轮次：404 `chat.not_active`；空 `turn_id`：400；项目与写权限错误沿用 `/api/chat`。
 - 停止只针对 `(项目会话, turn_id)`，不取消同项目其它轮次。
+
+### 对话页派发任务（2026-11-29，AC40）
+
+`POST /api/chat` 的 body 增加可选 `mode`：`chat`（默认，跑一轮 dsh 对话）或 `dispatch`（只拆任务卡）。
+- `dispatch` 不启动 dsh，调用 `bitlink.router.dispatch_task(project, text, message_id=turn_id)`；与 `/say` 的 task 模式共用同一个建卡入口（`Router._execute_task` 只是薄封装），不存在两套 planner 代码。
+- 事件流：`status`（`{"type":"status","message":"正在拆解任务卡…"}`）→ `cards`（`{"type":"cards","cards":[{id,title,status,priority,blocked_by}],"message":"任务卡已入队，需要该项目执行 bitlink daemon 才会开始跑","warnings":[]}`）→ `final`（`{"type":"final","text":"任务卡已入队…"}`）；规划异常返回 `error`（`{"type":"error","message":"..."}`）。
+- `mode` 不是 `chat`/`dispatch`：400 `mode.invalid`；缺 `text`、缺/无法识别 `project`、写权限错误与 `/api/chat` 一致。
+- `dispatch` 只建卡、不执行；`note` 固定提示需要另开 `bitlink daemon`。
+
+### 会话可视化接口（2026-11-29）
+
+`GET /api/sessions` 只读聚合两类会话，供看板「会话」页展示；不写任何库、不启动进程。
+
+```json
+{
+  "generated_at": "2026-11-29T08:00:00+00:00",
+  "queue": {"pending": 1, "classifying": 0},
+  "conversations": [{
+    "session_id": "01a2...",
+    "project_path": "D:\\repo",
+    "project_name": "repo",
+    "label": "repo · 对话",
+    "source": "chat",
+    "created_at": "...",
+    "last_used_at": "...",
+    "status": "active",
+    "turn": {"turn_id": "...", "started_at": "...", "last_event_at": "...", "pid": 1234, "running": true}
+  }],
+  "executions": [{
+    "project_path": "D:\\repo", "project_name": "repo", "task_id": "...", "title": "...",
+    "status": "running", "attempt_no": 1, "phase": "running",
+    "exec_session_id": "...", "review_session_id": null,
+    "worktree_path": "...", "pid": 4321, "pid_alive": true,
+    "started_at": "...", "elapsed_seconds": 125, "timeout_seconds": 1800,
+    "exec_log_path": "...", "exec_log_size": 1024,
+    "review_log_path": "...", "review_log_size": null,
+    "last_event_at": "...", "last_event_age_seconds": 3
+  }],
+  "recent": [{
+    "project_path": "D:\\repo", "project_name": "repo", "task_id": "...", "title": "...",
+    "status": "done", "attempt_no": 1, "phase": "passed",
+    "exec_session_id": "...", "review_session_id": "...",
+    "exec_exit_code": 0, "review_verdict": "pass",
+    "started_at": "...", "ended_at": "...", "duration_seconds": 60
+  }],
+  "manager": {
+    "running": true, "stale": false, "pid": 1234,
+    "started_at": "...", "generated_at": "...", "last_heartbeat": "...",
+    "interval_seconds": 2.0, "max_restarts": 3,
+    "projects": [{
+      "path": "D:\\\\repo", "name": "repo", "data_dir": "...",
+      "state": "running", "thread_alive": true, "restart_count": 0,
+      "concurrency": 2, "started_at": "...", "error": null,
+      "stats": {"tasks_total": 3, "by_status": {"running": 1, "ready": 2},
+                "ready": 2, "oldest_ready_at": "..."},
+      "slots": {"used": 1, "total": 2, "free": 1}
+    }],
+    "totals": {"projects": 1, "running_projects": 1, "running_tasks": 1,
+               "review_tasks": 0, "ready_tasks": 2, "blocked_tasks": 0,
+               "failed_tasks": 0, "active_slots": 1, "concurrency": 2},
+    "events": [{"at": "...", "kind": "daemon.started", "message": "项目 daemon 已启动（并发 2）",
+                "project_name": "repo", "project_path": "D:\\\\repo"}]
+  },
+  "errors": [{"project": "missing", "error": "OperationalError: ..."}]
+}
+```
+
+- `conversations`：历史会话来自中枢库 `conversations`，只保留仍在 `scan_projects()` 清单里的项目；`status=active` 表示 `chat._ACTIVE` 里还有这一轮（`turn` 同时给出模型、权限模式、PID、最后事件时间）。对话页每轮结束后会把 dsh session 以 `source=chat` 登记进中枢库，`/say` 链路只读取 `source=hub`，两类会话不会互相 resume。
+- `executions`：只查状态为 `running` / `review` 的任务；exec 与 review 的 session id 先读 attempts，运行中则从 `attempts/<task>/<n>/events.jsonl`、`review.jsonl` 的首段事件解析，所以子进程还没结束时也能看到。
+- `recent`：跨项目取最近 20 条带 session id 的 attempt，按结束时间倒序，`exec_session_id` 与 `review_session_id` 两条都保留。
+- `manager`：来自 `<BITLINK_HOME>/manager.json` 与 `manager-events.jsonl` 的只读巡检快照，由独立的 `bitlink manager` 进程写入；`running=false`/`stale=true` 表示没有 manager 或心跳过期，不影响 `/api/sessions` 的其它字段。`projects[].state` 取 `running/starting/error/external/failed/stopped`，`slots` 是该项目的 daemon 槽位，`events` 最多返回最近 40 条。
+- 单个项目库打不开只写进 `errors`，接口仍返回 200；队列计数来自 `hub.message_counts()`。
+- 覆盖测试：`tests/unit/test_sessions.py`（来源隔离、活跃轮次、运行中会话、最近双会话、坏项目容错）与 `tests/unit/test_server.py` 的 `test_sessions_endpoint_returns_snapshot`、`test_chat_sessions_are_restored_from_hub`。

@@ -26,11 +26,20 @@ interface ToolCard {
   result?: string;
 }
 
+interface DispatchCard {
+  id: string;
+  title: string;
+  status: string;
+  priority?: number;
+  blocked_by?: string[];
+}
+
 interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
   tools: ToolCard[];
+  cards?: DispatchCard[];
   error?: string;
   cancelled?: boolean;
   interrupted?: boolean;
@@ -54,6 +63,32 @@ const PERMISSION_LABEL: Record<string, string> = {
   "workspace-write": "可写工作区",
   "danger-full-access": "完全访问",
 };
+
+const CARD_STATUS_LABEL: Record<string, string> = {
+  ready: "待执行",
+  running: "执行中",
+  review: "复审中",
+  done: "完成",
+  failed: "失败",
+  blocked: "阻塞",
+  cancelled: "已取消",
+};
+
+function parseDispatchCards(value: unknown): DispatchCard[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item): item is Record<string, unknown> => Boolean(
+      item && typeof item === "object" && typeof (item as Record<string, unknown>).id === "string"
+      && typeof (item as Record<string, unknown>).title === "string",
+    ))
+    .map((item) => ({
+      id: String(item.id),
+      title: String(item.title),
+      status: typeof item.status === "string" ? item.status : "ready",
+      priority: typeof item.priority === "number" ? item.priority : 0,
+      blocked_by: Array.isArray(item.blocked_by) ? item.blocked_by.map(String) : [],
+    }));
+}
 
 const TOOL_LABEL: Record<string, string> = {
   pwsh: "运行命令",
@@ -204,6 +239,7 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
   const [notice, setNotice] = useState("");
   const [model, setModel] = useState("");
   const [permission, setPermission] = useState("workspace-write");
+  const [mode, setMode] = useState<"chat" | "dispatch">("chat");
   const [attachments, setAttachments] = useState<UploadedAttachment[]>(initial.attachments);
   const [options, setOptions] = useState<ChatOptions | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -335,6 +371,7 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
           project: project.data_dir,
           turn_id: turnId,
           text,
+          mode,
           model: model || undefined,
           permission_mode: permission || undefined,
           attachments: sentAttachments,
@@ -451,6 +488,10 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
           tool.callId === callId ? { ...tool, status: ok ? "completed" : "error", result } : tool,
         ),
       }));
+    } else if (type === "cards") {
+      const cards = parseDispatchCards(event.cards);
+      const message = typeof event.message === "string" ? event.message : "";
+      updateLast((msg) => ({ ...msg, cards, text: msg.text || message }));
     } else if (type === "error") {
       updateLast((msg) => ({ ...msg, error: String(event.message ?? "出错了") }));
     } else if (type === "cancelled") {
@@ -556,6 +597,32 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
       {/* 输入区：底部不淡出，composer 卡片自持一块实体底板（STYLE.md「Bottom edge」） */}
       <div className="shrink-0 px-4 pb-4 pt-2">
         <div className="mx-auto max-w-[720px]">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-0.5">
+              {(["chat", "dispatch"] as const).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => setMode(item)}
+                  disabled={busy}
+                  aria-pressed={mode === item}
+                  className={cn(
+                    "rounded-[6px] px-2.5 py-1 text-[11px] transition-colors disabled:opacity-50",
+                    mode === item
+                      ? "bg-[color:var(--color-accent-tint)] font-medium text-[color:var(--color-accent)]"
+                      : "text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)]",
+                  )}
+                >
+                  {item === "chat" ? "对话" : "派发任务"}
+                </button>
+              ))}
+            </div>
+            {mode === "dispatch" && (
+              <span className="text-[11px] text-[color:var(--color-faint)]">
+                只建任务卡，不会自动执行；需要另开 bitlink daemon
+              </span>
+            )}
+          </div>
           {attachments.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-1.5">
               {attachments.map((att) => (
@@ -585,7 +652,9 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
               onKeyDown={onKeyDown}
               aria-label="消息"
               rows={1}
-              placeholder={busy ? "正在生成…" : "输入消息，Enter 发送，Shift+Enter 换行"}
+              placeholder={busy
+                ? (mode === "dispatch" ? "正在拆解任务卡…" : "正在生成…")
+                : (mode === "dispatch" ? "描述要拆成任务卡的需求，Enter 派发，Shift+Enter 换行" : "输入消息，Enter 发送，Shift+Enter 换行")}
               className="max-h-[180px] min-h-[52px] w-full resize-none bg-transparent px-3.5 py-3 text-[13px] leading-6 text-[color:var(--color-ink)] outline-none"
             />
 
@@ -609,39 +678,43 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
                 {uploading ? "上传中" : "附件"}
               </button>
 
-              {/* 模型 */}
-              <label className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)]">
-                <span className="text-[color:var(--color-faint)]">模型</span>
-                <select
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  disabled={busy}
-                  className="max-w-[150px] cursor-pointer bg-transparent text-[12px] text-[color:var(--color-ink)] outline-none"
-                >
-                  {(options?.models ?? (model ? [{ id: model, label: model, default: true }] : [])).map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {mode === "chat" && (
+                <>
+                  {/* 模型 */}
+                  <label className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)]">
+                    <span className="text-[color:var(--color-faint)]">模型</span>
+                    <select
+                      value={model}
+                      onChange={(e) => setModel(e.target.value)}
+                      disabled={busy}
+                      className="max-w-[150px] cursor-pointer bg-transparent text-[12px] text-[color:var(--color-ink)] outline-none"
+                    >
+                      {(options?.models ?? (model ? [{ id: model, label: model, default: true }] : [])).map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
 
-              {/* 权限模式 */}
-              <label className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)]">
-                <span className="text-[color:var(--color-faint)]">权限</span>
-                <select
-                  value={permission}
-                  onChange={(e) => setPermission(e.target.value)}
-                  disabled={busy}
-                  className="cursor-pointer bg-transparent text-[12px] text-[color:var(--color-ink)] outline-none"
-                >
-                  {(options?.permission_modes ?? ["read-only", "workspace-write", "danger-full-access"]).map((m) => (
-                    <option key={m} value={m}>
-                      {PERMISSION_LABEL[m] ?? m}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  {/* 权限模式 */}
+                  <label className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)]">
+                    <span className="text-[color:var(--color-faint)]">权限</span>
+                    <select
+                      value={permission}
+                      onChange={(e) => setPermission(e.target.value)}
+                      disabled={busy}
+                      className="cursor-pointer bg-transparent text-[12px] text-[color:var(--color-ink)] outline-none"
+                    >
+                      {(options?.permission_modes ?? ["read-only", "workspace-write", "danger-full-access"]).map((m) => (
+                        <option key={m} value={m}>
+                          {PERMISSION_LABEL[m] ?? m}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              )}
 
               {/* 当前目录（只读展示，就是选中的项目仓库） */}
               <span
@@ -656,13 +729,19 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
 
               <div className="ml-auto">
                 {busy ? (
-                  <Button variant="default" onClick={() => void stop()} disabled={stopping} aria-label="停止生成">
-                    <span className="size-2 rounded-[1px] bg-current" aria-hidden />
-                    {stopping ? "停止中…" : "停止生成"}
-                  </Button>
+                  mode === "dispatch" ? (
+                    <Button variant="default" disabled>
+                      拆解中…
+                    </Button>
+                  ) : (
+                    <Button variant="default" onClick={() => void stop()} disabled={stopping} aria-label="停止生成">
+                      <span className="size-2 rounded-[1px] bg-current" aria-hidden />
+                      {stopping ? "停止中…" : "停止生成"}
+                    </Button>
+                  )
                 ) : (
                   <Button variant="primary" onClick={() => void send()} disabled={!draft.trim()}>
-                    发送
+                    {mode === "dispatch" ? "派发" : "发送"}
                   </Button>
                 )}
               </div>
@@ -670,6 +749,30 @@ export function Chat({ project }: { project: ProjectEntry | null }) {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+function DispatchCardList({ cards }: { cards: DispatchCard[] }) {
+  return (
+    <div className="flex flex-col gap-1.5 rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-2.5">
+      <div className="text-[11px] font-medium text-[color:var(--color-muted)]">
+        本次派发 {cards.length} 张任务卡
+      </div>
+      {cards.map((card) => (
+        <div key={card.id} className="rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2.5 py-2">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-[12px] font-medium leading-5 text-[color:var(--color-ink)]">{card.title}</span>
+            <span className="shrink-0 rounded-full bg-[color:var(--color-panel-2)] px-2 py-0.5 text-[10px] text-[color:var(--color-muted)]">
+              {CARD_STATUS_LABEL[card.status] ?? card.status}
+            </span>
+          </div>
+          <div className="mt-0.5 font-mono text-[10px] text-[color:var(--color-faint)]">
+            {card.id}
+            {card.blocked_by && card.blocked_by.length > 0 ? ` · 依赖 ${card.blocked_by.join(", ")}` : ""}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -706,7 +809,8 @@ function MessageRow({ msg }: { msg: ChatMessage }) {
           {!msg.done && <span className="bl-caret" aria-hidden />}
         </div>
       )}
-      {!msg.text && !msg.done && msg.tools.length === 0 && (
+      {msg.cards && msg.cards.length > 0 && <DispatchCardList cards={msg.cards} />}
+      {!msg.text && !msg.done && msg.tools.length === 0 && !msg.cards?.length && (
         <div className="flex items-center gap-1.5 text-[12px] text-[color:var(--color-faint)]">
           <span className="size-1.5 animate-pulse rounded-full bg-[color:var(--color-accent)]" />
           正在思考…

@@ -453,6 +453,31 @@ class RepositoryTest(unittest.TestCase):
         self.assertIn("priority", columns)
         self.assertEqual(version, str(db.SCHEMA_VERSION))
 
+    def test_migration_repairs_v8_database_missing_priority(self):
+        """历史 bug 可能把版本号写成 8 却没补 priority；迁移要按列存在性兜底。"""
+        conn = db.connect(self.data_dir)
+        try:
+            conn.executescript(
+                "DELETE FROM meta WHERE key = 'schema_version';"
+                "INSERT INTO meta(key, value) VALUES('schema_version', '8');"
+                "ALTER TABLE tasks DROP COLUMN priority;"
+                "ALTER TABLE attempts DROP COLUMN exec_sandbox;"
+                "ALTER TABLE attempts DROP COLUMN review_sandbox;"
+            )
+            db.migrate(conn)
+            task_columns = {
+                row["name"] for row in conn.execute("PRAGMA table_info(tasks)").fetchall()
+            }
+            attempt_columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(attempts)").fetchall()
+            }
+        finally:
+            conn.close()
+        self.assertIn("priority", task_columns)
+        self.assertIn("exec_sandbox", attempt_columns)
+        self.assertIn("review_sandbox", attempt_columns)
+
     def test_migration_from_v7_adds_sandbox_columns(self):
         """隔离强度要能事后核对，旧库升级后必须有这两列。"""
         conn = db.connect(self.data_dir)

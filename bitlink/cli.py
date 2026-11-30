@@ -40,6 +40,7 @@ COMMANDS = (
     "approve",
     "reject",
     "daemon",
+    "manager",
     "dashboard",
     "serve",
     "say",
@@ -103,6 +104,10 @@ def build_parser():
             sub.add_argument("--reason", default="")
         if name == "daemon":
             sub.add_argument("--concurrency", type=int, default=None)
+        if name == "manager":
+            sub.add_argument("--interval", type=float, default=2.0, help="巡检间隔秒数")
+            sub.add_argument("--concurrency", type=int, default=None, help="覆盖每个项目的并发上限")
+            sub.add_argument("--max-restarts", type=int, default=3, help="单个 daemon 连续异常后的最大重启次数")
         if name == "dashboard":
             sub.add_argument("--host", default=None)
             sub.add_argument("--port", type=int, default=None)
@@ -510,6 +515,49 @@ def cmd_daemon(args):
     return EXIT_OK
 
 
+def cmd_manager(args):
+    """常驻巡检并守护每个项目的 daemon；不启动 AI，只做确定性调度。"""
+    from bitlink import daemon as daemon_module
+    from bitlink import manager as manager_module
+
+    project_paths = None
+    if args.project:
+        try:
+            wanted = config_module.git_toplevel(args.project)
+        except config_module.ConfigError as exc:
+            raise CliError(EXIT_ENV, str(exc)) from exc
+        wanted_key = os.path.normcase(os.path.realpath(os.path.abspath(wanted)))
+        projects = hub_module.scan_projects()
+        matches = [
+            project
+            for project in projects
+            if os.path.normcase(os.path.realpath(os.path.abspath(project["path"]))) == wanted_key
+        ]
+        if not matches:
+            raise CliError(
+                EXIT_ENV,
+                f"项目尚未初始化：{wanted}（先对该仓库执行 bitlink init）",
+            )
+        project_paths = [matches[0]["path"]]
+
+    instance = manager_module.Manager(
+        project_paths=project_paths,
+        interval_seconds=args.interval,
+        max_restarts=args.max_restarts,
+        concurrency_override=args.concurrency,
+    )
+    print(
+        "调度 Manager 已启动；用 Ctrl+C 停止。"
+        f"（巡检间隔 {args.interval:g}s，状态写入 {manager_module._state_path()}）",
+        flush=True,
+    )
+    try:
+        instance.run()
+    except daemon_module.AlreadyRunning as exc:
+        raise CliError(EXIT_ENV, str(exc)) from exc
+    return EXIT_OK
+
+
 def cmd_dashboard(args):
     config = config_module.load_config(args.project, args.data_dir)
     data_dir = config["data_dir"]
@@ -693,6 +741,7 @@ HANDLERS = {
     "approve": cmd_approve,
     "reject": cmd_reject,
     "daemon": cmd_daemon,
+    "manager": cmd_manager,
     "dashboard": cmd_dashboard,
     "serve": cmd_serve,
     "say": cmd_say,

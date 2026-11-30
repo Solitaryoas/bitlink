@@ -136,6 +136,107 @@ def last_agent_message(jsonl_path):
     return message
 
 
+def _card_payload(task):
+    """把任务行转成前端可渲染的小卡片；blocked_by 在库里是 JSON 字符串。"""
+    blocked_by = task.get("blocked_by") or []
+    if isinstance(blocked_by, str):
+        try:
+            parsed = json.loads(blocked_by)
+        except (TypeError, ValueError):
+            parsed = []
+        blocked_by = parsed if isinstance(parsed, list) else []
+    return {
+        "id": task["id"],
+        "title": task["title"],
+        "status": task["status"],
+        "priority": task.get("priority") or 0,
+        "blocked_by": blocked_by,
+    }
+
+
+def dispatch_task(
+    project,
+    text,
+    *,
+    message_id=None,
+    executable=("codex",),
+    config_loader=None,
+    planner_factory=None,
+    filename_prefix=None,
+):
+    """把一段需求交给 planner 拆成任务卡并入队；不启动执行器。
+
+    这是 `/say` 的 task 模式和对话页「派发任务」共用的唯一建卡入口。调用方
+    只负责决定项目与需求文本；plan 草稿、任务行、来源版本都由这里统一落库。
+    """
+    request = (text or "").strip()
+    if not request:
+        raise RouteError("派发任务需要非空的需求描述")
+    load_config = config_loader or config_module.load_config
+    config = load_config(project["path"])
+    data_dir = config["data_dir"]
+    plans_dir = os.path.join(data_dir, "plans")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    seed = str(message_id or uuid.uuid4().hex)
+    prefix = filename_prefix or ("route" if message_id else "chat")
+    out_path = os.path.join(plans_dir, f"{stamp}-{prefix}-{seed[:8]}.json")
+    raw_path = os.path.join(plans_dir, f"{stamp}-{prefix}-{seed[:8]}-raw.json")
+    os.makedirs(plans_dir, exist_ok=True)
+
+    repo = db.Repository(db.connect(data_dir))
+    try:
+        db.migrate(repo.conn)
+        tasks = repo.list_tasks()
+        existing_ids = [task["id"] for task in tasks]
+        existing_titles = [
+            task["title"]
+            for task in tasks
+            if task["status"] in (db.STATUS_READY, db.STATUS_RUNNING, db.STATUS_REVIEW)
+        ]
+        completed_titles = [
+            task["title"] for task in tasks if task["status"] == db.STATUS_DONE
+        ]
+        factory = planner_factory or planner_module.Planner
+        planner = factory(
+            executable=executable,
+            project_root=project["path"],
+            model=(config.get("plan") or {}).get("model"),
+        )
+        plan_config = config.get("plan") or {}
+        plan = planner.plan(
+            request,
+            out_path,
+            raw_path,
+            timeout_seconds=plan_config.get("timeout_seconds", 300),
+            lessons=lessons_module.collect_lessons(
+                repo.conn, plan_config.get("lessons", 5)
+            ),
+            existing_ids=existing_ids,
+            existing_titles=existing_titles,
+            completed_titles=completed_titles,
+        )
+        card_ids = repo.create_cards(
+            plan["cards"], planner_prompt_version=versions.PLANNER_PROMPT_VERSION
+        )
+        card_details = [
+            _card_payload(task)
+            for task in (repo.get_task(card_id) for card_id in card_ids)
+            if task is not None
+        ]
+    finally:
+        repo.close()
+
+    return {
+        "mode": "task",
+        "cards": card_ids,
+        "card_details": card_details,
+        "draft": plan["draft_path"],
+        "plan_session_id": plan["session_id"],
+        "warnings": plan["warnings"],
+        "note": "任务卡已入队，需要该项目执行 bitlink daemon 才会开始跑",
+    }
+
+
 class Router:
     """把一条消息从判定推进到执行结果；所有依赖都可注入，便于测试。"""
 
@@ -178,7 +279,7 @@ class Router:
                     )
                 projects = [hinted]
                 hint_path = hinted["path"]
-            conversations = self.store.list_conversations(limit=MAX_CONVERSATIONS)
+            conversations = self.store.list_conversations(limit=MAX_CONVERSATIONS, source="hub")
             if hint_path is not None:
                 conversations = [
                     item
@@ -302,59 +403,16 @@ class Router:
         return result
 
     def _execute_task(self, project, message, request):
-        config = self.load_config(project["path"])
-        data_dir = config["data_dir"]
-        plans_dir = os.path.join(data_dir, "plans")
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        out_path = os.path.join(plans_dir, f"{stamp}-route-{message['id'][:8]}.json")
-        raw_path = os.path.join(plans_dir, f"{stamp}-route-{message['id'][:8]}-raw.json")
-        os.makedirs(plans_dir, exist_ok=True)
-
-        repo = db.Repository(db.connect(data_dir))
-        try:
-            db.migrate(repo.conn)
-            tasks = repo.list_tasks()
-            existing_ids = [task["id"] for task in tasks]
-            existing_titles = [
-                task["title"]
-                for task in tasks
-                if task["status"] in (db.STATUS_READY, db.STATUS_RUNNING, db.STATUS_REVIEW)
-            ]
-            completed_titles = [
-                task["title"] for task in tasks if task["status"] == db.STATUS_DONE
-            ]
-            planner = self.planner_factory(
-                executable=self.codex,
-                project_root=project["path"],
-                model=(config.get("plan") or {}).get("model"),
-            )
-            plan_config = config.get("plan") or {}
-            plan = planner.plan(
-                request,
-                out_path,
-                raw_path,
-                timeout_seconds=plan_config.get("timeout_seconds", 300),
-                lessons=lessons_module.collect_lessons(
-                    repo.conn, plan_config.get("lessons", 5)
-                ),
-                existing_ids=existing_ids,
-                existing_titles=existing_titles,
-                completed_titles=completed_titles,
-            )
-            card_ids = repo.create_cards(
-                plan["cards"], planner_prompt_version=versions.PLANNER_PROMPT_VERSION
-            )
-        finally:
-            repo.close()
-
-        return {
-            "mode": "task",
-            "cards": card_ids,
-            "draft": plan["draft_path"],
-            "plan_session_id": plan["session_id"],
-            "warnings": plan["warnings"],
-            "note": "任务卡已入队，需要该项目执行 bitlink daemon 才会开始跑",
-        }
+        # 保持 Router 的可注入依赖（测试里的 planner_factory / config_loader）
+        # 同时让对话页能直接复用同一段建卡逻辑。
+        return dispatch_task(
+            project,
+            request,
+            message_id=message["id"],
+            executable=self.codex,
+            config_loader=self.load_config,
+            planner_factory=self.planner_factory,
+        )
 
     # --- 子进程 ---------------------------------------------------------
 

@@ -29,6 +29,40 @@ vi.mock("./lib/api", () => ({
     state: "live",
     reconnect: vi.fn(),
   }),
+  useSessions: () => ({
+    snapshot: {
+      generated_at: null,
+      queue: {},
+      conversations: [],
+      executions: [],
+      recent: [],
+      manager: {
+        running: false,
+        stale: false,
+        pid: null,
+        started_at: null,
+        generated_at: null,
+        last_heartbeat: null,
+        interval_seconds: 2,
+        max_restarts: 3,
+        projects: [],
+        totals: {
+          projects: 0,
+          running_projects: 0,
+          running_tasks: 0,
+          review_tasks: 0,
+          ready_tasks: 0,
+          blocked_tasks: 0,
+          failed_tasks: 0,
+          active_slots: 0,
+          concurrency: 0,
+        },
+        events: [],
+      },
+      errors: [],
+    },
+    state: "live",
+  }),
 }));
 
 vi.mock("./components/Board", () => ({

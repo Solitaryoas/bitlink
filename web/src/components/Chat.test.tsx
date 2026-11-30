@@ -13,6 +13,57 @@ const project: ProjectEntry = {
   tasks: [],
 };
 
+describe("Chat 派发任务", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+  });
+
+  it("以 dispatch 模式把 cards 事件渲染成任务卡，并提示另开 daemon", async () => {
+    const encoder = new TextEncoder();
+    let chatPayload: { mode?: string; turn_id?: string } = {};
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(encoder.encode('data: {"type":"cards","cards":[{"id":"card-1","title":"修复登录流程","status":"ready","priority":1,"blocked_by":[]}],"message":"任务卡已入队，需要该项目执行 bitlink daemon 才会开始跑"}\n\n'));
+        c.close();
+      },
+    });
+
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/chat/options") {
+        return {
+          ok: true,
+          json: async () => ({
+            models: [{ id: "model-a", label: "Model A", default: true }],
+            permission_modes: ["workspace-write"],
+            default_permission_mode: "workspace-write",
+          }),
+        };
+      }
+      if (url === "/api/chat") {
+        chatPayload = JSON.parse(String(init?.body));
+        return { ok: true, body: stream };
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }));
+
+    render(<Chat project={project} />);
+    await screen.findByRole("option", { name: "Model A" });
+    fireEvent.click(screen.getByRole("button", { name: "派发任务" }));
+    expect(screen.getByText("只建任务卡，不会自动执行；需要另开 bitlink daemon")).not.toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "消息" }), { target: { value: "拆一个登录修复任务" } });
+    fireEvent.click(screen.getByRole("button", { name: "派发" }));
+
+    await screen.findByText("修复登录流程");
+    expect(screen.getByText("本次派发 1 张任务卡")).not.toBeNull();
+    expect(screen.getByText(/任务卡已入队.*daemon/)).not.toBeNull();
+    expect(chatPayload.mode).toBe("dispatch");
+    expect(chatPayload.turn_id).toBeTruthy();
+  });
+});
+
 describe("Chat 停止生成", () => {
   afterEach(() => vi.unstubAllGlobals());
 

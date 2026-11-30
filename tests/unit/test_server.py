@@ -103,6 +103,22 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(payload["projects"], [])
         self.assertIn("generated_at", payload)
 
+    def test_sessions_endpoint_returns_snapshot(self):
+        status, payload = self.request("GET", "/api/sessions")
+        self.assertEqual(status, 200)
+        self.assertIn("generated_at", payload)
+        self.assertEqual(payload["conversations"], [])
+        self.assertEqual(payload["executions"], [])
+        self.assertEqual(payload["recent"], [])
+        self.assertEqual(payload["queue"], {})
+
+    def test_chat_sessions_are_restored_from_hub(self):
+        cwd = os.getcwd()
+        self.store.upsert_conversation("chat-restored-1", cwd, cwd, "对话", source="chat")
+        handler = server.make_handler(self.store)
+        key = server.chat_module.conversation_key(cwd)
+        self.assertEqual(handler._chat_sessions.get(key), "chat-restored-1")
+
     def test_events_stream_starts_with_snapshot(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         try:
@@ -569,6 +585,41 @@ class ChatApiTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("error", self._events(raw))
         self.assertIn("dsh exploded", raw)
+
+    def test_dispatch_mode_streams_cards_without_starting_chat_turn(self):
+        result = {
+            "mode": "task",
+            "cards": ["card-1"],
+            "card_details": [
+                {"id": "card-1", "title": "修复登录", "status": "ready", "priority": 0, "blocked_by": []}
+            ],
+            "warnings": [],
+            "note": "任务卡已入队，需要该项目执行 bitlink daemon 才会开始跑",
+        }
+        with mock.patch.object(server.chat_module, "run_turn") as run_turn:
+            with mock.patch.object(server.router_module, "dispatch_task", return_value=result) as dispatch:
+                status, raw = self._chat(
+                    {"project": self.data_dir, "text": "修登录", "mode": "dispatch", "turn_id": "turn-1"}
+                )
+        self.assertEqual(status, 200)
+        self.assertEqual(self._events(raw), ["status", "cards", "final"])
+        self.assertIn("修复登录", raw)
+        self.assertIn("bitlink daemon", raw)
+        dispatch.assert_called_once()
+        self.assertEqual(dispatch.call_args.args[1], "修登录")
+        self.assertEqual(dispatch.call_args.kwargs["message_id"], "turn-1")
+        run_turn.assert_not_called()
+
+    def test_dispatch_mode_reports_planner_error_as_event(self):
+        with mock.patch.object(server.router_module, "dispatch_task", side_effect=RuntimeError("plan failed")):
+            status, raw = self._chat({"project": self.data_dir, "text": "修登录", "mode": "dispatch"})
+        self.assertEqual(status, 200)
+        self.assertIn("error", self._events(raw))
+        self.assertIn("plan failed", raw)
+
+    def test_chat_rejects_unknown_mode(self):
+        status, _ = self._chat({"project": self.data_dir, "text": "hi", "mode": "bogus"})
+        self.assertEqual(status, 400)
 
     def test_chat_options_lists_models_and_modes(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)

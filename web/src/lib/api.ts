@@ -150,6 +150,211 @@ export function useBoard() {
   return { snapshot, state, reconnect };
 }
 
+export type SessionStatus = "active" | "idle";
+
+export interface SessionTurn {
+  turn_id: string;
+  project_path: string;
+  session_id: string | null;
+  model: string | null;
+  permission_mode: string | null;
+  started_at: string | null;
+  last_event_at: string | null;
+  pid: number | null;
+  running: boolean;
+}
+
+/** 常驻会话：对话页的 dsh 会话 + 中枢会话历史。 */
+export interface SessionConversation {
+  session_id: string;
+  project_path: string;
+  project_name: string;
+  label: string;
+  source: string;
+  created_at: string | null;
+  last_used_at: string | null;
+  status: SessionStatus;
+  turn: SessionTurn | null;
+}
+
+/** 当前正在执行/复审的任务会话。 */
+export interface SessionExecution {
+  project_path: string;
+  project_name: string;
+  task_id: string;
+  title: string;
+  status: TaskStatus;
+  attempt_no: number;
+  phase: string;
+  exec_session_id: string | null;
+  review_session_id: string | null;
+  worktree_path: string | null;
+  pid: number | null;
+  pid_alive: boolean;
+  started_at: string | null;
+  elapsed_seconds: number | null;
+  timeout_seconds: number | null;
+  exec_log_path: string | null;
+  exec_log_size: number | null;
+  review_log_path: string | null;
+  review_log_size: number | null;
+  last_event_at: string | null;
+  last_event_age_seconds: number | null;
+}
+
+/** 最近结束的执行会话（exec 与 review 两条 session id 都保留）。 */
+export interface SessionRecent {
+  project_path: string;
+  project_name: string;
+  task_id: string;
+  title: string;
+  status: TaskStatus;
+  attempt_no: number;
+  phase: string;
+  exec_session_id: string | null;
+  review_session_id: string | null;
+  exec_exit_code: number | null;
+  review_verdict: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  duration_seconds: number | null;
+}
+
+/** 调度 Manager 巡检到的一个项目。 */
+export interface ManagerProject {
+  path: string;
+  name: string;
+  data_dir: string;
+  state: string;
+  thread_alive: boolean;
+  restart_count: number;
+  concurrency: number;
+  started_at: string | null;
+  error: string | null;
+  stats: {
+    tasks_total?: number;
+    by_status?: Record<string, number>;
+    ready?: number;
+    oldest_ready_at?: string | null;
+  } | null;
+  slots: { used: number; total: number; free: number } | null;
+}
+
+export interface ManagerEvent {
+  at: string;
+  kind: string;
+  message: string;
+  project_name?: string;
+  project_path?: string;
+}
+
+export interface ManagerSnapshot {
+  running: boolean;
+  stale: boolean;
+  pid: number | null;
+  started_at: string | null;
+  generated_at: string | null;
+  last_heartbeat: string | null;
+  interval_seconds: number;
+  max_restarts: number;
+  projects: ManagerProject[];
+  totals: {
+    projects: number;
+    running_projects: number;
+    running_tasks: number;
+    review_tasks: number;
+    ready_tasks: number;
+    blocked_tasks: number;
+    failed_tasks: number;
+    active_slots: number;
+    concurrency: number;
+  };
+  events: ManagerEvent[];
+}
+
+export interface SessionSnapshot {
+  generated_at: string | null;
+  queue: Record<string, number>;
+  conversations: SessionConversation[];
+  executions: SessionExecution[];
+  recent: SessionRecent[];
+  manager: ManagerSnapshot;
+  errors: { project: string; error: string }[];
+}
+
+export const EMPTY_MANAGER: ManagerSnapshot = {
+  running: false,
+  stale: false,
+  pid: null,
+  started_at: null,
+  generated_at: null,
+  last_heartbeat: null,
+  interval_seconds: 2,
+  max_restarts: 3,
+  projects: [],
+  totals: {
+    projects: 0,
+    running_projects: 0,
+    running_tasks: 0,
+    review_tasks: 0,
+    ready_tasks: 0,
+    blocked_tasks: 0,
+    failed_tasks: 0,
+    active_slots: 0,
+    concurrency: 0,
+  },
+  events: [],
+};
+
+const EMPTY_SESSIONS: SessionSnapshot = {
+  generated_at: null,
+  queue: {},
+  conversations: [],
+  executions: [],
+  recent: [],
+  manager: EMPTY_MANAGER,
+  errors: [],
+};
+
+/**
+ * 会话页数据：常驻对话与执行会话都由服务端聚合，页面不自己拼。
+ *
+ * 这里用轮询而不是 SSE：会话页是低频查看页，2s 的轮询足够；而且
+ * `/api/sessions` 的载荷与看板分开，避免执行日志路径等细节挤占看板带宽。
+ */
+export function useSessions(intervalMs = POLL_MS) {
+  const [snapshot, setSnapshot] = useState<SessionSnapshot>(EMPTY_SESSIONS);
+  const [state, setState] = useState<ConnectionState>("connecting");
+
+  useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const pull = () => {
+      fetch("/api/sessions")
+        .then(async (response) => {
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return (await response.json()) as SessionSnapshot;
+        })
+        .then((payload) => {
+          if (!alive) return;
+          setSnapshot(payload);
+          setState("live");
+        })
+        .catch(() => {
+          if (alive) setState("offline");
+        });
+    };
+    pull();
+    timer = setInterval(pull, intervalMs);
+    return () => {
+      alive = false;
+      if (timer) clearInterval(timer);
+    };
+  }, [intervalMs]);
+
+  return { snapshot, state };
+}
+
 /** 一张卡的全部尝试；打开抽屉时取，不进看板快照（快照要小）。 */
 export function useTaskDetail(project: ProjectEntry | null, taskId: string | null) {
   const [detail, setDetail] = useState<{ task: Task & { attempts: Attempt[] } } | null>(null);

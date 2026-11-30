@@ -6,6 +6,7 @@ import { Chat } from "./components/Chat";
 import { Inbox } from "./components/Inbox";
 import { Rail, type NavView } from "./components/Rail";
 import { SearchPalette } from "./components/SearchPalette";
+import { SessionsPage } from "./components/Sessions";
 import { Sidebar } from "./components/Sidebar";
 import { StatsBar } from "./components/StatsBar";
 import { TaskDetail } from "./components/TaskDetail";
@@ -15,7 +16,7 @@ import { formatTime } from "./lib/utils";
 
 const STORAGE_KEY = "bitlink.project";
 const VIEW_STORAGE_KEY = "bitlink.view";
-const VALID_VIEWS: NavView[] = ["board", "inbox", "chat", "stats", "settings"];
+const VALID_VIEWS: NavView[] = ["board", "inbox", "chat", "sessions", "stats", "settings"];
 
 function rememberedProject(): string | null {
   const fromUrl = new URLSearchParams(window.location.search).get("project");
@@ -245,6 +246,21 @@ export default function App() {
     setMobileProjectsOpen(false);
   };
 
+  /** 会话页点「打开对话」：先切到会话所属项目，再进对话页。 */
+  const openConversation = (projectPath: string) => {
+    if (projects.some((item) => item.path === projectPath)) setActivePath(projectPath);
+    setSelectedTaskId(null);
+    setView("chat");
+    setMobileProjectsOpen(false);
+  };
+
+  /** 会话页点执行会话：切到所属项目并打开任务详情。 */
+  const openSessionTask = (projectPath: string, taskId: string) => {
+    if (projects.some((item) => item.path === projectPath)) setActivePath(projectPath);
+    setSelectedTaskId(taskId);
+    setMobileProjectsOpen(false);
+  };
+
   useEffect(() => {
     const url = new URL(window.location.href);
     if (selectedTaskId) url.searchParams.set("task", selectedTaskId);
@@ -294,17 +310,17 @@ export default function App() {
                   aria-expanded={mobileProjectsOpen}
                   className="truncate rounded-[6px] px-1 py-0.5 text-left text-[13px] font-medium text-[color:var(--color-ink)] hover:bg-[color:var(--color-hover)] md:hidden"
                 >
-                  {project?.name ?? "选择项目"}
+                  {view === "sessions" ? "全部项目" : project?.name ?? "选择项目"}
                 </button>
                 <span className="hidden truncate text-[13px] font-medium text-[color:var(--color-ink)] md:inline">
-                  {project?.name ?? "未选择项目"}
+                  {view === "sessions" ? "全部项目" : project?.name ?? "未选择项目"}
                 </span>
-                {project && (
+                {project && view !== "sessions" && (
                   <span className="hidden sm:inline-flex">
                     <Badge tone="neutral">{project.tasks.length} 张卡</Badge>
                   </span>
                 )}
-                {project && doneCount > 0 && (
+                {project && view !== "sessions" && doneCount > 0 && (
                   <span className="hidden lg:inline-flex">
                     <Badge tone="green">完成 {doneCount}</Badge>
                   </span>
@@ -356,6 +372,14 @@ export default function App() {
                   <div className="grid h-full place-items-center text-[13px] text-[color:var(--color-muted)]">没有可展示的项目</div>
                 )}
               </div>
+            )}
+
+            {view === "sessions" && (
+              <SessionsPage
+                onOpenConversation={openConversation}
+                onOpenProject={selectProject}
+                onOpenTask={openSessionTask}
+              />
             )}
 
             {view === "stats" && <StatsPage project={project} />}

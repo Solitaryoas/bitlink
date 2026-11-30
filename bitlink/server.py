@@ -14,6 +14,8 @@ from bitlink import config as config_module
 from bitlink import db as db_module
 from bitlink import hub as hub_module
 from bitlink import live as live_module
+from bitlink import router as router_module
+from bitlink import sessions as sessions_module
 
 WORKER_INTERVAL = 0.5
 MAX_BODY = 64 * 1024
@@ -165,6 +167,8 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 )
             if path == "/api/board":
                 return self._send(200, self._board_snapshot())
+            if path == "/api/sessions":
+                return self._send(200, sessions_module.snapshot(store))
             if path == "/api/events":
                 return self._stream_events()
             if path.startswith("/api/tasks/") and path.endswith("/events"):
@@ -346,7 +350,7 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
             return self._send(200, {"result": result})
 
         def _chat(self):
-            """对话：读一条用户消息，用 dsh headless 跑一轮，SSE 逐事件回推。"""
+            """对话 / 派发：chat 跑一轮 dsh，dispatch 让 planner 拆卡，均用 SSE 回推。"""
             allowed, reason = self._write_allowed()
             if not allowed:
                 return self._send(403, {"error": "write.forbidden", "detail": reason})
@@ -365,21 +369,68 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 config = config_module.load_config(cwd)
             except Exception:  # noqa: BLE001 - 配置读不到就用默认（chat 段一定有默认值）
                 config = dict(config_module.DEFAULTS)
-            session_id = self._chat_sessions.get(chat_module.conversation_key(cwd))
+            mode = payload.get("mode") or "chat"
+            if mode not in ("chat", "dispatch"):
+                return self._send(
+                    400, {"error": "mode.invalid", "detail": "mode 只能是 chat 或 dispatch"}
+                )
 
             turn_id = payload.get("turn_id")
             if turn_id is not None and (not isinstance(turn_id, str) or not turn_id.strip()):
                 return self._send(400, {"error": "turn_id 必须是非空字符串"})
-            model = payload.get("model")
-            permission_mode = payload.get("permission_mode")
             attachments = payload.get("attachments") or []
             if not isinstance(attachments, list):
                 attachments = []
             attachments = [a for a in attachments if isinstance(a, str) and a]
+            user_text = chat_module.compose_user_text(text, attachments)
+
+            if mode == "dispatch":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.close_connection = True
+
+                def emit_dispatch(event):
+                    body = json.dumps(event, ensure_ascii=False)
+                    try:
+                        self.wfile.write(
+                            ("event: %s\ndata: %s\n\n" % (event.get("type", "message"), body)).encode("utf-8")
+                        )
+                        self.wfile.flush()
+                    except (BrokenPipeError, ConnectionResetError, OSError):
+                        raise _ChatAborted()
+
+                try:
+                    emit_dispatch({"type": "status", "message": "正在拆解任务卡…"})
+                    result = router_module.dispatch_task(
+                        project, user_text, message_id=turn_id
+                    )
+                    emit_dispatch(
+                        {
+                            "type": "cards",
+                            "cards": result.get("card_details") or [],
+                            "message": result["note"],
+                            "warnings": result.get("warnings") or [],
+                        }
+                    )
+                    emit_dispatch({"type": "final", "text": result["note"]})
+                except _ChatAborted:
+                    return
+                except Exception as exc:  # noqa: BLE001 - 规划失败要如实回给前端
+                    try:
+                        emit_dispatch({"type": "error", "message": str(exc)})
+                    except _ChatAborted:
+                        pass
+                return
+
+            session_id = self._chat_sessions.get(chat_module.conversation_key(cwd))
+            model = payload.get("model")
+            permission_mode = payload.get("permission_mode")
             # 附件放在项目外的 _chat 目录，read-only 等模式下 agent 读不到；
             # 把每个附件所在目录作为 --add-dir 授权进来，任何权限模式都能读。
             extra_dirs = sorted({os.path.dirname(a) for a in attachments if a})
-            user_text = chat_module.compose_user_text(text, attachments)
 
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -414,6 +465,14 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 return
             if resolved:
                 self._chat_sessions[chat_module.conversation_key(cwd)] = resolved
+                # 对话页的 dsh 会话登记到中枢会话表，会话页才能看见；
+                # source="chat" 让它不会被 router 当作 codex 会话去 resume。
+                try:
+                    store.upsert_conversation(
+                        resolved, project["path"], cwd, project["name"], source="chat"
+                    )
+                except Exception:  # noqa: BLE001 - 登记失败不影响这轮对话
+                    pass
             return
 
         def _chat_stop(self):
@@ -497,6 +556,17 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
             except ValueError as exc:
                 return self._send(400, {"error": str(exc)})
             return self._send(202, {"message_id": message_id, "status": "pending"})
+
+    # 服务重启后从 hub 恢复对话页的 dsh 会话，让「常驻会话」不因重启丢上下文。
+    try:
+        restored = store.list_conversations(limit=500, source="chat")
+    except Exception:  # noqa: BLE001 - 旧库或测试桩没有该方法时不影响启动
+        restored = []
+    for conversation in reversed(restored):
+        project_path = conversation.get("project_path")
+        session_id = conversation.get("session_id")
+        if project_path and session_id:
+            Handler._chat_sessions[chat_module.conversation_key(project_path)] = session_id
 
     return Handler
 

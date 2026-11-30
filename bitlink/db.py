@@ -245,6 +245,14 @@ def migrate(conn):
         }
         if "review_mode" not in columns:
             conn.execute("ALTER TABLE attempts ADD COLUMN review_mode TEXT")
+    if version < 7:
+        # v7：卡多时需要能插队；没有优先级就只能删卡重加来调顺序。
+        columns = {
+            column["name"]
+            for column in conn.execute("PRAGMA table_info(tasks)").fetchall()
+        }
+        if "priority" not in columns:
+            conn.execute("ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
     if version < 8:
         # v8：隔离强度要能事后核对——「这次跑有没有沙箱」是安全口径，不是细节。
         attempt_columns = {
@@ -254,14 +262,19 @@ def migrate(conn):
         for column in ("exec_sandbox", "review_sandbox"):
             if column not in attempt_columns:
                 conn.execute(f"ALTER TABLE attempts ADD COLUMN {column} TEXT")
-    if version < 7:
-        # v7：卡多时需要能插队；没有优先级就只能删卡重加来调顺序。
-        columns = {
-            column["name"]
-            for column in conn.execute("PRAGMA table_info(tasks)").fetchall()
-        }
-        if "priority" not in columns:
-            conn.execute("ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
+    # 版本号曾出现过「已写成新版本、但列没补齐」的旧库；列存在性比版本号可靠，
+    # 因此最后再做一次幂等补列，避免这类库永远卡在「版本 8 却没有 priority」。
+    task_columns = {
+        column["name"] for column in conn.execute("PRAGMA table_info(tasks)").fetchall()
+    }
+    if "priority" not in task_columns:
+        conn.execute("ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
+    attempt_columns = {
+        column["name"] for column in conn.execute("PRAGMA table_info(attempts)").fetchall()
+    }
+    for column in ("exec_sandbox", "review_sandbox"):
+        if column not in attempt_columns:
+            conn.execute(f"ALTER TABLE attempts ADD COLUMN {column} TEXT")
     if version < SCHEMA_VERSION:
         conn.execute(
             "UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(SCHEMA_VERSION),)
