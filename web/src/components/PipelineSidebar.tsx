@@ -16,7 +16,9 @@ export function PipelineSidebar({
   return (
     <aside
       data-testid="pipeline-sidebar"
-      className="hidden w-[300px] shrink-0 flex-col border-l border-[color:var(--color-edge)] bg-[color:var(--color-surface)] lg:flex"
+      className={`hidden shrink-0 flex-col border-l border-[color:var(--color-edge)] bg-[color:var(--color-surface)] lg:flex ${
+        running.length === 0 ? "w-[200px]" : "w-[300px]"
+      }`}
     >
       <div className="flex items-center gap-2 border-b border-[color:var(--color-edge)] px-3 py-2">
         <span className="text-[12px] font-medium text-[color:var(--color-ink)]">执行流水线</span>

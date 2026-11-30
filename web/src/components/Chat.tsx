@@ -46,9 +46,13 @@ interface ChatMessage {
   interrupted?: boolean;
   done: boolean;
   attachments?: string[]; // 用户消息附带的文件名（仅展示）
+  attachmentPaths?: string[]; // 用户消息附件的绝对路径，重试时复用
   queued?: boolean; // 用户消息已入队、等待当前回答完成
   at?: number; // 本轮开始时间戳，给等待行的回合时钟用
   thinking?: string; // dsh 的 thinking 事件（模型的推理草稿），与正文分开折叠展示
+  mode?: "chat" | "dispatch"; // 产生这条回复时的模式，重试沿用它
+  model?: string; // 产生这条回复时的模型，重试沿用它
+  permission?: string; // 产生这条回复时的权限模式，重试沿用它
 }
 
 /** 一轮待发送的消息：发送时就冻结当时的模式/模型/权限/附件，避免被后续切换污染。 */
@@ -477,7 +481,17 @@ export function Chat({
     setShowJump(false);
     setMessages((prev) => {
       const index = prev.findIndex((msg) => msg.id === item.userMessageId);
-      const assistant: ChatMessage = { id: assistantId, role: "assistant", text: "", tools: [], done: false, at: Date.now() };
+      const assistant: ChatMessage = {
+        id: assistantId,
+        role: "assistant",
+        text: "",
+        tools: [],
+        done: false,
+        at: Date.now(),
+        mode: item.mode,
+        model: item.model,
+        permission: item.permission,
+      };
       if (index < 0) return [...prev, assistant];
       const copy = prev.slice();
       copy[index] = { ...copy[index], queued: false };
@@ -595,9 +609,41 @@ export function Chat({
     const shouldQueue = busyRef.current || queueRef.current.length > 0;
     setMessages((prev) => [
       ...prev,
-      { id: userMessageId, role: "user", text, tools: [], done: true, attachments: sentNames, queued: shouldQueue },
+      {
+        id: userMessageId,
+        role: "user",
+        text,
+        tools: [],
+        done: true,
+        attachments: sentNames,
+        attachmentPaths: sentAttachments,
+        queued: shouldQueue,
+      },
     ]);
     setAttachments([]);
+    setQueueItems([...queueRef.current, item]);
+    if (!busyRef.current) void drainQueue();
+  };
+
+  /** 重试最后一条失败的回复：复用上一条用户消息、附件和当时的模式/模型。 */
+  const retry = (failed: ChatMessage) => {
+    if (busyRef.current) return;
+    const index = messages.findIndex((msg) => msg.id === failed.id);
+    if (index < 0 || index !== messages.length - 1) return;
+    const user = [...messages.slice(0, index)].reverse().find((msg) => msg.role === "user");
+    if (!user) return;
+    const item: QueuedTurn = {
+      turnId: nextId(),
+      userMessageId: user.id,
+      text: user.text,
+      mode: failed.mode ?? mode,
+      model: failed.model ?? model,
+      permission: failed.permission ?? permission,
+      attachments: user.attachmentPaths ?? [],
+      attachmentNames: user.attachments ?? [],
+    };
+    setNotice("");
+    setMessages((prev) => prev.filter((msg) => msg.id !== failed.id));
     setQueueItems([...queueRef.current, item]);
     if (!busyRef.current) void drainQueue();
   };
@@ -983,7 +1029,13 @@ export function Chat({
           className="bl-transcript h-full overflow-y-auto px-4 pb-[calc(var(--bl-composer-fade-h)+24px)] pt-6"
         >
           <div className="mx-auto flex max-w-[760px] flex-col gap-7">
-            {messages.map((msg) => <MessageRow key={msg.id} msg={msg} />)}
+            {messages.map((msg, index) => (
+              <MessageRow
+                key={msg.id}
+                msg={msg}
+                onRetry={index === messages.length - 1 ? retry : undefined}
+              />
+            ))}
           </div>
         </div>
         {showJump && (
@@ -1037,7 +1089,13 @@ function DispatchCardList({ cards }: { cards: DispatchCard[] }) {
 }
 
 // memo：流式期间只有正在生成的那条消息对象换新，其余消息行整行跳过重渲染
-const MessageRow = memo(function MessageRow({ msg }: { msg: ChatMessage }) {
+const MessageRow = memo(function MessageRow({
+  msg,
+  onRetry,
+}: {
+  msg: ChatMessage;
+  onRetry?: (msg: ChatMessage) => void;
+}) {
   if (msg.role === "user") {
     return (
       <div className="bl-enter flex flex-col items-end gap-1.5">
@@ -1102,8 +1160,17 @@ const MessageRow = memo(function MessageRow({ msg }: { msg: ChatMessage }) {
         <div className="text-[12px] text-[color:var(--color-muted)]">页面刷新，输出未完整接收</div>
       )}
       {msg.error && (
-        <div className="rounded-[8px] border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[12px] text-rose-600 dark:text-rose-300">
-          {msg.error}
+        <div className="flex items-start gap-3 rounded-[8px] border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[12px] text-rose-600 dark:text-rose-300">
+          <span className="min-w-0 flex-1 break-words">{msg.error}</span>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={() => onRetry(msg)}
+              className="shrink-0 rounded-[6px] border border-rose-500/30 bg-[color:var(--color-panel)] px-2 py-1 text-[12px] text-rose-600 transition-colors hover:bg-rose-500/10 dark:text-rose-300"
+            >
+              重试
+            </button>
+          )}
         </div>
       )}
     </div>

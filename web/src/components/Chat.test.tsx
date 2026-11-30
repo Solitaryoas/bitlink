@@ -200,6 +200,59 @@ describe("Chat 停止生成", () => {
   });
 });
 
+describe("Chat 失败重试", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+  });
+
+  it("失败后点重试会复用上一条用户消息并重新请求", async () => {
+    const encoder = new TextEncoder();
+    const payloads: { text?: string }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/chat/options") {
+        return {
+          ok: true,
+          json: async () => ({
+            models: [{ id: "model-a", label: "Model A", default: true }],
+            permission_modes: ["workspace-write"],
+            default_permission_mode: "workspace-write",
+          }),
+        };
+      }
+      if (url === "/api/chat") {
+        payloads.push(JSON.parse(String(init?.body)));
+        if (payloads.length === 1) {
+          return { ok: false, status: 500, text: async () => "" };
+        }
+        return {
+          ok: true,
+          body: new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(encoder.encode('data: {"type":"text","text":"重试成功"}\n\n'));
+              controller.close();
+            },
+          }),
+        };
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }));
+
+    render(<Chat project={project} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "消息" }), { target: { value: "重试这条" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+
+    await screen.findByText("HTTP 500");
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+
+    await screen.findByText("重试成功");
+    expect(payloads).toHaveLength(2);
+    expect(payloads[1].text).toBe("重试这条");
+  });
+});
+
 describe("Chat 消息队列", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

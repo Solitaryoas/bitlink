@@ -29,18 +29,21 @@ const project: ProjectEntry = {
 describe("Board", () => {
   beforeEach(() => {
     runAction.mockReset().mockResolvedValue(true);
-    vi.stubGlobal("confirm", vi.fn(() => true));
   });
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it("空的已取消列也是有效拖放目标，首次取消就能调用动作", async () => {
+  it("空的已取消列也是有效拖放目标，行内确认后调用动作", async () => {
     render(<Board project={project} selectedId={null} onOpen={vi.fn()} />);
     const target = screen.getByTestId("column-cancelled");
     fireEvent.dragOver(target, { dataTransfer: { dropEffect: "none" } });
     fireEvent.drop(target, {
       dataTransfer: { getData: (type: string) => type === "text/task-id" ? "task-1" : "" },
     });
+
+    await screen.findByText(/取消任务「可以取消的任务」/);
+    expect(runAction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "确认取消" }));
     await waitFor(() => expect(runAction).toHaveBeenCalledWith("cancel"));
   });
 

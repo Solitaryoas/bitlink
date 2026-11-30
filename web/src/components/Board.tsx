@@ -4,6 +4,7 @@ import type { ProjectEntry, Task, TaskStatus } from "../lib/api";
 import { useTaskAction } from "../lib/api";
 import { COLUMN_ORDER, STATUS_META, TaskCard } from "./TaskCard";
 import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
 
 /**
  * 看板：有卡的列 340px 宽；0 张卡的列折叠进右侧窄条。
@@ -27,6 +28,8 @@ export function Board({
   const { run: runAction } = useTaskAction(project, cancelTargetId);
   const [callout, setCallout] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<TaskStatus | null>(null);
+  // 拖到「已取消」后先落一张行内确认卡，避免 window.confirm 打断页面。
+  const [pendingCancel, setPendingCancel] = useState<Task | null>(null);
 
   const columns = useMemo(() => {
     const grouped = new Map<string, Task[]>();
@@ -67,11 +70,9 @@ export function Board({
     if (!task || task.status === status) return;
 
     if (status === "cancelled") {
-      // 唯一真实动作：取消。落点复用 useTaskAction 的 run——把这张卡的 id 写进
-      // 驱动 hook 的 state，再在 effect 里发起，避免用另一个临时 fetch 绕开 hook。
-      if (!window.confirm(`取消任务「${task.title}」？`)) return;
+      // 唯一真实动作：取消。先落行内确认，确认后再复用 useTaskAction 发起。
       setCallout(null);
-      setCancelTargetId(task.id);
+      setPendingCancel(task);
     } else {
       setCallout(
         `「${STATUS_META[status].label}」列不能通过拖拽进入：BitLink 的状态由 daemon 驱动，人工只能取消 / 重试 / 审批。`,
@@ -87,7 +88,7 @@ export function Board({
         </div>
       )}
 
-      <div className="flex h-full gap-3">
+      <div className="flex h-full min-w-0 flex-1 gap-3">
         {populated.map(({ status, tasks }) => {
           const meta = STATUS_META[status];
           const isCancelTarget = status === "cancelled";
@@ -103,8 +104,8 @@ export function Board({
               onDrop={(event) => onDropTo(status, event)}
               className={[
                 // 列本身无底板、无描边（HiFox 风格），只保留 24px 列头。
-                // 手机上 340px 会超出内容区，按可用宽度收窄，避免卡片右侧被裁掉。
-                "flex h-full w-[340px] max-w-[calc(100vw-88px)] shrink-0 flex-col rounded-lg transition-colors",
+                // 用 flex 自适应宽度：宽屏最多 340px，窄屏可缩到 280px，减少无谓横向滚动。
+                "flex h-full min-w-[280px] max-w-[340px] flex-1 flex-col rounded-lg transition-colors",
                 dragOver === status
                   ? isCancelTarget
                     ? "bg-[color:var(--color-accent-tint)] ring-1 ring-[color:var(--color-accent)]/40 dark:bg-[color:color-mix(in_srgb,var(--color-accent)_15%,transparent)]"
@@ -119,6 +120,9 @@ export function Board({
                     {meta.label}
                   </span>
                   <Badge tone={tasks.length ? meta.tone : "neutral"}>{tasks.length}</Badge>
+                  {isCancelTarget && (
+                    <span className="text-[11px] text-[color:var(--color-faint)]">拖入可取消</span>
+                  )}
                 </div>
               </header>
               <div className="mt-1.5 flex-1 space-y-2 overflow-y-auto px-1 pb-3">
@@ -137,7 +141,7 @@ export function Board({
       </div>
 
       {collapsed.length > 0 && (
-        <aside className="hidden w-[180px] shrink-0 sm:block">
+        <aside className="hidden w-[120px] shrink-0 sm:block">
           <div className="mb-1.5 px-1 text-[12px] font-medium uppercase tracking-wide text-[color:var(--color-faint)]">
             折叠的列
           </div>
@@ -172,7 +176,34 @@ export function Board({
               );
             })}
           </ul>
+          <p className="mt-2 px-1 text-[11px] leading-4 text-[color:var(--color-faint)]">
+            拖到「已取消」可取消
+          </p>
         </aside>
+      )}
+
+      {pendingCancel && (
+        <div className="fixed bottom-4 left-1/2 z-40 w-[calc(100vw-32px)] max-w-[420px] -translate-x-1/2">
+          <div className="rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-3 shadow-[0_4px_18px_rgba(20,20,19,0.12)]">
+            <p className="text-[12px] leading-5 text-[color:var(--color-ink)]">
+              取消任务「{pendingCancel.title}」？取消后不可恢复。
+            </p>
+            <div className="mt-2 flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setPendingCancel(null)}>
+                保留
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setCancelTargetId(pendingCancel.id);
+                  setPendingCancel(null);
+                }}
+              >
+                确认取消
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
 
       {callout && (
