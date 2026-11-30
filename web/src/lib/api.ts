@@ -380,6 +380,7 @@ const EMPTY_SESSIONS: SessionSnapshot = {
 export function useSessions(intervalMs = POLL_MS) {
   const [snapshot, setSnapshot] = useState<SessionSnapshot>(EMPTY_SESSIONS);
   const [state, setState] = useState<ConnectionState>("connecting");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -405,9 +406,15 @@ export function useSessions(intervalMs = POLL_MS) {
       alive = false;
       if (timer) clearInterval(timer);
     };
-  }, [intervalMs]);
+  }, [intervalMs, attempt]);
 
-  return { snapshot, state };
+  // 离线时手动重试一次，不必等下一轮轮询；语义与看板的 reconnect 一致。
+  const refresh = useCallback(() => {
+    setState("connecting");
+    setAttempt((value) => value + 1);
+  }, []);
+
+  return { snapshot, state, refresh };
 }
 
 /** 一张卡的全部尝试与流水线；打开详情时取，不进看板快照（快照要小）。 */
@@ -419,6 +426,64 @@ export function useTaskDetail(project: ProjectEntry | null, taskId: string | nul
   useTaskDetailFetch(project, taskId, refreshKey, setDetail, setError, setLoading);
   const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
   return { detail, error, loading, refresh };
+}
+
+export interface TaskDiff {
+  task_id: string;
+  attempt_no: number | null;
+  available: boolean;
+  truncated: boolean;
+  diff: string;
+  base_commit?: string | null;
+  commit_sha?: string | null;
+  worktree_path?: string | null;
+  generated_at?: string | null;
+}
+
+/** 某次尝试的 diff；只在打开复审页签时取，避免详情首屏多一条大请求。 */
+export function useTaskDiff(
+  project: ProjectEntry | null,
+  taskId: string | null,
+  attemptNo: number | null,
+  enabled = true,
+) {
+  const [data, setData] = useState<TaskDiff | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
+
+  useEffect(() => {
+    if (!project || !taskId || !enabled) return;
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    const params = new URLSearchParams({ project: project.data_dir });
+    if (attemptNo !== null) params.set("attempt", String(attemptNo));
+    fetch(`/api/tasks/${encodeURIComponent(taskId)}/diff?${params.toString()}`)
+      .then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.detail || payload.error || `HTTP ${response.status}`);
+        return payload as TaskDiff;
+      })
+      .then((payload) => {
+        if (alive) setData(payload);
+      })
+      .catch((exc: Error) => {
+        if (alive) {
+          setError(exc.message);
+          setData(null);
+        }
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [project?.data_dir, taskId, attemptNo, enabled, refreshKey]);
+
+  return { data, loading, error, refresh };
 }
 
 /** 一次性拉某张卡的详情（不触发 loading 抖动），供侧栏「执行会话」按任务聚合 session。 */

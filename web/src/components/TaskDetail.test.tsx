@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PipelineStage, Task, TaskEvent, TaskPipeline } from "../lib/api";
@@ -30,6 +30,7 @@ const running: ServerState = {
     id: "t1",
     title: "给对话页加流水线",
     description: "在详情里看到卡片走到哪一步",
+    acceptance: "1. 验收清单第 1 条\n2. 验收清单第 2 条",
     status: "running",
     attempt_count: 1,
     max_attempts: 3,
@@ -96,6 +97,18 @@ function installFetch() {
         liveCalls.push(url);
         return send({ project, ...server, generated_at: "2026-11-30T06:05:01Z" });
       }
+      if (url.includes("/diff?")) {
+        return send({
+          task_id: "t1",
+          attempt_no: 1,
+          available: true,
+          truncated: false,
+          diff: "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+added\n",
+          base_commit: "abcdef1234567890",
+          commit_sha: "abcdef1234567890",
+          worktree_path: "C:\\wt",
+        });
+      }
       // 打开瞬间的第一帧：故意给旧状态，页面应以实时快照为准
       if (url.includes("/events?")) return send({ events: running.events });
       return send({ task: running.task, pipeline: running.pipeline });
@@ -146,6 +159,18 @@ describe("TaskDetail 实时流水线", () => {
     expect(screen.queryByText("pnpm test", { selector: ".bl-caret" })).toBeNull();
     const aside = screen.getByText("动作").closest("aside") as HTMLElement;
     expect(within(aside).getByText("abcdef123456")).toBeTruthy();
+  });
+
+  it("复审页签展示 diff、验收清单与本轮结论", async () => {
+    server = done;
+    installFetch();
+    render(<TaskDetail project={project} taskId="t1" onClose={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "复审" }));
+    expect(await screen.findByText("+added")).toBeTruthy();
+    expect(screen.getByText("验收清单第 1 条")).toBeTruthy();
+    expect(screen.getByText("0/2 已核对")).toBeTruthy();
+    expect(screen.getByText("第 1 次复审")).toBeTruthy();
   });
 
   it("旧后端没有 /live 接口时退回一次性详情，并提示实时更新不可用", async () => {

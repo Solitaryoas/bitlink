@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useBoard, useSessions, type ConnectionState, type ProjectEntry, type Stats, type Task } from "./lib/api";
 import { Board } from "./components/Board";
 import { ChatWorkspace } from "./components/ChatWorkspace";
+import { DependencyGraph } from "./components/DependencyGraph";
 import { loadConversations } from "./components/conversations";
 import { PipelineSidebar } from "./components/PipelineSidebar";
 import { Inbox } from "./components/Inbox";
@@ -223,6 +224,7 @@ export default function App() {
   const [activePath, setActivePath] = useState<string | null>(() => rememberedProject());
   const [view, setView] = useState<NavView>(rememberedView);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [graphOpen, setGraphOpen] = useState(false);
   const [mobileProjectsOpen, setMobileProjectsOpen] = useState(false);
   // `?task=` 支持直接打开某张卡：分享一条链接就能让人看到同一次失败
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(
@@ -296,6 +298,7 @@ export default function App() {
     setView(next);
     setSelectedTaskId(null);
     setMobileProjectsOpen(false);
+    setGraphOpen(false);
   };
 
   const selectProject = (path: string) => {
@@ -303,6 +306,7 @@ export default function App() {
     setSelectedTaskId(null);
     setExpandedPath(path);
     setMobileProjectsOpen(false);
+    setGraphOpen(false);
   };
 
   /** 会话页点「打开对话」：先切到会话所属项目，再进对话页。 */
@@ -412,6 +416,22 @@ export default function App() {
                   <span className="hidden lg:inline-flex">
                     <Badge tone="green">完成 {doneCount}</Badge>
                   </span>
+                )}
+                {view === "board" && project && (
+                  <button
+                    type="button"
+                    onClick={() => setGraphOpen(true)}
+                    aria-label="打开依赖图"
+                    className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 text-[12px] text-[color:var(--color-muted)] transition-colors hover:border-[color:var(--color-edge-2)] hover:text-[color:var(--color-ink)]"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <circle cx="5" cy="6" r="2.5" />
+                      <circle cx="19" cy="6" r="2.5" />
+                      <circle cx="12" cy="18" r="2.5" />
+                      <path d="M7.5 6h9M6.3 8.2l4.4 7.6M17.7 8.2l-4.4 7.6" />
+                    </svg>
+                    <span className="hidden lg:inline">依赖图</span>
+                  </button>
                 )}
               </div>
 
@@ -532,6 +552,17 @@ export default function App() {
             />
           </div>
         </div>
+      )}
+
+      {graphOpen && project && (
+        <DependencyGraph
+          project={project}
+          onClose={() => setGraphOpen(false)}
+          onOpen={(task) => {
+            setGraphOpen(false);
+            setSelectedTaskId(task.id);
+          }}
+        />
       )}
 
       {toast && (

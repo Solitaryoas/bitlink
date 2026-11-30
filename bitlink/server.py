@@ -21,6 +21,7 @@ from bitlink import sessions as sessions_module
 WORKER_INTERVAL = 0.5
 MAX_BODY = 64 * 1024
 MAX_UPLOAD = 20 * 1024 * 1024  # 单个附件上限 20MB
+MAX_DIFF_BYTES = 512 * 1024  # 单次 diff 返回上限，避免把整份大 patch 推给浏览器
 SSE_HEARTBEAT_SECONDS = 15
 
 
@@ -174,6 +175,8 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 return self._stream_events()
             if path.startswith("/api/tasks/") and path.endswith("/events"):
                 return self._send_task_events(path[len("/api/tasks/") : -len("/events")])
+            if path.startswith("/api/tasks/") and path.endswith("/diff"):
+                return self._send_task_diff(path[len("/api/tasks/") : -len("/diff")])
             if path.startswith("/api/tasks/") and path.endswith("/live"):
                 return self._send_task_live(path[len("/api/tasks/") : -len("/live")])
             if path.startswith("/api/tasks/"):
@@ -257,6 +260,84 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
             if events is None:
                 return self._send(404, {"error": "tasks.not_found"})
             return self._send(200, {"events": events})
+
+        def _send_task_diff(self, task_id):
+            """某次尝试的 diff：复审工作台直接读 daemon 已落盘的 diff.patch。
+
+            不复用 worktree 现场执行 git，避免和正在跑的 agent 抢索引；执行阶段
+            还没进入复审时文件不存在，前端据此显示「本轮暂无 diff」。
+            """
+            query = self.path.split("?", 1)[1] if "?" in self.path else ""
+            params = parse_qs(query)
+            wanted = (params.get("project") or [""])[0]
+            project = self._find_project(wanted)
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project 参数"})
+            try:
+                conn = live_module._open_readonly(project["data_dir"])
+            except Exception:  # noqa: BLE001
+                return self._send_internal_error()
+            try:
+                detail = dashboard_module.task_detail(conn, task_id)
+            finally:
+                conn.close()
+            if detail is None:
+                return self._send(404, {"error": "tasks.not_found"})
+
+            raw_attempt = (params.get("attempt") or [""])[0]
+            attempts = detail.get("attempts") or []
+            if raw_attempt:
+                try:
+                    attempt_no = int(raw_attempt)
+                except ValueError:
+                    return self._send(400, {"error": "attempt.invalid", "detail": "attempt 必须是整数"})
+            else:
+                attempt_no = max((int(item["attempt_no"]) for item in attempts), default=None)
+            if attempt_no is None:
+                return self._send(
+                    200,
+                    {
+                        "task_id": task_id,
+                        "attempt_no": None,
+                        "available": False,
+                        "truncated": False,
+                        "diff": "",
+                        "base_commit": detail.get("base_commit"),
+                        "commit_sha": detail.get("commit_sha"),
+                        "worktree_path": detail.get("worktree_path"),
+                        "generated_at": live_module._now(),
+                    },
+                )
+
+            diff_path = os.path.join(
+                project["data_dir"], "attempts", task_id, str(attempt_no), "diff.patch"
+            )
+            diff = ""
+            available = False
+            truncated = False
+            if os.path.isfile(diff_path):
+                try:
+                    with open(diff_path, "r", encoding="utf-8", errors="replace") as handle:
+                        diff = handle.read(MAX_DIFF_BYTES + 1)
+                    truncated = len(diff) > MAX_DIFF_BYTES
+                    diff = diff[:MAX_DIFF_BYTES]
+                    available = True
+                except OSError:
+                    available = False
+            return self._send(
+                200,
+                {
+                    "task_id": task_id,
+                    "attempt_no": attempt_no,
+                    "available": available,
+                    "truncated": truncated,
+                    "diff": diff,
+                    "base_commit": detail.get("base_commit"),
+                    "commit_sha": detail.get("commit_sha"),
+                    "worktree_path": detail.get("worktree_path"),
+                    "generated_at": live_module._now(),
+                },
+            )
 
         @staticmethod
         def _find_project(wanted):

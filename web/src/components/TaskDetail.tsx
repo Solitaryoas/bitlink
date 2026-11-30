@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import type { Attempt, ProjectEntry, TaskEvent, TaskLiveSnapshot } from "../lib/api";
-import { useTaskDetail, useTaskEvents, useTaskLive } from "../lib/api";
+import type { Attempt, ProjectEntry, Task, TaskEvent, TaskLiveSnapshot } from "../lib/api";
+import { useTaskDetail, useTaskDiff, useTaskEvents, useTaskLive } from "../lib/api";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { CopyButton } from "./ui/copy-button";
 import { STATUS_META, verdictTone } from "./TaskCard";
 import { formatBlockReason, formatDuration, formatPhase, formatTime, parseBlockedBy } from "../lib/utils";
 import { ActionBar } from "./ActionBar";
@@ -207,7 +208,262 @@ function LiveIndicator({ state }: { state: "idle" | "live" | "offline" }) {
   );
 }
 
-type DetailTab = "events" | "attempts";
+type DetailTab = "events" | "attempts" | "review";
+
+/** 验收标准可能是文本列表，也可能是 planner 写的 JSON items；两种都摊平成条目。 */
+function acceptanceItems(raw?: string | null): string[] {
+  if (!raw) return [];
+  const text = raw.replace(/\r\n?/g, "\n").trim();
+  if (!text) return [];
+  try {
+    const parsed: unknown = JSON.parse(text);
+    const list = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === "object"
+        ? (parsed as Record<string, unknown>).items
+        : null;
+    if (Array.isArray(list)) {
+      return list
+        .map((item) => {
+          if (typeof item === "string") return item;
+          if (item && typeof item === "object") {
+            const record = item as Record<string, unknown>;
+            return String(record.text ?? record.criterion ?? record.description ?? JSON.stringify(item));
+          }
+          return String(item);
+        })
+        .map((item) => item.trim())
+        .filter(Boolean);
+    }
+  } catch {
+    // 不是 JSON：按普通文本拆行
+  }
+  // 验收标准常被写成一行内的 "1) ... 2) ... 3) ..."，先按编号拆开。
+  const numbered = text
+    .split(/(?=\d+[.)]\s)/)
+    .map((part) => part.replace(/^\s*\d+[.)]\s*/, "").trim())
+    .filter(Boolean);
+  if (numbered.length > 1) return numbered;
+  return text
+    .split("\n")
+    .map((line) => line.replace(/^\s*(?:[-*+]|\d+[.)])\s*/, "").trim())
+    .filter(Boolean);
+}
+
+const MAX_DIFF_LINES = 2000;
+
+const DIFF_LINE_CLASS = {
+  added: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-200",
+  removed: "bg-rose-500/10 text-rose-800 dark:text-rose-200",
+  hunk: "bg-sky-500/5 text-sky-700 dark:text-sky-300",
+  file: "font-semibold text-[color:var(--color-ink)]",
+  meta: "text-[color:var(--color-muted)]",
+};
+
+function DiffView({ text }: { text: string }) {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const shown = lines.slice(0, MAX_DIFF_LINES);
+  return (
+    <div className="max-h-[520px] overflow-auto rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-code-bg)] font-mono text-[12px] leading-5">
+      {shown.map((line, index) => {
+        const added = line.startsWith("+") && !line.startsWith("+++");
+        const removed = line.startsWith("-") && !line.startsWith("---");
+        const hunk = line.startsWith("@@");
+        const file = line.startsWith("diff --git");
+        const tone = added
+          ? DIFF_LINE_CLASS.added
+          : removed
+            ? DIFF_LINE_CLASS.removed
+            : hunk
+              ? DIFF_LINE_CLASS.hunk
+              : file
+                ? DIFF_LINE_CLASS.file
+                : DIFF_LINE_CLASS.meta;
+        return (
+          <div key={index} className={`flex gap-2 px-2 ${tone}`}>
+            <span className="w-9 shrink-0 select-none text-right text-[color:var(--color-faint)]">
+              {index + 1}
+            </span>
+            <span className="min-w-0 whitespace-pre-wrap break-words">{line || " "}</span>
+          </div>
+        );
+      })}
+      {lines.length > MAX_DIFF_LINES && (
+        <div className="border-t border-[color:var(--color-edge)] px-2 py-1 text-[12px] text-[color:var(--color-faint)]">
+          只显示前 {MAX_DIFF_LINES} 行，完整内容可复制。
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ReviewPanel({
+  project,
+  task,
+  attempts,
+}: {
+  project: ProjectEntry;
+  task: Task;
+  attempts: Attempt[];
+}) {
+  const latestAttemptNo = attempts.length > 0 ? attempts[attempts.length - 1].attempt_no : null;
+  const [attemptNo, setAttemptNo] = useState<number | null>(latestAttemptNo);
+  const { data, loading, error, refresh } = useTaskDiff(
+    project,
+    task.id,
+    attemptNo,
+    attempts.length > 0,
+  );
+  const selected = attempts.find((item) => item.attempt_no === attemptNo) ?? null;
+  const criteria = useMemo(() => acceptanceItems(task.acceptance), [task.acceptance]);
+  const [checked, setChecked] = useState<Set<number>>(new Set());
+
+  useEffect(() => {
+    if (latestAttemptNo === null) {
+      setAttemptNo(null);
+      return;
+    }
+    if (attemptNo === null || !attempts.some((item) => item.attempt_no === attemptNo)) {
+      setAttemptNo(latestAttemptNo);
+    }
+  }, [attempts, attemptNo, latestAttemptNo]);
+
+  useEffect(() => {
+    setChecked(new Set());
+  }, [task.id, attemptNo]);
+
+  const toggle = (index: number) => {
+    setChecked((prev) => {
+      const next = new Set(prev);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+  };
+
+  return (
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
+      <section className="min-w-0 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-[13px] font-medium text-[color:var(--color-ink)]">改动 diff</h3>
+          {attempts.length > 0 && (
+            <select
+              aria-label="选择尝试"
+              value={attemptNo ?? ""}
+              onChange={(event) => setAttemptNo(Number(event.target.value))}
+              className="h-7 rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 text-[12px] text-[color:var(--color-ink)] outline-none"
+            >
+              {attempts.map((item) => (
+                <option key={item.attempt_no} value={item.attempt_no}>
+                  第 {item.attempt_no} 次 · {formatPhase(item.phase)}
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="ml-auto flex items-center gap-2">
+            {data?.available && <CopyButton text={data.diff} label="复制 diff" />}
+            <Button variant="ghost" onClick={refresh}>刷新</Button>
+          </div>
+        </div>
+
+        {attempts.length === 0 && (
+          <p className="rounded-[8px] bg-[color:var(--color-panel-2)] px-3 py-2 text-[12px] text-[color:var(--color-muted)]">
+            还没有尝试记录。
+          </p>
+        )}
+        {loading && <p className="text-[12px] text-[color:var(--color-muted)]">读取 diff…</p>}
+        {error && (
+          <p className="rounded-[8px] bg-rose-500/10 px-3 py-2 text-[12px] text-rose-600 dark:text-rose-300">
+            {error}
+          </p>
+        )}
+        {!loading && !error && data && !data.available && attempts.length > 0 && (
+          <p className="rounded-[8px] bg-[color:var(--color-panel-2)] px-3 py-2 text-[12px] leading-5 text-[color:var(--color-muted)]">
+            本轮还没有 diff.patch。执行结束进入复审后，daemon 会把改动落盘到这里。
+          </p>
+        )}
+        {data?.available && <DiffView text={data.diff} />}
+        {data?.truncated && (
+          <p className="text-[12px] text-amber-700 dark:text-amber-300">
+            diff 超过 512KB，已截断显示。
+          </p>
+        )}
+        {data?.base_commit && (
+          <p className="text-[11px] text-[color:var(--color-faint)]">
+            base <code className="bl-inline-code">{data.base_commit.slice(0, 8)}</code>
+            {data.commit_sha ? (
+              <>
+                {" → "}
+                <code className="bl-inline-code">{data.commit_sha.slice(0, 8)}</code>
+              </>
+            ) : " → 工作区"}
+          </p>
+        )}
+      </section>
+
+      <aside className="space-y-3">
+        <section className="rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-[13px] font-medium text-[color:var(--color-ink)]">验收标准</h3>
+            <span className="text-[12px] tabular-nums text-[color:var(--color-faint)]">
+              {checked.size}/{criteria.length} 已核对
+            </span>
+          </div>
+          {criteria.length === 0 ? (
+            <p className="mt-2 text-[12px] text-[color:var(--color-muted)]">没有可解析的验收条目。</p>
+          ) : (
+            <ul className="mt-2 space-y-1.5">
+              {criteria.map((item, index) => (
+                <li key={`${index}-${item}`}>
+                  <label className="flex items-start gap-2 text-[12px] leading-5 text-[color:var(--color-muted)]">
+                    <input
+                      type="checkbox"
+                      checked={checked.has(index)}
+                      onChange={() => toggle(index)}
+                      className="mt-1 size-3.5 shrink-0 accent-[color:var(--color-accent)]"
+                    />
+                    <span className={checked.has(index) ? "line-through opacity-70" : ""}>{item}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-[11px] text-[color:var(--color-faint)]">仅本地核对，不写回任务。</p>
+        </section>
+
+        {selected && (
+          <section className="space-y-2 rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-3">
+            <h3 className="text-[13px] font-medium text-[color:var(--color-ink)]">
+              第 {selected.attempt_no} 次复审
+            </h3>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge tone={verdictTone(selected.review_verdict)}>
+                {selected.review_verdict ?? "未判定"}
+              </Badge>
+              <Badge tone="neutral">分 {scoreText(selected.review_score)}</Badge>
+              {selected.review_category && <Badge tone="amber">归因 {selected.review_category}</Badge>}
+              {selected.review_mode === "static" && <Badge tone="violet">静态闸门</Badge>}
+            </div>
+            {selected.report_summary && (
+              <p className="text-[12px] leading-5 text-[color:var(--color-muted)]">
+                {selected.report_summary}
+              </p>
+            )}
+            {selected.review_reason && (
+              <p className="border-l-2 border-[color:var(--color-edge)] pl-2 text-[12px] leading-5 text-[color:var(--color-muted)]">
+                {selected.review_reason}
+              </p>
+            )}
+          </section>
+        )}
+
+        <p className="text-[11px] leading-5 text-[color:var(--color-faint)]">
+          通过 / 打回 / 重试在右侧「动作」栏完成。
+        </p>
+      </aside>
+    </div>
+  );
+}
 
 export function TaskDetail({
   project,
@@ -362,9 +618,14 @@ export function TaskDetail({
 
               {/* tab 条 */}
               <div className="flex items-center gap-1 border-b border-[color:var(--color-edge)]">
-                {(["events", "attempts"] as DetailTab[]).map((key) => {
+                {(["events", "attempts", "review"] as DetailTab[]).map((key) => {
                   const active = tab === key;
-                  const label = key === "events" ? "动态" : `尝试时间线（${attempts.length}）`;
+                  const label =
+                    key === "events"
+                      ? "动态"
+                      : key === "attempts"
+                        ? `尝试时间线（${attempts.length}）`
+                        : "复审";
                   return (
                     <button
                       key={key}
@@ -412,6 +673,10 @@ export function TaskDetail({
                     )}
                   </section>
                 </div>
+              )}
+
+              {tab === "review" && (
+                <ReviewPanel project={project} task={task} attempts={attempts} />
               )}
 
               {tab === "attempts" && (

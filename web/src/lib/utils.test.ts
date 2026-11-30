@@ -1,6 +1,25 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { formatBlockReason, formatPhase, formatRelativeTime, formatTime } from "./utils";
+import {
+  formatBlockReason,
+  formatPhase,
+  formatRelativeTime,
+  formatTime,
+  parseBlockedBy,
+} from "./utils";
+
+describe("parseBlockedBy", () => {
+  it("兼容 JSON 数组与 daemon 的 dependency:<id> 文本", () => {
+    expect(parseBlockedBy('["a","b"]')).toEqual(["a", "b"]);
+    expect(parseBlockedBy("dependency:abc:blocked")).toEqual(["abc"]);
+    expect(parseBlockedBy("dependency:abc:blocked, dependency:def:blocked")).toEqual([
+      "abc",
+      "def",
+    ]);
+    expect(parseBlockedBy("[]")).toEqual([]);
+    expect(parseBlockedBy("")).toEqual([]);
+  });
+});
 
 describe("formatBlockReason", () => {
   it("把 dependency:<id>:blocked 转成人话", () => {

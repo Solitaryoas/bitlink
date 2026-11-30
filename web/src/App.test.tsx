@@ -125,6 +125,12 @@ describe("App 工作区状态", () => {
     expect(screen.getAllByRole("button", { name: "重连" }).length).toBeGreaterThan(0);
   });
 
+  it("从看板顶栏打开依赖图", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "打开依赖图" }));
+    expect(screen.getByRole("dialog", { name: "任务依赖图" })).toBeTruthy();
+  });
+
   it("从任务详情点击图标轨会真正进入对话，而不是停在详情", () => {
     render(<StatefulProbe />);
     fireEvent.click(screen.getByRole("button", { name: "打开任务" }));

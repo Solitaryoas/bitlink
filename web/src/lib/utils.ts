@@ -42,12 +42,18 @@ export function formatDuration(started?: string | null, ended?: string | null) {
 export function parseBlockedBy(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.map(String);
   if (typeof raw === "string" && raw.trim()) {
+    const text = raw.trim();
     try {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed.map(String) : [];
+      const parsed = JSON.parse(text);
+      if (Array.isArray(parsed)) return parsed.map(String);
     } catch {
-      return [];
+      // 不是 JSON：继续按 daemon 的 dependency:<id>:blocked 格式解析
     }
+    const dependencies = text
+      .split(/[,;]/)
+      .map((part) => part.trim().match(/^dependency:([0-9a-zA-Z-]+)/i)?.[1])
+      .filter(Boolean);
+    if (dependencies.length > 0) return dependencies as string[];
   }
   return [];
 }

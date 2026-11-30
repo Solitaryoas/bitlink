@@ -260,6 +260,29 @@ class ServerTest(unittest.TestCase):
         self.assertEqual([stage["state"] for stage in payload["pipeline"]["stages"]][:3], ["done", "done", "active"])
         self.assertEqual(payload["pipeline"]["current"], "exec")
 
+    def test_task_diff_reads_attempt_patch(self):
+        repo, data_dir = self._running_project()
+        patch = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n"
+        path = os.path.join(data_dir, "attempts", "r1", "1", "diff.patch")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(patch)
+
+        status, payload = self.request(
+            "GET", "/api/tasks/r1/diff?project=%s&attempt=1" % quote(repo, safe="")
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["available"])
+        self.assertFalse(payload["truncated"])
+        self.assertEqual(payload["attempt_no"], 1)
+        self.assertIn("+new", payload["diff"])
+
+        status, payload = self.request(
+            "GET", "/api/tasks/r1/diff?project=%s&attempt=2" % quote(repo, safe="")
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["available"])
+        self.assertEqual(payload["diff"], "")
+
     def test_task_live_returns_task_events_and_pipeline_together(self):
         repo, _ = self._running_project()
         status, payload = self.request("GET", "/api/tasks/r1/live?project=%s" % quote(repo, safe=""))
