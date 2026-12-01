@@ -17,6 +17,7 @@ import {
   type GitStatusPayload,
 } from "../../lib/git";
 import { cn } from "../../lib/utils";
+import { FileIcon } from "../FileIcon";
 import { ConfirmDialog, OutputDialog, PromptDialog } from "./dialogs";
 import { DiffText } from "./DiffText";
 import { GraphOverlay, LaneCell, layoutGraph } from "./GraphView";
@@ -94,15 +95,6 @@ function statusTone(change: GitChange) {
   if (code === "D") return "bg-rose-500/10 text-rose-600 dark:text-rose-300";
   if (code === "R") return "bg-violet-500/10 text-violet-600 dark:text-violet-300";
   return "bg-amber-500/12 text-amber-700 dark:text-amber-300";
-}
-
-function fileIconTone(path: string) {
-  if (path.endsWith(".ts") || path.endsWith(".tsx")) return "text-[#3d7dc4] dark:text-[#7fb3f0]";
-  if (path.endsWith(".py")) return "text-[#b9912c] dark:text-[#d9b463]";
-  if (path.endsWith(".css")) return "text-[#9663c9] dark:text-[#c1a0f0]";
-  if (path.endsWith(".html")) return "text-[color:var(--color-accent)]";
-  if (path.endsWith(".json")) return "text-[#a99b32] dark:text-[#c9bd58]";
-  return "text-[color:var(--color-faint)]";
 }
 
 function splitPath(change: GitChange) {
@@ -710,7 +702,7 @@ export function GitPanel({ project, target }: { project: ProjectEntry; target: s
             >
               {statusLetter(change)}
             </span>
-            <GitIcon name="file" className={cn("size-3.5", fileIconTone(change.path))} />
+            <FileIcon path={change.path} size={13} />
             <span className="min-w-0 truncate text-[11px] text-[color:var(--color-ink)]">{name}</span>
             {dir && (
               <span className="min-w-0 flex-1 truncate font-mono text-[9.5px] text-[color:var(--color-faint)]">

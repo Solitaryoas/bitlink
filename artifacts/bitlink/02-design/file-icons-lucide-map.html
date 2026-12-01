@@ -1,0 +1,1030 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BitLink · Material 图标对应的 Lucide 方案</title>
+<style>
+  :root {
+    --paper: #f6f4f1; --surface: #ffffff; --surface-2: #fafafa;
+    --edge: #e9e9e9; --edge-2: #dedede;
+    --ink: #161616; --muted: #70696b; --faint: #7a7376;
+    --accent: #d97757; --accent-strong: #b45a3a; --accent-tint: #f6ded7; --accent-deep: #8f4529;
+    --hover: #f4f4f4;
+    --shadow: 0 1px 2px rgba(20,20,19,.04), 0 14px 36px rgba(20,20,19,.07);
+    --icon-size: 22px;
+    --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Consolas, monospace;
+  }
+  [data-theme="dark"] {
+    --paper: #131313; --surface: #232323; --surface-2: #1f1f1f;
+    --edge: #303030; --edge-2: #424242;
+    --ink: #fdfdfd; --muted: #beb6b8; --faint: #9c9395;
+    --accent-tint: #48261b; --accent-deep: #f0a184;
+    --hover: #323232;
+    --shadow: 0 1px 2px rgba(0,0,0,.5), 0 18px 44px rgba(0,0,0,.36);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--paper); color: var(--ink);
+    font-family: var(--font-sans); font-size: 14px; line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 980px; margin: 0 auto; padding: 30px 28px 64px; }
+
+  header.head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 6px; }
+  .mark {
+    width: 32px; height: 32px; border-radius: 9px; flex: 0 0 auto;
+    background: linear-gradient(135deg, var(--accent), var(--accent-strong));
+    display: grid; place-items: center; color: #fff;
+    box-shadow: 0 5px 14px rgba(217,119,87,.3);
+  }
+  .mark svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  h1 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: -.01em; }
+  .sub { margin: 3px 0 0; font-size: 12px; color: var(--faint); }
+  .tools { margin-left: auto; display: flex; gap: 8px; }
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--surface); border: 1px solid var(--edge); }
+  .seg button {
+    border: 0; background: none; font: inherit; font-size: 11px; color: var(--muted);
+    padding: 3px 9px; border-radius: 5px; cursor: pointer;
+  }
+  .seg button.on { background: var(--hover); color: var(--ink); font-weight: 600; }
+
+  .banner {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px;
+    margin: 18px 0 8px;
+  }
+  .banner div {
+    background: var(--surface); border: 1px solid var(--edge); border-radius: 10px;
+    padding: 10px 12px; font-size: 11.5px; color: var(--muted);
+  }
+  .banner b { display: block; color: var(--ink); font-size: 12px; margin-bottom: 3px; }
+
+  h2.section { margin: 26px 0 10px; font-size: 13px; font-weight: 650; display: flex; align-items: baseline; gap: 8px; }
+  h2.section span { font-size: 11px; font-weight: 400; color: var(--faint); }
+
+  .tablewrap { background: var(--surface); border: 1px solid var(--edge); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; }
+  thead th {
+    padding: 8px 12px; font-size: 10.5px; font-weight: 600; color: var(--faint);
+    text-align: left; background: var(--surface-2); border-bottom: 1px solid var(--edge);
+  }
+  tbody tr { border-top: 1px solid var(--edge); }
+  tbody tr:first-child { border-top: 0; }
+  tbody tr:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
+  .rowhead { width: 210px; padding: 8px 12px; text-align: left; font-weight: 500; }
+  .rowhead .zh { font-size: 12px; color: var(--ink); font-family: var(--font-mono); }
+  .cell { width: 130px; padding: 8px 10px; text-align: center; }
+  .cell .ic { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; vertical-align: middle; }
+  .cell .name { display: block; font-family: var(--font-mono); font-size: 9.5px; color: var(--faint); margin-top: 2px; }
+  .cell .ic svg { width: var(--icon-size); height: var(--icon-size); display: block; }
+  .material { color: var(--ink); }
+  .lucide { color: var(--ink); }
+  .arrow { width: 22px; text-align: center; color: var(--faint); font-size: 12px; }
+  .note { padding: 8px 12px; font-size: 11px; color: var(--muted); }
+
+  footer { margin-top: 22px; font-size: 10.5px; color: var(--faint); }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="head">
+    <span class="mark"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/></svg></span>
+    <div>
+      <h1>Material 图标 → Lucide 对应表</h1>
+      <p class="sub">右侧边栏当前用 Material Icon Theme 的部分，若换成 Lucide 分别对应哪个图标</p>
+    </div>
+    <div class="tools">
+      <div class="seg" role="group" aria-label="尺寸">
+        <button type="button" data-size="16">16</button>
+        <button type="button" data-size="22" class="on">22</button>
+        <button type="button" data-size="28">28</button>
+      </div>
+      <div class="seg" role="group" aria-label="主题">
+        <button type="button" data-theme-btn="light" class="on">浅色</button>
+        <button type="button" data-theme-btn="dark">深色</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="banner">
+    <div><b>左列是现状</b>Material Icon Theme 的文件/文件夹图标是彩色的，靠颜色区分语言与文件类型。</div>
+    <div><b>右列是对应 Lucide</b>Lucide 只有单色描边，没有按语言区分的文件图标，多数会收敛到 <code>file-code</code>。</div>
+    <div><b>结论</b>顶栏四个入口与文件夹可以无损替换；文件类型图标替换会丢掉「一眼分辨语言」的能力。</div>
+  </section>
+
+  <h2 class="section">顶栏四个入口 <span>Material 图像 → Lucide</span></h2>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th class="rowhead">入口</th><th class="cell">当前 Material</th><th class="arrow"></th><th class="cell">对应 Lucide</th><th class="note">说明</th></tr></thead>
+      <tbody>
+  <tr>
+    <th class="rowhead"><span class="zh">改动</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · diff"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/><path fill="#42a5f5" d="M18 23H4c-1.1 0-2-.9-2-2V7h2v14h14zM14.5 7V5h-2v2h-2v2h2v2h2V9h2V7zm2 6h-6v2h6zM15 1H8c-1.1 0-1.99.9-1.99 2L6 17c0 1.1.89 2 1.99 2H19c1.1 0 2-.9 2-2V7zm4 16H8V3h6.17L19 7.83z"/></svg></span>
+      <span class="name">diff</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-diff"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M9 10h6" />
+  <path d="M12 13V7" />
+  <path d="M9 17h6" />
+</svg></span>
+      <span class="name">file-diff</span>
+    </td>
+    <td class="note">一一对应</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">Git</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · git"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#e64a19" d="M13.172 2.828 11.78 4.22l1.91 1.91 2 2A2.986 2.986 0 0 1 20 10.81a3.25 3.25 0 0 1-.31 1.31l2.06 2a2.68 2.68 0 0 1 3.37.57 2.86 2.86 0 0 1 .88 2.117 3.02 3.02 0 0 1-.856 2.109A2.9 2.9 0 0 1 23 19.81a2.93 2.93 0 0 1-2.13-.87 2.694 2.694 0 0 1-.56-3.38l-2-2.06a3 3 0 0 1-.31.12V20a3 3 0 0 1 1.44 1.09 2.92 2.92 0 0 1 .56 1.72 2.88 2.88 0 0 1-.878 2.128 2.98 2.98 0 0 1-2.048.871 2.981 2.981 0 0 1-2.514-4.719A3 3 0 0 1 16 20v-6.38a2.96 2.96 0 0 1-1.44-1.09 2.9 2.9 0 0 1-.56-1.72 2.9 2.9 0 0 1 .31-1.31l-3.9-3.9-7.579 7.572a4 4 0 0 0-.001 5.658l10.342 10.342a4 4 0 0 0 5.656 0l10.344-10.344a4 4 0 0 0 0-5.656L18.828 2.828a4 4 0 0 0-5.656 0"/></svg></span>
+      <span class="name">git</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · git-branch"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M15 6a9 9 0 0 0-9 9V3" />
+  <circle cx="18" cy="6" r="3" />
+  <circle cx="6" cy="18" r="3" />
+</svg></span>
+      <span class="name">git-branch</span>
+    </td>
+    <td class="note">Material 的 git 是分支+圈；Lucide 用 branch</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">终端</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · console"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="#ff7043" d="M2 2a1 1 0 0 0-1 1v10c0 .554.446 1 1 1h12c.554 0 1-.446 1-1V3a1 1 0 0 0-1-1zm0 3h12v8H2zm1 2 2 2-2 2 1 1 3-3-3-3zm5 3.5V12h5v-1.5z"/></svg></span>
+      <span class="name">console</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · square-terminal"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m7 11 2-2-2-2" />
+  <path d="M11 13h4" />
+  <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+</svg></span>
+      <span class="name">square-terminal</span>
+    </td>
+    <td class="note">一一对应（Lucide 另有 terminal 无边框版）</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">笔记</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · markdown"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#42a5f5" d="m14 10-4 3.5L6 10H4v12h4v-6l2 2 2-2v6h4V10zm12 6v-6h-4v6h-4l6 8 6-8z"/></svg></span>
+      <span class="name">markdown</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · notebook-pen"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4" />
+  <path d="M2 6h4" />
+  <path d="M2 10h4" />
+  <path d="M2 14h4" />
+  <path d="M2 18h4" />
+  <path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z" />
+</svg></span>
+      <span class="name">notebook-pen</span>
+    </td>
+    <td class="note">Material 是 Markdown 标记，Lucide 取「带笔的笔记本」</td>
+  </tr></tbody>
+    </table>
+  </div>
+
+  <h2 class="section">文件夹 <span>结构一致，可无损替换</span></h2>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th class="rowhead">类型</th><th class="cell">当前 Material</th><th class="arrow"></th><th class="cell">对应 Lucide</th><th class="note">说明</th></tr></thead>
+      <tbody>
+  <tr>
+    <th class="rowhead"><span class="zh">文件夹（收起）</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · folder"><svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="m6.922 3.768-.644-.536A1 1 0 0 0 5.638 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H7.562a1 1 0 0 1-.64-.232" fill="#90a4ae" /></svg></span>
+      <span class="name">folder</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · folder"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+</svg></span>
+      <span class="name">folder</span>
+    </td>
+    <td class="note">一一对应</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">文件夹（展开）</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · folder-open"><svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M14.483 6H4.721a1 1 0 0 0-.949.684L2 12V5h12a1 1 0 0 0-1-1H7.562a1 1 0 0 1-.64-.232l-.644-.536A1 1 0 0 0 5.638 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h11l2.403-5.606A1 1 0 0 0 14.483 6" fill="#90a4ae" /></svg></span>
+      <span class="name">folder-open</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · folder-open"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
+</svg></span>
+      <span class="name">folder-open</span>
+    </td>
+    <td class="note">一一对应</td>
+  </tr></tbody>
+    </table>
+  </div>
+
+  <h2 class="section">文件类型 <span>按语义归类，语言区分会丢失</span></h2>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th class="rowhead">扩展名 / 文件名</th><th class="cell">当前 Material</th><th class="arrow"></th><th class="cell">对应 Lucide</th><th class="note">说明</th></tr></thead>
+      <tbody>
+  <tr>
+    <th class="rowhead"><span class="zh">通用文件</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · file"><svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="m8.668 6h3.6641l-3.6641-3.668v3.668m-4.668-4.668h5.332l4 4v8c0 0.73828-0.59375 1.3359-1.332 1.3359h-8c-0.73828 0-1.332-0.59766-1.332-1.3359v-10.664c0-0.74219 0.59375-1.3359 1.332-1.3359m3.332 1.3359h-3.332v10.664h8v-6h-4.668z" fill="#90a4ae" /></svg></span>
+      <span class="name">file</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+</svg></span>
+      <span class="name">file</span>
+    </td>
+    <td class="note">一一对应</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">.ts / .tsx / .js / .jsx</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · typescript"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" xml:space="preserve" viewBox="0 0 16 16"><path fill="#0288d1" d="M2 2v12h12V2zm4 6h3v1H8v4H7V9H6zm5 0h2v1h-2v1h1a1.003 1.003 0 0 1 1 1v1a1.003 1.003 0 0 1-1 1h-2v-1h2v-1h-1a1.003 1.003 0 0 1-1-1V9a1.003 1.003 0 0 1 1-1"/></svg></span>
+      <span class="name">typescript</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-code"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M10 12.5 8 15l2 2.5" />
+  <path d="m14 12.5 2 2.5-2 2.5" />
+</svg></span>
+      <span class="name">file-code</span>
+    </td>
+    <td class="note">Lucide 不按语言着色，全部降级为同一个 code 文件</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">.py</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · python"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#0288d1" d="M9.86 2A2.86 2.86 0 0 0 7 4.86v1.68h4.29c.39 0 .71.57.71.96H4.86A2.86 2.86 0 0 0 2 10.36v3.781a2.86 2.86 0 0 0 2.86 2.86h1.18v-2.68a2.85 2.85 0 0 1 2.85-2.86h5.25c1.58 0 2.86-1.271 2.86-2.851V4.86A2.86 2.86 0 0 0 14.14 2zm-.72 1.61c.4 0 .72.12.72.71s-.32.891-.72.891c-.39 0-.71-.3-.71-.89s.32-.711.71-.711"/><path fill="#fdd835" d="M17.959 7v2.68a2.85 2.85 0 0 1-2.85 2.859H9.86A2.85 2.85 0 0 0 7 15.389v3.75a2.86 2.86 0 0 0 2.86 2.86h4.28A2.86 2.86 0 0 0 17 19.14v-1.68h-4.291c-.39 0-.709-.57-.709-.96h7.14A2.86 2.86 0 0 0 22 13.64V9.86A2.86 2.86 0 0 0 19.14 7zM8.32 11.513l-.004.004.038-.004zm6.54 7.276c.39 0 .71.3.71.89a.71.71 0 0 1-.71.71c-.4 0-.72-.12-.72-.71s.32-.89.72-.89"/></svg></span>
+      <span class="name">python</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-code"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M10 12.5 8 15l2 2.5" />
+  <path d="m14 12.5 2 2.5-2 2.5" />
+</svg></span>
+      <span class="name">file-code</span>
+    </td>
+    <td class="note">同上，语言区分丢失</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">.rs / .go / .java / .kt / .c / .cpp / .vue / .svelte</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · rust"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#ff7043" d="m30 12-4-2V6h-4l-2-4-4 2-4-2-2 4H6v4l-4 2 2 4-2 4 4 2v4h4l2 4 4-2 4 2 2-4h4v-4l4-2-2-4ZM6 16a9.9 9.9 0 0 1 .842-4H10v8H6.842A9.9 9.9 0 0 1 6 16m10 10a9.98 9.98 0 0 1-7.978-4H16v-2h-2v-2h4c.819.819.297 2.308 1.179 3.37a1.89 1.89 0 0 0 1.46.63h3.34A9.98 9.98 0 0 1 16 26m-2-12v-2h4a1 1 0 0 1 0 2Zm11.158 6H24a2.006 2.006 0 0 1-2-2 2 2 0 0 0-2-2 3 3 0 0 0 3-3q0-.08-.004-.161A3.115 3.115 0 0 0 19.83 10H8.022a9.986 9.986 0 0 1 17.136 10"/></svg></span>
+      <span class="name">rust</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-code"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M10 12.5 8 15l2 2.5" />
+  <path d="m14 12.5 2 2.5-2 2.5" />
+</svg></span>
+      <span class="name">file-code</span>
+    </td>
+    <td class="note">同上</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">.css / .scss / .less</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · css"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#7e57c2" d="M20 18h-2v-2h-2v2c0 .193 0 .703 1.254 1.033A3.345 3.345 0 0 1 20 22h2v2h2v-2c0-.388-.562-.851-1.254-1.034C20.356 20.34 20 18.84 20 18m-3.254 2.966C14.356 20.34 14 18.84 14 18h-2v-2h-2v8h2v-2h4v2h2v-2c0-.388-.562-.851-1.254-1.034"/><path fill="#7e57c2" d="M24 4H4v20a4 4 0 0 0 4 4h16.16A3.84 3.84 0 0 0 28 24.16V8a4 4 0 0 0-4-4m2 14h-2v-2h-2v2c0 .193 0 .703 1.254 1.033A3.345 3.345 0 0 1 26 22v2a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2 2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2 2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2 2 2 0 0 1 2-2h2a2 2 0 0 1 2 2 2 2 0 0 1 2-2h2a2 2 0 0 1 2 2Z"/></svg></span>
+      <span class="name">css</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-code"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M10 12.5 8 15l2 2.5" />
+  <path d="m14 12.5 2 2.5-2 2.5" />
+</svg></span>
+      <span class="name">file-code</span>
+    </td>
+    <td class="note">Lucide 没有样式专用图标</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">.html</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · html"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#e65100" d="m4 4 2 22 10 2 10-2 2-22Zm19.72 7H11.28l.29 3h11.86l-.802 9.335L15.99 25l-6.635-1.646L8.93 19h3.02l.19 2 3.86.77 3.84-.77.29-4H8.84L8 8h16Z"/></svg></span>
+      <span class="name">html</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-code"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M10 12.5 8 15l2 2.5" />
+  <path d="m14 12.5 2 2.5-2 2.5" />
+</svg></span>
+      <span class="name">file-code</span>
+    </td>
+    <td class="note">同上</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">.json</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · json"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path fill="#f9a825" d="M560-160v-80h120q17 0 28.5-11.5T720-280v-80q0-38 22-69t58-44v-14q-36-13-58-44t-22-69v-80q0-17-11.5-28.5T680-720H560v-80h120q50 0 85 35t35 85v80q0 17 11.5 28.5T840-560h40v160h-40q-17 0-28.5 11.5T800-360v80q0 50-35 85t-85 35zm-280 0q-50 0-85-35t-35-85v-80q0-17-11.5-28.5T120-400H80v-160h40q17 0 28.5-11.5T160-600v-80q0-50 35-85t85-35h120v80H280q-17 0-28.5 11.5T240-680v80q0 38-22 69t-58 44v14q36 13 58 44t22 69v80q0 17 11.5 28.5T280-240h120v80z"/></svg></span>
+      <span class="name">json</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-json"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M10 12a1 1 0 0 0-1 1v1a1 1 0 0 1-1 1 1 1 0 0 1 1 1v1a1 1 0 0 0 1 1" />
+  <path d="M14 18a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1 1 1 0 0 1-1-1v-1a1 1 0 0 0-1-1" />
+</svg></span>
+      <span class="name">file-json</span>
+    </td>
+    <td class="note">一一对应</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">.md / README</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · markdown"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#42a5f5" d="m14 10-4 3.5L6 10H4v12h4v-6l2 2 2-2v6h4V10zm12 6v-6h-4v6h-4l6 8 6-8z"/></svg></span>
+      <span class="name">markdown</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-text"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M10 9H8" />
+  <path d="M16 13H8" />
+  <path d="M16 17H8" />
+</svg></span>
+      <span class="name">file-text</span>
+    </td>
+    <td class="note">Lucide 用通用文本文档</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">.yml / .yaml</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · yaml"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#ff5252" d="M13 9h5.5L13 3.5zM6 2h8l6 6v12c0 1.1-.9 2-2 2H6c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2m12 16v-2H9v2zm-4-4v-2H6v2z"/></svg></span>
+      <span class="name">yaml</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-cog"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M15 8a1 1 0 0 1-1-1V2a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8z" />
+  <path d="M20 8v12a2 2 0 0 1-2 2h-4.182" />
+  <path d="m3.305 19.53.923-.382" />
+  <path d="M4 10.592V4a2 2 0 0 1 2-2h8" />
+  <path d="m4.228 16.852-.924-.383" />
+  <path d="m5.852 15.228-.383-.923" />
+  <path d="m5.852 20.772-.383.924" />
+  <path d="m8.148 15.228.383-.923" />
+  <path d="m8.53 21.696-.382-.924" />
+  <path d="m9.773 16.852.922-.383" />
+  <path d="m9.773 19.148.922.383" />
+  <circle cx="7" cy="18" r="3" />
+</svg></span>
+      <span class="name">file-cog</span>
+    </td>
+    <td class="note">按「配置文件」归类</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">.toml / .ini / .env</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · toml"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="#cfd8dc" d="M4 6V4h8v2H9v7H7V6z"/><path fill="#ef5350" d="M4 1v1H2v12h2v1H1V1zm8 0v1h2v12h-2v1h3V1z"/></svg></span>
+      <span class="name">toml</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-cog"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M15 8a1 1 0 0 1-1-1V2a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8z" />
+  <path d="M20 8v12a2 2 0 0 1-2 2h-4.182" />
+  <path d="m3.305 19.53.923-.382" />
+  <path d="M4 10.592V4a2 2 0 0 1 2-2h8" />
+  <path d="m4.228 16.852-.924-.383" />
+  <path d="m5.852 15.228-.383-.923" />
+  <path d="m5.852 20.772-.383.924" />
+  <path d="m8.148 15.228.383-.923" />
+  <path d="m8.53 21.696-.382-.924" />
+  <path d="m9.773 16.852.922-.383" />
+  <path d="m9.773 19.148.922.383" />
+  <circle cx="7" cy="18" r="3" />
+</svg></span>
+      <span class="name">file-cog</span>
+    </td>
+    <td class="note">同上</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">.txt / .log</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · document"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/><path fill="#42a5f5" d="M8 16h8v2H8zm0-4h8v2H8zm6-10H6c-1.1 0-2 .9-2 2v16c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8zm4 18H6V4h7v5h5z"/></svg></span>
+      <span class="name">document</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-text"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M10 9H8" />
+  <path d="M16 13H8" />
+  <path d="M16 17H8" />
+</svg></span>
+      <span class="name">file-text</span>
+    </td>
+    <td class="note">一一对应</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">.png / .jpg / .gif / .svg / .webp</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · image"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="#26a69a" d="M8.5 6h4l-4-4zM3.875 1H9.5l4 4v8.6c0 .773-.616 1.4-1.375 1.4h-8.25c-.76 0-1.375-.627-1.375-1.4V2.4c0-.777.612-1.4 1.375-1.4M4 13.6h8V8l-2.625 2.8L8 9.4zm1.25-7.7c-.76 0-1.375.627-1.375 1.4s.616 1.4 1.375 1.4c.76 0 1.375-.627 1.375-1.4S6.009 5.9 5.25 5.9"/></svg></span>
+      <span class="name">image</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-image"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <circle cx="10" cy="12" r="2" />
+  <path d="m20 17-1.296-1.296a2.41 2.41 0 0 0-3.408 0L9 22" />
+</svg></span>
+      <span class="name">file-image</span>
+    </td>
+    <td class="note">SVG 也归图片</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">.zip / .tar / .gz</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · zip"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#afb42b" d="M14 17h-2v-2h-2v-2h2v2h2m0-6h-2v2h2v2h-2v-2h-2V9h2V7h-2V5h2v2h2m5-4H5c-1.11 0-2 .89-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2"/></svg></span>
+      <span class="name">zip</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-archive"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M13.659 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v11.5" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M8 12v-1" />
+  <path d="M8 18v-2" />
+  <path d="M8 7V6" />
+  <circle cx="8" cy="20" r="2" />
+</svg></span>
+      <span class="name">file-archive</span>
+    </td>
+    <td class="note">一一对应</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">lock 文件</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · lock"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#ffd54f" d="M25 12h-3V8a6 6 0 0 0-12 0v4H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1V13a1 1 0 0 0-1-1M14 8a2 2 0 0 1 4 0v4h-4Zm2 17a4 4 0 1 1 4-4 4 4 0 0 1-4 4"/></svg></span>
+      <span class="name">lock</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-lock"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M4 9.8V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2h-3" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M9 17v-2a2 2 0 0 0-4 0v2" />
+  <rect width="8" height="5" x="3" y="17" rx="1" />
+</svg></span>
+      <span class="name">file-lock</span>
+    </td>
+    <td class="note">一一对应</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">.sql / .db / .sqlite</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · database"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#ffca28" d="M16 24c-5.525 0-10-.9-10-2v4c0 1.1 4.475 2 10 2s10-.9 10-2v-4c0 1.1-4.475 2-10 2m0-8c-5.525 0-10-.9-10-2v4c0 1.1 4.475 2 10 2s10-.9 10-2v-4c0 1.1-4.475 2-10 2m0-12C10.477 4 6 4.895 6 6v4c0 1.1 4.475 2 10 2s10-.9 10-2V6c0-1.105-4.477-2-10-2"/></svg></span>
+      <span class="name">database</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · database"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <ellipse cx="12" cy="5" rx="9" ry="3" />
+  <path d="M3 5V19A9 3 0 0 0 21 19V5" />
+  <path d="M3 12A9 3 0 0 0 21 12" />
+</svg></span>
+      <span class="name">database</span>
+    </td>
+    <td class="note">Lucide 用数据库图标而非文件图标</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">.sh / .bat / .cmd</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · console"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="#ff7043" d="M2 2a1 1 0 0 0-1 1v10c0 .554.446 1 1 1h12c.554 0 1-.446 1-1V3a1 1 0 0 0-1-1zm0 3h12v8H2zm1 2 2 2-2 2 1 1 3-3-3-3zm5 3.5V12h5v-1.5z"/></svg></span>
+      <span class="name">console</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-terminal"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="m8 16 2-2-2-2" />
+  <path d="M12 18h4" />
+</svg></span>
+      <span class="name">file-terminal</span>
+    </td>
+    <td class="note">一一对应</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">.ps1</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · powershell"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#03a9f4" d="M29.07 6H7.677A1.535 1.535 0 0 0 6.24 7.113l-4.2 17.774A.852.852 0 0 0 2.93 26h21.393a1.535 1.535 0 0 0 1.436-1.113L29.96 7.112A.852.852 0 0 0 29.07 6M8.626 23.797a1.4 1.4 0 0 1-1.814-.31l-.007-.009a1.075 1.075 0 0 1 .315-1.599l9.6-6.061-6.102-5.852-.01-.01a1.068 1.068 0 0 1 .084-1.625l.037-.03a1.38 1.38 0 0 1 1.8.07l7.233 6.957a1.1 1.1 0 0 1 .236.739 1.08 1.08 0 0 1-.412.79c-.074.04-.146.119-10.951 6.935ZM24 22.94A1.135 1.135 0 0 1 22.803 24h-5.634a1.061 1.061 0 1 1 .001-2.112h5.633A1.134 1.134 0 0 1 24 22.938Z"/></svg></span>
+      <span class="name">powershell</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-terminal"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="m8 16 2-2-2-2" />
+  <path d="M12 18h4" />
+</svg></span>
+      <span class="name">file-terminal</span>
+    </td>
+    <td class="note">Lucide 无 PowerShell 专用图标</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">package.json</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · nodejs"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#8bc34a" d="M16 20.003v2h4a2 2 0 0 0 2-2v-2a2 2 0 0 0-2-2h-2v-2h4v-2h-4a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h2v2Z"/><path fill="#8bc34a" d="m16 3.003-12 7v14l4 2h6v-13.5a.5.5 0 0 0-.5-.5h-1a.5.5 0 0 0-.5.5v11.5H8l-2-1.034V11.15l10-5.833 10 5.833v11.703l-10 5.833-1.745-1.022L13 29.253l3 1.75 12-7v-14Z"/></svg></span>
+      <span class="name">nodejs</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · package"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" />
+  <path d="M12 22V12" />
+  <polyline points="3.29 7 12 12 20.71 7" />
+  <path d="m7.5 4.27 9 5.15" />
+</svg></span>
+      <span class="name">package</span>
+    </td>
+    <td class="note">Lucide 用包裹图标</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">pnpm-lock.yaml</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · pnpm"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#e0e0e0" d="M2 22h8v8H2zm10 0h8v8h-8zm10 0h8v8h-8zM12 12h8v8h-8z"/><path fill="#ffb300" d="M2 2h8v8H2zm10 0h8v8h-8zm10 0h8v8h-8zm0 10h8v8h-8z"/></svg></span>
+      <span class="name">pnpm</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-lock"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M4 9.8V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2h-3" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M9 17v-2a2 2 0 0 0-4 0v2" />
+  <rect width="8" height="5" x="3" y="17" rx="1" />
+</svg></span>
+      <span class="name">file-lock</span>
+    </td>
+    <td class="note">Lucide 无 pnpm 品牌图标</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">tsconfig.json</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · tsconfig"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#757575" d="M15 2H6a2.006 2.006 0 0 0-2 2v22a2.006 2.006 0 0 0 2 2h6v-4H6v-2h6v-2H6v-2h6v-2H6v-2h6v-2h2V4l8 8h2v-1Z" data-mit-no-recolor="true"/><path fill="#0288d1" d="M12 12v18h18V12Zm8 6h-2v8h-2v-8h-2v-2h6Zm8 0h-4v2h2a2.006 2.006 0 0 1 2 2v2a2.006 2.006 0 0 1-2 2h-4v-2h4v-2h-2a2.006 2.006 0 0 1-2-2v-2a2.006 2.006 0 0 1 2-2h4Z"/></svg></span>
+      <span class="name">tsconfig</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-cog"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M15 8a1 1 0 0 1-1-1V2a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8z" />
+  <path d="M20 8v12a2 2 0 0 1-2 2h-4.182" />
+  <path d="m3.305 19.53.923-.382" />
+  <path d="M4 10.592V4a2 2 0 0 1 2-2h8" />
+  <path d="m4.228 16.852-.924-.383" />
+  <path d="m5.852 15.228-.383-.923" />
+  <path d="m5.852 20.772-.383.924" />
+  <path d="m8.148 15.228.383-.923" />
+  <path d="m8.53 21.696-.382-.924" />
+  <path d="m9.773 16.852.922-.383" />
+  <path d="m9.773 19.148.922.383" />
+  <circle cx="7" cy="18" r="3" />
+</svg></span>
+      <span class="name">file-cog</span>
+    </td>
+    <td class="note">按配置归类</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">vite.config.ts</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · vite"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#a0f" d="M29.313 12h-6.664a1.427 1.427 0 0 1-1.1-2.24l4.398-6.676A.703.703 0 0 0 25.397 2H8.428a.62.62 0 0 0-.55.289l-5.77 8.627A.703.703 0 0 0 2.658 12h8.175a1.427 1.427 0 0 1 1.099 2.24l-4.48 6.676A.702.702 0 0 0 8 22l6.695.002A1.34 1.34 0 0 1 16 23.375v5.934a.652.652 0 0 0 1.168.433l12.694-16.586a.725.725 0 0 0-.55-1.156"/></svg></span>
+      <span class="name">vite</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-cog"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M15 8a1 1 0 0 1-1-1V2a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8z" />
+  <path d="M20 8v12a2 2 0 0 1-2 2h-4.182" />
+  <path d="m3.305 19.53.923-.382" />
+  <path d="M4 10.592V4a2 2 0 0 1 2-2h8" />
+  <path d="m4.228 16.852-.924-.383" />
+  <path d="m5.852 15.228-.383-.923" />
+  <path d="m5.852 20.772-.383.924" />
+  <path d="m8.148 15.228.383-.923" />
+  <path d="m8.53 21.696-.382-.924" />
+  <path d="m9.773 16.852.922-.383" />
+  <path d="m9.773 19.148.922.383" />
+  <circle cx="7" cy="18" r="3" />
+</svg></span>
+      <span class="name">file-cog</span>
+    </td>
+    <td class="note">Lucide 无 Vite 品牌图标</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">Dockerfile</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · docker"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#0288d1" d="M21.81 10.25c-.06-.04-.56-.43-1.64-.43-.28 0-.56.03-.84.08-.21-1.4-1.38-2.11-1.43-2.14l-.29-.17-.18.27c-.24.36-.43.77-.51 1.19-.2.8-.08 1.56.33 2.21-.49.28-1.29.35-1.46.35H2.62c-.34 0-.62.28-.62.63 0 1.15.18 2.3.58 3.38.45 1.19 1.13 2.07 2 2.61.98.6 2.59.94 4.42.94.79 0 1.61-.07 2.42-.22 1.12-.2 2.2-.59 3.19-1.16A8.3 8.3 0 0 0 16.78 16c1.05-1.17 1.67-2.5 2.12-3.65h.19c1.14 0 1.85-.46 2.24-.85.26-.24.45-.53.59-.87l.08-.24zm-17.96.99h1.76c.08 0 .16-.07.16-.16V9.5c0-.08-.07-.16-.16-.16H3.85c-.09 0-.16.07-.16.16v1.58c.01.09.07.16.16.16m2.43 0h1.76c.08 0 .16-.07.16-.16V9.5c0-.08-.07-.16-.16-.16H6.28c-.09 0-.16.07-.16.16v1.58c.01.09.07.16.16.16m2.47 0h1.75c.1 0 .17-.07.17-.16V9.5c0-.08-.06-.16-.17-.16H8.75c-.08 0-.15.07-.15.16v1.58c0 .09.06.16.15.16m2.44 0h1.77c.08 0 .15-.07.15-.16V9.5c0-.08-.06-.16-.15-.16h-1.77c-.08 0-.15.07-.15.16v1.58c0 .09.07.16.15.16M6.28 9h1.76c.08 0 .16-.09.16-.18V7.25c0-.09-.07-.16-.16-.16H6.28c-.09 0-.16.06-.16.16v1.57c.01.09.07.18.16.18m2.47 0h1.75c.1 0 .17-.09.17-.18V7.25c0-.09-.06-.16-.17-.16H8.75c-.08 0-.15.06-.15.16v1.57c0 .09.06.18.15.18m2.44 0h1.77c.08 0 .15-.09.15-.18V7.25c0-.09-.07-.16-.15-.16h-1.77c-.08 0-.15.06-.15.16v1.57c0 .09.07.18.15.18m0-2.28h1.77c.08 0 .15-.07.15-.16V5c0-.1-.07-.17-.15-.17h-1.77c-.08 0-.15.06-.15.17v1.56c0 .08.07.16.15.16m2.46 4.52h1.76c.09 0 .16-.07.16-.16V9.5c0-.08-.07-.16-.16-.16h-1.76c-.08 0-.15.07-.15.16v1.58c0 .09.07.16.15.16"/></svg></span>
+      <span class="name">docker</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · container"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M22 7.7c0-.6-.4-1.2-.8-1.5l-6.3-3.9a1.72 1.72 0 0 0-1.7 0l-10.3 6c-.5.2-.9.8-.9 1.4v6.6c0 .5.4 1.2.8 1.5l6.3 3.9a1.72 1.72 0 0 0 1.7 0l10.3-6c.5-.3.9-1 .9-1.5Z" />
+  <path d="M10 21.9V14L2.1 9.1" />
+  <path d="m10 14 11.9-6.9" />
+  <path d="M14 19.8v-8.1" />
+  <path d="M18 17.5V9.4" />
+</svg></span>
+      <span class="name">container</span>
+    </td>
+    <td class="note">Lucide 用容器图标</td>
+  </tr>
+  <tr>
+    <th class="rowhead"><span class="zh">.gitignore</span></th>
+    <td class="cell">
+      <span class="ic material" title="Material Icon Theme · git"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#e64a19" d="M13.172 2.828 11.78 4.22l1.91 1.91 2 2A2.986 2.986 0 0 1 20 10.81a3.25 3.25 0 0 1-.31 1.31l2.06 2a2.68 2.68 0 0 1 3.37.57 2.86 2.86 0 0 1 .88 2.117 3.02 3.02 0 0 1-.856 2.109A2.9 2.9 0 0 1 23 19.81a2.93 2.93 0 0 1-2.13-.87 2.694 2.694 0 0 1-.56-3.38l-2-2.06a3 3 0 0 1-.31.12V20a3 3 0 0 1 1.44 1.09 2.92 2.92 0 0 1 .56 1.72 2.88 2.88 0 0 1-.878 2.128 2.98 2.98 0 0 1-2.048.871 2.981 2.981 0 0 1-2.514-4.719A3 3 0 0 1 16 20v-6.38a2.96 2.96 0 0 1-1.44-1.09 2.9 2.9 0 0 1-.56-1.72 2.9 2.9 0 0 1 .31-1.31l-3.9-3.9-7.579 7.572a4 4 0 0 0-.001 5.658l10.342 10.342a4 4 0 0 0 5.656 0l10.344-10.344a4 4 0 0 0 0-5.656L18.828 2.828a4 4 0 0 0-5.656 0"/></svg></span>
+      <span class="name">git</span>
+    </td>
+    <td class="arrow" aria-hidden="true">→</td>
+    <td class="cell">
+      <span class="ic lucide" title="Lucide · file-x"><svg aria-hidden="true" focusable="false"
+ 
+  xmlns="http://www.w3.org/2000/svg"
+ 
+ 
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="m14.5 12.5-5 5" />
+  <path d="m9.5 12.5 5 5" />
+</svg></span>
+      <span class="name">file-x</span>
+    </td>
+    <td class="note">语义是「被忽略的文件」，Lucide 无等价图标</td>
+  </tr></tbody>
+    </table>
+  </div>
+
+  <footer>
+    图标均取自官方包：material-icon-theme@5.40.0 与 lucide-static@1.84.0。左列保留 Material 的品牌色（实际使用时的样子）；右列 Lucide 是 currentColor 描边，随主题变色。
+  </footer>
+</div>
+<script>
+  const html = document.documentElement;
+  document.querySelectorAll("[data-theme-btn]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      html.dataset.theme = btn.dataset.themeBtn;
+      document.querySelectorAll("[data-theme-btn]").forEach((item) => item.classList.toggle("on", item === btn));
+    });
+  });
+  document.querySelectorAll("[data-size]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      html.style.setProperty("--icon-size", btn.dataset.size + "px");
+      document.querySelectorAll("[data-size]").forEach((item) => item.classList.toggle("on", item === btn));
+    });
+  });
+</script>
+</body>
+</html>

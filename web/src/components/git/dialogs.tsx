@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
 
 import { cn } from "../../lib/utils";
 
@@ -191,7 +192,7 @@ export function OutputDialog({
             aria-label="关闭"
             className="grid size-6 place-items-center rounded-[4px] text-[color:var(--color-faint)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
           >
-            ×
+            <X className="size-3.5" strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
         <pre className="mt-2 min-h-0 flex-1 overflow-auto whitespace-pre-wrap rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-code-bg)] p-3 font-mono text-[11px] leading-5 text-[color:var(--color-ink)]">

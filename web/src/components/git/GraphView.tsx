@@ -9,6 +9,7 @@ import {
   type GitStatusPayload,
 } from "../../lib/git";
 import { cn } from "../../lib/utils";
+import { FileIcon } from "../FileIcon";
 import { DiffText } from "./DiffText";
 import { GitIcon } from "./icons";
 
@@ -435,6 +436,7 @@ export function GraphOverlay({
                           >
                             {file.status}
                           </span>
+                          <FileIcon path={file.path} size={13} />
                           <span className="min-w-0 truncate text-[11px] text-[color:var(--color-ink)]">
                             {name}
                           </span>

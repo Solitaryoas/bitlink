@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
+import { FileDiff, GitBranch, NotebookPen, PanelRightClose, SquareTerminal } from "lucide-react";
+
 import type { ProjectEntry } from "../lib/api";
 import { useGitDiff, useGitStatus, useTaskLogs, type GitChange, type TaskLogEntry } from "../lib/git";
+import { FileIcon, FolderIcon } from "./FileIcon";
 import { GitPanel } from "./git/GitPanel";
 import { Badge, type Tone } from "./ui/badge";
 import { Markdown } from "./Markdown";
 import { cn, formatTime } from "../lib/utils";
 
 const TABS = [
-  { key: "changes", label: "Changes" },
-  { key: "git", label: "Git" },
-  { key: "terminal", label: "Terminal" },
-  { key: "notes", label: "笔记" },
+  { key: "changes", label: "Changes", Icon: FileDiff },
+  { key: "git", label: "Git", Icon: GitBranch },
+  { key: "terminal", label: "Terminal", Icon: SquareTerminal },
+  { key: "notes", label: "笔记", Icon: NotebookPen },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
@@ -175,6 +178,7 @@ function ChangesPanel({ project, target }: { project: ProjectEntry; target: stri
                   className="flex w-full items-center gap-2 px-2 py-1.5 text-left transition-colors hover:bg-[color:var(--color-hover)]"
                 >
                   <Badge tone={codeTone(change)}>{codeLabel(change)}</Badge>
+                  <FileIcon path={change.path} size={13} />
                   <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[color:var(--color-ink)]" title={change.path}>
                     {change.path}
                   </span>
@@ -514,48 +518,54 @@ export function RightSidebar({
         />
       )}
 
-      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-[color:var(--color-edge)] px-2">
-        {project ? (
-          <WorkspaceSelect project={project} target={target ?? project.path} onChange={selectTarget} />
-        ) : (
-          <span className="min-w-0 flex-1 truncate text-[12px] text-[color:var(--color-faint)]">没有可展示的项目</span>
-        )}
+      {/* 顶栏只放图标：四个入口收拢在中间，右侧留出收起按钮。 */}
+      <div className="relative flex h-10 shrink-0 items-center justify-center border-b border-[color:var(--color-edge)] px-9">
+        <div role="tablist" aria-label="右侧面板" className="flex items-center justify-center gap-1">
+          {TABS.map((item) => {
+            const active = tab === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-label={item.label}
+                title={item.label}
+                onClick={() => setTab(item.key)}
+                className={cn(
+                  "grid size-7 place-items-center rounded-[6px] transition-colors",
+                  active
+                    ? "bg-[color:var(--color-accent-tint)] text-[color:var(--color-accent-deep)] ring-1 ring-inset ring-[color:var(--color-accent)]/25"
+                    : "text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]",
+                )}
+              >
+                <item.Icon className="size-4" strokeWidth={2} aria-hidden="true" />
+              </button>
+            );
+          })}
+        </div>
         {onToggle && (
           <button
             type="button"
             onClick={onToggle}
             aria-label="收起右侧面板"
-            className="grid size-6 shrink-0 place-items-center rounded-[4px] text-[color:var(--color-faint)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
+            title="收起右侧面板"
+            className="absolute right-1.5 grid size-7 place-items-center rounded-[6px] text-[color:var(--color-faint)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <rect x="3" y="4" width="18" height="16" rx="2" />
-              <path d="M15 4v16" />
-            </svg>
+            <PanelRightClose className="size-3.5" strokeWidth={2} aria-hidden="true" />
           </button>
         )}
       </div>
 
-      <div role="tablist" aria-label="右侧面板" className="flex shrink-0 items-center gap-0.5 border-b border-[color:var(--color-edge)] px-1.5">
-        {TABS.map((item) => {
-          const active = tab === item.key;
-          return (
-            <button
-              key={item.key}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setTab(item.key)}
-              className={cn(
-                "-mb-px border-b-2 px-2 py-1.5 text-[12px] transition-colors",
-                active
-                  ? "border-[color:var(--color-accent)] text-[color:var(--color-ink)]"
-                  : "border-transparent text-[color:var(--color-muted)] hover:text-[color:var(--color-ink)]",
-              )}
-            >
-              {item.label}
-            </button>
-          );
-        })}
+      <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-[color:var(--color-edge)] px-2">
+        {project ? (
+          <>
+            <FolderIcon size={14} />
+            <WorkspaceSelect project={project} target={target ?? project.path} onChange={selectTarget} />
+          </>
+        ) : (
+          <span className="min-w-0 flex-1 truncate text-[12px] text-[color:var(--color-faint)]">没有可展示的项目</span>
+        )}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col">
