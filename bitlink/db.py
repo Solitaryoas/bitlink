@@ -9,12 +9,13 @@ import json
 import os
 import sqlite3
 import threading
+import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from bitlink import versions
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 DB_FILENAME = "bitlink.db"
 
 STATUS_READY = "ready"
@@ -97,6 +98,16 @@ CREATE TABLE IF NOT EXISTS events (
     actor TEXT NOT NULL,
     type TEXT NOT NULL,
     payload TEXT
+);
+
+CREATE TABLE IF NOT EXISTS todos (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'user',
+    note TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 """
 
@@ -341,6 +352,60 @@ class Repository:
         with self._lock:
             row = self.conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
         return row["value"] if row else default
+
+    # --- todos ----------------------------------------------------------
+
+    def list_todos(self):
+        """待办清单：未完成在前，同组按创建时间倒序。"""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT * FROM todos ORDER BY done ASC, created_at DESC"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_todo(self, todo_id):
+        with self._lock:
+            row = self.conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone()
+        return dict(row) if row else None
+
+    def create_todo(self, title, source="user", note=None):
+        todo_id = uuid.uuid4().hex
+        timestamp = now_iso()
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO todos(id, title, done, source, note, created_at, updated_at) "
+                "VALUES(?, ?, 0, ?, ?, ?, ?)",
+                (todo_id, title, source, note, timestamp, timestamp),
+            )
+        return self.get_todo(todo_id)
+
+    def update_todo(self, todo_id, done=None, title=None, note=None):
+        fields = []
+        values = []
+        if done is not None:
+            fields.append("done = ?")
+            values.append(1 if done else 0)
+        if title is not None:
+            fields.append("title = ?")
+            values.append(title)
+        if note is not None:
+            fields.append("note = ?")
+            values.append(note)
+        if not fields:
+            return self.get_todo(todo_id)
+        fields.append("updated_at = ?")
+        values.append(now_iso())
+        values.append(todo_id)
+        with self._lock:
+            self.conn.execute(
+                f"UPDATE todos SET {', '.join(fields)} WHERE id = ?", values
+            )
+        return self.get_todo(todo_id)
+
+    def delete_todo(self, todo_id):
+        with self._lock:
+            cursor = self.conn.execute("DELETE FROM todos WHERE id = ?", (todo_id,))
+        return cursor.rowcount > 0
 
     # --- cards ----------------------------------------------------------
 

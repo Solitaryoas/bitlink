@@ -55,13 +55,13 @@ export function TaskCard({
       }}
       onClick={() => onOpen(task)}
       className={[
-        "w-full cursor-grab rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-3 text-left",
+        "w-full min-w-0 cursor-grab overflow-hidden rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-3 text-left",
         "shadow-[0_1px_2px_rgba(20,20,19,0.04)] transition-colors hover:border-[color:var(--color-edge-2)] active:cursor-grabbing",
         selected ? "ring-2 ring-[color:var(--color-accent)]/60" : "",
       ].join(" ")}
     >
       <div className="flex items-start justify-between gap-2">
-        <span className="line-clamp-2 text-[13px] leading-5 font-medium text-[color:var(--color-ink)]">
+        <span className="line-clamp-2 break-words text-[13px] leading-5 font-medium text-[color:var(--color-ink)]">
           {task.title}
         </span>
         {priority !== 0 && (
@@ -101,14 +101,14 @@ export function TaskCard({
       )}
 
       {task.last_summary && (
-        <p className="mt-2 line-clamp-2 text-[12px] leading-4 text-[color:var(--color-muted)]">
+        <p className="mt-2 line-clamp-2 break-words text-[12px] leading-4 text-[color:var(--color-muted)]">
           {task.last_summary}
         </p>
       )}
       {task.block_reason && (
         <p
           title={task.block_reason}
-          className="mt-1 line-clamp-2 text-[12px] leading-4 text-amber-700 dark:text-amber-300/80"
+          className="mt-1 line-clamp-2 break-words text-[12px] leading-4 text-amber-700 dark:text-amber-300/80"
         >
           {formatBlockReason(task.block_reason)}
         </p>

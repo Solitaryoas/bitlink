@@ -1,11 +1,13 @@
 """常驻调度 Manager：项目守护、巡检快照与停止。"""
 
+import json
 import os
 import shutil
 import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from bitlink import db, manager
 
@@ -134,6 +136,42 @@ class ManagerTest(unittest.TestCase):
         self.assertEqual(project["state"], "failed")
         self.assertEqual(project["restart_count"], 1)
         self.assertIn("daemon.gave_up", [event["kind"] for event in snapshot["events"]])
+
+
+class AtomicWriteTest(unittest.TestCase):
+    """manager.json 被杀毒/读取方短暂锁住时不能拖垮巡检进程。"""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="bitlink-manager-state-")
+        self.addCleanup(shutil.rmtree, self.home, True)
+        self.path = os.path.join(self.home, "manager.json")
+
+    def _assert_written(self):
+        with open(self.path, encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), {"running": True})
+        leftovers = [name for name in os.listdir(self.home) if ".tmp-" in name]
+        self.assertEqual(leftovers, [])
+
+    def test_replace_permission_error_retries_then_succeeds(self):
+        real_replace = os.replace
+        calls = {"count": 0}
+
+        def flaky(source, target):
+            calls["count"] += 1
+            if calls["count"] <= 2:
+                raise PermissionError(13, "被占用", target)
+            return real_replace(source, target)
+
+        with mock.patch("bitlink.manager.os.replace", side_effect=flaky):
+            manager._atomic_write(self.path, {"running": True})
+        self.assertEqual(calls["count"], 3)
+        self._assert_written()
+
+    def test_replace_always_locked_falls_back_to_in_place(self):
+        with mock.patch("bitlink.manager.os.replace", side_effect=PermissionError(13, "被占用")), \
+                mock.patch("bitlink.manager.time.sleep"):
+            manager._atomic_write(self.path, {"running": True})
+        self._assert_written()
 
 
 if __name__ == "__main__":

@@ -72,10 +72,12 @@ export function formatBlockReason(raw?: string | null): string {
 export function formatPhase(phase?: string | null): string {
   if (!phase) return "—";
   const labels: Record<string, string> = {
+    exec: "执行",
     running: "执行中",
     completed: "等待复审",
     reviewing: "复审中",
     passed: "已通过",
+    rejected: "复审打回",
     failed: "执行失败",
     interrupted: "已中断",
     cancelled: "已取消",

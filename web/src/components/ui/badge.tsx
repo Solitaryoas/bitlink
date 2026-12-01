@@ -30,7 +30,8 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-medium ring-1 ring-inset tabular-nums",
+        // shrink-0 + nowrap：窄屏下同一行有可截断标题时，徽章不能被压成竖排两行
+        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-medium ring-1 ring-inset tabular-nums",
         tones[tone],
         className,
       )}

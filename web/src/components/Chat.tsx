@@ -269,16 +269,26 @@ function loadStoredChat(project: ProjectEntry | null, conversationId = ""): Stor
 export function Chat({
   project,
   conversationId = "",
+  cwd,
+  initialDraft,
   onFirstMessage,
 }: {
   project: ProjectEntry | null;
   conversationId?: string;
+  /** 调度会话的工作目录；worktree 工作区会传对应 worktree 路径。 */
+  cwd?: string;
+  /** 首次打开且没有历史/草稿时预填到输入框，比如待办转交 AI。 */
+  initialDraft?: string;
   onFirstMessage?: (text: string) => void;
 }) {
   // 一个组件实例对应一个指挥会话：App/ChatWorkspace 以 (项目, 会话) 作为 key。
   const [initial] = useState(() => loadStoredChat(project, conversationId));
   const [messages, setMessages] = useState<ChatMessage[]>(initial.messages);
-  const [draft, setDraft] = useState(initial.draft);
+  const [draft, setDraft] = useState(
+    () =>
+      initial.draft ||
+      (initial.messages.length === 0 && initialDraft ? initialDraft : ""),
+  );
   const [busy, setBusy] = useState(false);
   const [activeMode, setActiveMode] = useState<"chat" | "dispatch" | null>(null);
   const [queue, setQueue] = useState<QueuedTurn[]>(initial.queue);
@@ -338,7 +348,7 @@ export function Chat({
     void fetch("/api/chat/stop", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ project: project.data_dir, turn_id: turnId }),
+      body: JSON.stringify({ project: project.data_dir, turn_id: turnId, cwd: cwd || undefined }),
       keepalive: true,
     }).then(() => {
       // 请求已送达就清掉记录；404 也表示该轮已经结束，不必下次再发。
@@ -346,7 +356,7 @@ export function Chat({
     }).catch(() => {
       // 旧轮次可能已正常结束或刚被 pagehide 停止；恢复显示不依赖该请求成功。
     });
-  }, [project?.data_dir, conversationId]);
+  }, [project?.data_dir, conversationId, cwd]);
 
   useEffect(() => {
     const key = chatStorageKey(project, conversationId);
@@ -514,6 +524,7 @@ export function Chat({
           permission_mode: item.permission || undefined,
           attachments: item.attachments,
           conversation_id: conversationId || undefined,
+          cwd: cwd || undefined,
         }),
       });
       if (!response.ok || !response.body) {
@@ -916,12 +927,12 @@ export function Chat({
           {/* 当前目录（只读展示，就是选中的项目仓库） */}
           <span
             className="ml-1 hidden min-w-0 flex-1 items-center gap-1 truncate px-1 font-mono text-[12px] text-[color:var(--color-faint)] sm:inline-flex"
-            title={project.path}
+            title={cwd || project.path}
           >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
               <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
             </svg>
-            <span className="truncate">{project.path}</span>
+            <span className="truncate">{cwd || project.path}</span>
           </span>
 
           <div className="ml-auto flex items-center gap-1.5">

@@ -1,131 +1,131 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import type { ProjectEntry } from "../lib/api";
-import { loadConversations, newConversationMeta, saveConversations, type ConversationMeta } from "./conversations";
+import type { ProjectEntry, Task } from "../lib/api";
 import { cn } from "../lib/utils";
+import { STATUS_META } from "./TaskCard";
 
-type Section = "chat" | "exec";
+/** 卡片排序：先看状态，再按最近更新倒序，异常与运行中排在前面。 */
+const STATUS_RANK: Record<Task["status"], number> = {
+  running: 0,
+  review: 1,
+  failed: 2,
+  blocked: 3,
+  ready: 4,
+  done: 5,
+  cancelled: 6,
+};
 
-/**
- * 侧栏（268px）：产品标题 + 项目文件夹 + 底部提示。
- *
- * 视觉参照 DSH：与图标轨同画布（panel-2），无右边描边，仅用 0.5px 分隔线。
- * 项目按「文件夹」呈现：点文件夹行展开/收起该项目下的会话，默认收起。
- * 展开后会话分两段——「指挥会话工作区」与「执行会话工作区」；
- * 指挥会话按最近使用倒序、默认会话始终置顶。
- * 执行会话来自 attempt 的 exec/review session（只读展示，可直接打开任务详情）。
- */
-export interface ExecSession {
-  taskId: string;
-  taskTitle: string;
-  status: string;
-  execSessionId?: string | null;
-  reviewSessionId?: string | null;
-  updatedAt?: string | null;
-  kind?: "exec" | "review";
-  attemptNo?: number;
+/** 文件夹下方任务卡的分组：需要注意 / 运行中 / 已完成，其余状态兜底。 */
+const TASK_GROUPS: { key: string; label: string; match: (status: Task["status"]) => boolean }[] = [
+  { key: "attention", label: "需要注意", match: (status) => status === "failed" || status === "blocked" },
+  { key: "running", label: "运行中", match: (status) => status === "running" || status === "review" },
+  { key: "done", label: "已完成", match: (status) => status === "done" },
+  { key: "other", label: "其他", match: (status) => status === "ready" || status === "cancelled" },
+];
+
+/** 文件夹图标层叠顺序：异常最外层，其次是运行中、复审中，最后是已完成等。 */
+const STACK_PRIORITY: Record<Task["status"], number> = {
+  failed: 0,
+  blocked: 1,
+  running: 2,
+  review: 3,
+  done: 4,
+  ready: 5,
+  cancelled: 6,
+};
+
+function sortTasks(tasks: Task[]): Task[] {
+  return [...tasks].sort((left, right) => {
+    const byStatus = STATUS_RANK[left.status] - STATUS_RANK[right.status];
+    if (byStatus !== 0) return byStatus;
+    return (right.updated_at ?? "").localeCompare(left.updated_at ?? "");
+  });
 }
 
+/**
+ * 侧栏（268px）：以项目仓库为文件夹，文件夹下面是任务卡片。
+ *
+ * 默认先列已经建了 worktree 的任务；同一项目里还没建 worktree 的卡收在
+ * 「其他任务」里，点开才显示。任务卡片本身打开详情，右侧文件夹按钮打开
+ * 该 worktree 的调度会话。
+ */
 export function Sidebar({
   projects,
   activePath,
-  onSelect,
-  onAddHint,
-  expandedPath,
-  onToggleExpand,
-  activeConvId,
-  onSelectConversation,
-  onConversationsChange,
-  execSessions = [],
+  activeTaskId,
+  onSelectProject,
+  onOpenWorkspace,
   onOpenTask,
+  onAddHint,
+  onAddTask,
 }: {
   projects: ProjectEntry[];
-  activePath: string | null;
-  onSelect: (path: string) => void;
+  activePath?: string | null;
+  activeTaskId: string | null;
+  onSelectProject?: (path: string) => void;
+  onOpenWorkspace: (project: ProjectEntry, task: Task) => void;
+  onOpenTask: (project: ProjectEntry, taskId: string) => void;
   onAddHint: () => void;
-  expandedPath?: string | null;
-  onToggleExpand?: (path: string) => void;
-  activeConvId?: string;
-  onSelectConversation?: (path: string, convId: string) => void;
-  onConversationsChange?: () => void;
-  execSessions?: ExecSession[];
-  onOpenTask?: (projectPath: string, taskId: string) => void;
+  onAddTask?: (project: ProjectEntry) => void;
 }) {
-  const [editing, setEditing] = useState<string | null>(null); // `${path}::${convId}`
-  const [editingTitle, setEditingTitle] = useState("");
-  const [section, setSection] = useState<Record<string, Section>>({}); // 每个项目当前展开的分段
+  const [query, setQuery] = useState("");
+  // 项目文件夹默认展开；用户收起后记住选择。
+  const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
+  // 「其他任务」（没有 worktree 的卡）默认收起；搜索时强制展开。
+  const [showOthers, setShowOthers] = useState<Record<string, boolean>>({});
+  const [menuPath, setMenuPath] = useState<string | null>(null);
 
-  // 会话清单在 localStorage，别处（首条消息自动命名）改动后靠事件刷新
-  const [, force] = useState(0);
+  // 文件夹菜单：点空白或 Esc 收起。
   useEffect(() => {
-    const bump = () => force((n) => n + 1);
-    window.addEventListener("bitlink:conversations", bump);
-    return () => window.removeEventListener("bitlink:conversations", bump);
-  }, []);
+    if (!menuPath) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("[data-folder-menu]")) return;
+      setMenuPath(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuPath(null);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuPath]);
 
-  const reload = (project: ProjectEntry | null, list: ConversationMeta[], active: string) => {
-    saveConversations(project, list, active);
-    try {
-      window.dispatchEvent(new Event("bitlink:conversations"));
-    } catch {
-      /* ignore */
+  const toggleProject = (path: string) => {
+    setCollapsedProjects((prev) => ({ ...prev, [path]: !prev[path] }));
+  };
+
+  const needle = query.trim().toLowerCase();
+  const searching = needle.length > 0;
+
+  const visibleProjects = useMemo(() => {
+    if (!searching) return projects;
+    return projects.filter((project) => {
+      const team = `${project.name} ${project.path}`.toLowerCase();
+      if (team.includes(needle)) return true;
+      return project.tasks.some((task) => taskText(project, task).includes(needle));
+    });
+  }, [projects, needle, searching]);
+
+  const allCollapsed =
+    visibleProjects.length > 0 && visibleProjects.every((project) => collapsedProjects[project.path]);
+
+  const toggleAll = () => {
+    if (allCollapsed) {
+      setCollapsedProjects({});
+      return;
     }
-    onConversationsChange?.();
-  };
-
-  const createConv = (project: ProjectEntry) => {
-    const { list } = loadConversations(project);
-    const id =
-      typeof crypto !== "undefined" && "randomUUID" in crypto
-        ? crypto.randomUUID().slice(0, 8)
-        : Math.random().toString(36).slice(2, 10);
-    const meta = newConversationMeta(id);
-    reload(project, [meta, ...list], meta.id);
-    onSelectConversation?.(project.path, meta.id);
-  };
-
-  const selectConv = (project: ProjectEntry, convId: string) => {
-    const { list } = loadConversations(project);
-    reload(
-      project,
-      list.map((c) => (c.id === convId ? { ...c, lastUsedAt: Date.now() } : c)),
-      convId,
-    );
-    onSelectConversation?.(project.path, convId);
-  };
-
-  const deleteConv = (project: ProjectEntry, convId: string) => {
-    if (convId === "") return; // 默认会话不可删
-    const { list, active } = loadConversations(project);
-    const next = list.filter((c) => c.id !== convId);
-    try {
-      window.localStorage.removeItem(`bitlink.chat.v1:${project.data_dir}:${convId}`);
-      window.localStorage.removeItem(`bitlink.turn.v1:${project.data_dir}:${convId}`);
-    } catch {
-      /* ignore */
-    }
-    reload(project, next, active === convId ? (next[0]?.id ?? "") : active);
-    if (active === convId) onSelectConversation?.(project.path, next[0]?.id ?? "");
-  };
-
-  const renameConv = (project: ProjectEntry, convId: string, title: string) => {
-    const clean = title.trim().slice(0, 40);
-    if (!clean) return;
-    const { list, active } = loadConversations(project);
-    reload(project, list.map((c) => (c.id === convId ? { ...c, title: clean } : c)), active);
-  };
-
-  /** 指挥会话：默认会话置顶，其余按 lastUsedAt 倒序。 */
-  const chatConvs = (project: ProjectEntry) => {
-    const { list } = loadConversations(project);
-    const def = list.filter((c) => c.id === "");
-    const rest = list.filter((c) => c.id !== "").sort((a, b) => b.lastUsedAt - a.lastUsedAt);
-    return [...def, ...rest];
+    const next: Record<string, boolean> = {};
+    for (const project of visibleProjects) next[project.path] = true;
+    setCollapsedProjects(next);
   };
 
   return (
     <aside className="flex h-full w-[268px] shrink-0 flex-col bg-[color:var(--color-panel-2)]">
-      <div className="flex items-center justify-between px-4 pb-2 pt-4">
+      <div className="flex items-center justify-between px-4 pb-1 pt-4">
         <span className="text-[15px] font-semibold tracking-tight text-[color:var(--color-ink)]">BitLink</span>
         <button
           type="button"
@@ -140,249 +140,531 @@ export function Sidebar({
         </button>
       </div>
 
-      <div className="px-4 pb-1.5 pt-2 text-[12px] font-medium text-[color:var(--color-faint)]">项目</div>
-      <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
-        {projects.length === 0 && (
-          <li className="px-2 py-3 text-[12px] leading-5 text-[color:var(--color-muted)]">
-            还没有已初始化的项目：先运行 <code className="bl-inline-code">bitlink init</code>
-          </li>
-        )}
-        {projects.map((project) => {
-          const isActiveProject = project.path === activePath;
-          const expanded = expandedPath === project.path;
-          const convs = expanded ? chatConvs(project) : [];
-          const exec = expanded ? execSessionsFilter(execSessions, project) : [];
-          const sec: Section = section[project.path] ?? "chat";
-          return (
-            <li key={project.path}>
-              {/* 文件夹行 */}
-              <div
-                className={cn(
-                  "group flex items-center gap-1 rounded-[8px] px-1 transition-colors",
-                  isActiveProject ? "bg-[color:var(--color-hover)]" : "hover:bg-[color:var(--color-hover)]",
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelect(project.path);
-                    onToggleExpand?.(project.path);
-                  }}
-                  aria-expanded={expanded}
-                  title={project.path}
-                  className={cn(
-                    "flex min-w-0 flex-1 items-center gap-2 rounded-[8px] px-1.5 py-1.5 text-left text-[13px] transition-colors",
-                    isActiveProject ? "font-medium text-[color:var(--color-ink)]" : "text-[color:var(--color-muted)] group-hover:text-[color:var(--color-ink)]",
-                  )}
-                >
-                  {/* 开合箭头 */}
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className={cn("shrink-0 text-[color:var(--color-faint)] transition-transform", expanded ? "rotate-90" : "")}
-                  >
-                    <path d="m9 6 6 6-6 6" />
-                  </svg>
-                  {/* 文件夹图标 */}
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className={cn("shrink-0", isActiveProject ? "text-[color:var(--color-accent)]" : "opacity-70")}>
-                    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                  </svg>
-                  <span className="min-w-0 flex-1 truncate">{project.name}</span>
-                  {project.error && <span className="shrink-0 text-[11px] text-rose-500">读不到</span>}
-                </button>
-                {!project.error && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelect(project.path);
-                      createConv(project);
-                    }}
-                    aria-label={`在 ${project.name} 新建会话`}
-                    title="新建指挥会话"
-                    className="hidden size-6 shrink-0 place-items-center rounded-full text-[color:var(--color-faint)] hover:bg-[color:var(--color-panel)] hover:text-[color:var(--color-ink)] group-hover:grid"
-                  >
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                      <path d="M12 5v14M5 12h14" />
-                    </svg>
-                  </button>
-                )}
-              </div>
+      <div className="flex items-center justify-between px-4 pb-1.5 pt-2">
+        <span className="text-[12px] font-medium text-[color:var(--color-faint)]">工作区</span>
+        <button
+          type="button"
+          onClick={toggleAll}
+          aria-label={allCollapsed ? "展开全部工作区" : "收起全部工作区"}
+          title={allCollapsed ? "展开全部" : "收起全部"}
+          className="grid size-6 place-items-center rounded-[6px] text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="m12 3 9 5-9 5-9-5 9-5Z" />
+            <path d="m3 13 9 5 9-5" />
+          </svg>
+        </button>
+      </div>
 
-              {expanded && (
-                <div className="mb-1.5 ml-4 mt-1 space-y-1 border-l border-[color:var(--color-edge)] pl-2">
-                  {/* 分段切换：指挥会话工作区 / 执行会话工作区 */}
-                  <div className="flex gap-1 px-1">
-                    {([
-                      ["chat", "指挥会话", convs.length],
-                      ["exec", "执行会话", exec.length],
-                    ] as const).map(([key, label, count]) => (
+      <div className="px-3 pb-2">
+        <input
+          aria-label="搜索工作区"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="搜索任务或项目…"
+          className="h-7 w-full rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 text-[12px] text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)] focus:border-[color:var(--color-accent)]/50"
+        />
+      </div>
+
+      <div className="bl-no-scrollbar min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        {projects.length === 0 ? (
+          <div className="mx-1 mt-1 rounded-[8px] border border-dashed border-[color:var(--color-edge)] px-3 py-4 text-center">
+            <p className="text-[12px] font-medium text-[color:var(--color-ink)]">还没有项目</p>
+            <p className="mt-1 text-[11px] leading-4 text-[color:var(--color-muted)]">
+              在目标仓库运行 bitlink init 后，项目会出现在这里。
+            </p>
+          </div>
+        ) : visibleProjects.length === 0 ? (
+          <p className="px-2 py-3 text-center text-[11px] text-[color:var(--color-faint)]">没有匹配的任务</p>
+        ) : (
+          <div className="space-y-1.5">
+            {visibleProjects.map((project) => {
+              const isCollapsed = !searching && Boolean(collapsedProjects[project.path]);
+              const tasks = project.tasks.filter((task) =>
+                searching ? projectHit(project, needle) || taskText(project, task).includes(needle) : true,
+              );
+              const worktreeTasks = sortTasks(tasks.filter((task) => task.worktree_path));
+              const otherTasks = sortTasks(tasks.filter((task) => !task.worktree_path));
+              const othersOpen = searching || Boolean(showOthers[project.path]);
+              return (
+                <section key={project.path} data-testid={`ws-project-${project.path}`}>
+                  <div className="relative">
+                    <div
+                      className={cn(
+                        "group/folder flex items-center gap-2 rounded-[8px] px-2 py-2 transition-colors hover:bg-[color:var(--color-hover)]",
+                        project.path === activePath && "bg-[color:var(--color-hover)]",
+                      )}
+                    >
                       <button
-                        key={key}
                         type="button"
-                        onClick={() => setSection((prev) => ({ ...prev, [project.path]: key }))}
-                        aria-pressed={sec === key}
-                        className={cn(
-                          "flex-1 rounded-[6px] px-1.5 py-1 text-[12px] transition-colors",
-                          sec === key
-                            ? "bg-[color:var(--color-panel)] font-medium text-[color:var(--color-ink)]"
-                            : "text-[color:var(--color-faint)] hover:text-[color:var(--color-muted)]",
-                        )}
+                        onClick={() => {
+                          // 顶栏不再放项目切换：点文件夹选中该项目，再点当前项目才收起/展开。
+                          if (project.path !== activePath) {
+                            onSelectProject?.(project.path);
+                            setCollapsedProjects((prev) => ({ ...prev, [project.path]: false }));
+                          } else {
+                            toggleProject(project.path);
+                          }
+                        }}
+                        aria-expanded={!isCollapsed}
+                        title={project.path}
+                        className="flex min-w-0 shrink items-center gap-2 text-left"
                       >
-                        {label}
-                        <span className="ml-1 tabular-nums opacity-70">{count}</span>
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.7"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden
+                          className="shrink-0 text-[color:var(--color-muted)] opacity-80"
+                        >
+                          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                        </svg>
+                        <span className="min-w-0 truncate text-[12px] font-medium text-[color:var(--color-ink)]">
+                          {project.name}
+                        </span>
                       </button>
-                    ))}
+
+                      {/* 弹性留白：悬浮时收窄，状态图标随之滑到标题旁边 */}
+                      <span
+                        aria-hidden
+                        className="min-w-0 flex-1 transition-[flex-grow] duration-200 ease-out group-hover/folder:grow-0 group-focus-within/folder:grow-0"
+                      />
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        <FolderStatusIcons tasks={worktreeTasks} size={18} />
+                        <span className="max-w-[34px] overflow-hidden whitespace-nowrap text-[11px] tabular-nums text-[color:var(--color-faint)] transition-[max-width,opacity] duration-200 ease-out group-hover/folder:max-w-0 group-hover/folder:opacity-0 group-focus-within/folder:max-w-0 group-focus-within/folder:opacity-0">
+                          {worktreeTasks.length}/{project.tasks.length}
+                        </span>
+                      </span>
+
+                      {/* 悬浮时撑开的中间留白：把操作按钮顶到行最右侧 */}
+                      <span
+                        aria-hidden
+                        className="min-w-0 grow-0 transition-[flex-grow] duration-200 ease-out group-hover/folder:grow group-focus-within/folder:grow"
+                      />
+
+                      {/* 操作按钮：宽度从 0 展开，和状态图标左移同步衔接 */}
+                      <span className="flex w-0 shrink-0 items-center gap-0.5 overflow-hidden opacity-0 transition-[width,opacity] duration-200 ease-out group-hover/folder:w-16 group-hover/folder:opacity-100 group-focus-within/folder:w-16 group-focus-within/folder:opacity-100">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMenuPath((prev) => (prev === project.path ? null : project.path))
+                          }
+                          aria-label={`${project.name} 菜单`}
+                          aria-expanded={menuPath === project.path}
+                          aria-haspopup="menu"
+                          title="更多操作"
+                          className="grid size-5 place-items-center rounded-[4px] text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-panel)] hover:text-[color:var(--color-ink)]"
+                        >
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                            <circle cx="5" cy="12" r="1.6" />
+                            <circle cx="12" cy="12" r="1.6" />
+                            <circle cx="19" cy="12" r="1.6" />
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onAddTask?.(project)}
+                          aria-label={`在 ${project.name} 新建任务`}
+                          title="新建任务"
+                          className="grid size-5 place-items-center rounded-[4px] text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-panel)] hover:text-[color:var(--color-ink)]"
+                        >
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                            <circle cx="12" cy="12" r="8.5" />
+                            <path d="M12 8.5v7M8.5 12h7" />
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleProject(project.path)}
+                          aria-label={isCollapsed ? `展开 ${project.name}` : `收起 ${project.name}`}
+                          title={isCollapsed ? "展开" : "收起"}
+                          className="grid size-5 place-items-center rounded-[4px] text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-panel)] hover:text-[color:var(--color-ink)]"
+                        >
+                          <svg
+                            width="10"
+                            height="10"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.4"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden
+                            className={cn("transition-transform", !isCollapsed && "rotate-90")}
+                          >
+                            <path d="m9 6 6 6-6 6" />
+                          </svg>
+                        </button>
+                      </span>
+                    </div>
+
+                    {menuPath === project.path && (
+                      <div
+                        role="menu"
+                        aria-label={`${project.name} 的项目菜单`}
+                        data-folder-menu
+                        className="bl-fade-in absolute right-1 top-[calc(100%-4px)] z-30 w-[132px] rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] py-1 shadow-[0_8px_24px_rgba(20,20,19,0.14)]"
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            onAddTask?.(project);
+                            setMenuPath(null);
+                          }}
+                          className="flex w-full items-center px-2.5 py-1.5 text-left text-[12px] text-[color:var(--color-ink)] transition-colors hover:bg-[color:var(--color-hover)]"
+                        >
+                          新建任务
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            toggleProject(project.path);
+                            setMenuPath(null);
+                          }}
+                          className="flex w-full items-center px-2.5 py-1.5 text-left text-[12px] text-[color:var(--color-ink)] transition-colors hover:bg-[color:var(--color-hover)]"
+                        >
+                          {isCollapsed ? "展开文件夹" : "收起文件夹"}
+                        </button>
+                      </div>
+                    )}
                   </div>
 
-                  {sec === "chat" && (
-                    <ul className="space-y-0.5" data-testid="conv-list">
-                      {convs.map((conv) => {
-                        const isActive = isActiveProject && conv.id === (activeConvId ?? "");
-                        const editKey = `${project.path}::${conv.id}`;
-                        const isEditing = editing === editKey;
-                        return (
-                          <li key={conv.id || "default"} className="group/conv relative">
-                            {isEditing ? (
-                              <input
-                                autoFocus
-                                value={editingTitle}
-                                onChange={(e) => setEditingTitle(e.target.value)}
-                                onBlur={() => {
-                                  renameConv(project, conv.id, editingTitle);
-                                  setEditing(null);
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    renameConv(project, conv.id, editingTitle);
-                                    setEditing(null);
-                                  }
-                                  if (e.key === "Escape") setEditing(null);
-                                }}
-                                aria-label="会话名称"
-                                className="w-full rounded-[6px] border border-[color:var(--color-accent)] bg-[color:var(--color-panel)] px-2 py-1 text-[12px] text-[color:var(--color-ink)] outline-none"
-                              />
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => selectConv(project, conv.id)}
-                                onDoubleClick={() => {
-                                  setEditing(editKey);
-                                  setEditingTitle(conv.title);
-                                }}
-                                title={conv.title}
-                                aria-current={isActive ? "true" : undefined}
-                                className={cn(
-                                  "flex w-full items-center gap-1.5 rounded-[6px] px-2 py-1 text-left text-[12px] transition-colors",
-                                  isActive
-                                    ? "bg-[color:var(--color-hover)] font-medium text-[color:var(--color-ink)]"
-                                    : "text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]",
-                                )}
-                              >
-                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 opacity-60">
-                                  <path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.4 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z" />
-                                </svg>
-                                <span className="min-w-0 flex-1 truncate">{conv.title}</span>
-                                {conv.id === "" && <span className="shrink-0 text-[9px] text-[color:var(--color-faint)]">默认</span>}
-                                {isActive && <span className="size-1.5 shrink-0 rounded-full bg-[color:var(--color-accent)]" aria-label="当前会话" />}
-                              </button>
-                            )}
-                            {conv.id !== "" && !isEditing && (
-                              <div className="absolute right-0.5 top-1/2 hidden -translate-y-1/2 items-center gap-0.5 group-hover/conv:flex">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditing(editKey);
-                                    setEditingTitle(conv.title);
-                                  }}
-                                  aria-label="重命名会话"
-                                  title="重命名"
-                                  className="grid size-5 place-items-center rounded-full text-[color:var(--color-faint)] hover:bg-[color:var(--color-panel)] hover:text-[color:var(--color-ink)]"
-                                >
-                                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                    <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
-                                  </svg>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => deleteConv(project, conv.id)}
-                                  aria-label="删除会话"
-                                  title="删除"
-                                  className="grid size-5 place-items-center rounded-full text-[color:var(--color-faint)] hover:bg-[color:var(--color-panel)] hover:text-rose-600"
-                                >
-                                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                    <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
-                                  </svg>
-                                </button>
-                              </div>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-
-                  {sec === "exec" && (
-                    <ul className="space-y-0.5" data-testid="exec-list">
-                      {exec.length === 0 && (
-                        <li className="px-2 py-1.5 text-[12px] text-[color:var(--color-faint)]">暂无执行会话</li>
+                  {!isCollapsed && (
+                    <div className="bl-row bl-row-in">
+                      <div className="bl-row-inner">
+                        <div className="mt-0.5 space-y-1 pl-[13px]">
+                      {worktreeTasks.length === 0 ? (
+                        <p className="px-2 py-1 text-[11px] text-[color:var(--color-faint)]">
+                          {project.tasks.length === 0 ? "还没有任务卡" : "还没有工作区（未建 worktree）"}
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {TASK_GROUPS.map((group) => {
+                            const items = worktreeTasks.filter((task) => group.match(task.status));
+                            if (items.length === 0) return null;
+                            return (
+                              <section key={group.key} data-testid={`task-group-${group.key}`}>
+                                <div className="flex items-center gap-1.5 px-1.5 pb-0.5">
+                                  <span className="text-[11px] font-medium text-[color:var(--color-muted)]">
+                                    {group.label}
+                                  </span>
+                                  <span className="text-[11px] tabular-nums text-[color:var(--color-faint)]">
+                                    {items.length}
+                                  </span>
+                                </div>
+                                <ul className="space-y-1">
+                                  {items.map((task) => (
+                                    <TaskCardItem
+                                      key={task.id}
+                                      project={project}
+                                      task={task}
+                                      active={task.id === activeTaskId}
+                                      onOpenTask={onOpenTask}
+                                      onOpenWorkspace={onOpenWorkspace}
+                                    />
+                                  ))}
+                                </ul>
+                              </section>
+                            );
+                          })}
+                        </div>
                       )}
-                      {exec.map((item) => (
-                        <li key={item.taskId}>
+
+                      {otherTasks.length > 0 && (
+                        <div>
                           <button
                             type="button"
-                            onClick={() => onOpenTask?.(project.path, item.taskId)}
-                            title={item.taskTitle}
-                            className="flex w-full items-center gap-1.5 rounded-[6px] px-2 py-1 text-left text-[12px] text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
+                            onClick={() =>
+                              setShowOthers((prev) => ({ ...prev, [project.path]: !prev[project.path] }))
+                            }
+                            aria-expanded={othersOpen}
+                            className="flex w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[11px] text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-muted)]"
                           >
-                            <span className={cn("size-1.5 shrink-0 rounded-full", EXEC_DOT[item.status] ?? "bg-[color:var(--color-faint)]")} />
-                            <span className="min-w-0 flex-1 truncate">{item.taskTitle || item.taskId}</span>
-                            <span className="shrink-0 text-[11px] text-[color:var(--color-faint)]">{EXEC_LABEL[item.status] ?? item.status}</span>
+                            <svg
+                              width="10"
+                              height="10"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.4"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden
+                              className={cn("transition-transform", othersOpen && "rotate-90")}
+                            >
+                              <path d="m9 6 6 6-6 6" />
+                            </svg>
+                            <span className="min-w-0 flex-1 truncate">其他任务</span>
+                            <span className="shrink-0 tabular-nums">{otherTasks.length}</span>
                           </button>
-                        </li>
-                      ))}
-                    </ul>
+                          {othersOpen && (
+                            <ul className="mt-1 space-y-1">
+                              {otherTasks.map((task) => (
+                                <TaskCardItem
+                                  key={task.id}
+                                  project={project}
+                                  task={task}
+                                  active={task.id === activeTaskId}
+                                  onOpenTask={onOpenTask}
+                                  onOpenWorkspace={onOpenWorkspace}
+                                />
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      )}
+                        </div>
+                      </div>
+                    </div>
                   )}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                </section>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       <div className="border-t border-[color:var(--color-edge)] px-4 py-3">
         <p className="text-[12px] leading-4 text-[color:var(--color-faint)]">
-          多项目并行、依赖链与复审回环，见 <code className="bl-inline-code">docs/</code>
+          文件夹是项目；点任务卡看详情，有 worktree 的卡可打开调度会话。
         </p>
       </div>
     </aside>
   );
 }
 
-const EXEC_LABEL: Record<string, string> = {
-  running: "执行中",
-  review: "复审中",
-  done: "完成",
-  failed: "失败",
-  blocked: "阻塞",
-  cancelled: "已取消",
-  ready: "待执行",
-};
-const EXEC_DOT: Record<string, string> = {
-  running: "bg-sky-500",
-  review: "bg-violet-500",
-  failed: "bg-rose-500",
-  blocked: "bg-amber-500",
-  done: "bg-emerald-500",
+function projectHit(project: ProjectEntry, needle: string): boolean {
+  return `${project.name} ${project.path}`.toLowerCase().includes(needle);
+}
+
+function taskText(project: ProjectEntry, task: Task): string {
+  return `${project.name} ${task.title} ${task.branch ?? ""} ${task.worktree_path ?? ""}`.toLowerCase();
+}
+
+function TaskCardItem({
+  project,
+  task,
+  active,
+  onOpenTask,
+  onOpenWorkspace,
+}: {
+  project: ProjectEntry;
+  task: Task;
+  active: boolean;
+  onOpenTask: (project: ProjectEntry, taskId: string) => void;
+  onOpenWorkspace: (project: ProjectEntry, task: Task) => void;
+}) {
+  const meta = STATUS_META[task.status];
+  return (
+    <li>
+      <div
+        className={cn(
+          "group flex items-center gap-2 rounded-[8px] border px-2 py-2 transition-colors",
+          active
+            ? "border-[color:var(--color-accent)]/50 bg-[color:var(--color-hover)]"
+            : "border-[color:var(--color-edge)] bg-[color:var(--color-panel)] hover:bg-[color:var(--color-hover)]",
+        )}
+      >
+        {/* 左侧任务图标 */}
+        <span className="shrink-0 text-[color:var(--color-muted)]">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <rect x="4" y="4" width="16" height="16" rx="2.5" />
+            <path d="M8 9h8M8 13h5" />
+          </svg>
+        </span>
+        <button
+          type="button"
+          onClick={() => onOpenTask(project, task.id)}
+          aria-label={`打开任务 ${task.title}`}
+          title={task.title}
+          className="min-w-0 flex-1 text-left"
+        >
+          <span className="flex items-center gap-1.5">
+            <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[color:var(--color-ink)]">
+              {task.title}
+            </span>
+            {active && <span className="size-1.5 shrink-0 rounded-full bg-[color:var(--color-accent)]" aria-label="当前工作区" />}
+          </span>
+          <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
+            {task.worktree_path ? (
+              task.branch ? (
+                <span className="min-w-0 truncate font-mono text-[11px] text-[color:var(--color-faint)]" title={task.branch}>
+                  {task.branch}
+                </span>
+              ) : (
+                <span className="truncate text-[11px] text-[color:var(--color-faint)]">worktree</span>
+              )
+            ) : (
+              <span className="truncate text-[11px] text-[color:var(--color-faint)]">未建工作区</span>
+            )}
+          </span>
+        </button>
+        {task.worktree_path && (
+          <button
+            type="button"
+            onClick={() => onOpenWorkspace(project, task)}
+            aria-label={`打开 ${task.title} 的工作区会话`}
+            title="打开工作区会话"
+            className="grid size-6 shrink-0 place-items-center rounded-[4px] text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-panel)] hover:text-[color:var(--color-ink)]"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+            </svg>
+          </button>
+        )}
+        {/* 最右侧：运行 / 流程状态图标 */}
+        <span
+          role="img"
+          aria-label={`状态：${meta.label}`}
+          title={meta.label}
+          className="shrink-0"
+        >
+          <StatusIcon status={task.status} />
+        </span>
+      </div>
+    </li>
+  );
+}
+
+const STATUS_COLOR: Record<Task["status"], string> = {
+  running: "text-[color:var(--color-accent)]",
+  review: "text-violet-400",
+  failed: "text-rose-500",
+  blocked: "text-amber-500",
+  done: "text-emerald-600",
+  ready: "text-slate-400",
+  cancelled: "text-slate-400",
 };
 
-/** 执行会话已由 App 按项目传入，这里原样返回。 */
-function execSessionsFilter(sessions: ExecSession[], _project: ProjectEntry): ExecSession[] {
-  return sessions;
+/**
+ * 文件夹状态图标：按任务数量层叠显示（最多 3 个，异常优先，其余 +N）。
+ * 已完成、待派发等状态也参与层叠，避免多个任务只剩一个图标。
+ */
+function FolderStatusIcons({ tasks, size = 18 }: { tasks: Task[]; size?: number }) {
+  const sorted = [...tasks].sort(
+    (left, right) => STACK_PRIORITY[left.status] - STACK_PRIORITY[right.status],
+  );
+  const shown = sorted.slice(0, 3);
+  const more = sorted.length - shown.length;
+  // 同一状态合并成一个标签，多于 1 个时带数量
+  const counts = new Map<Task["status"], number>();
+  for (const task of sorted) counts.set(task.status, (counts.get(task.status) ?? 0) + 1);
+  const parts = [...counts.entries()].map(([status, count]) =>
+    count > 1 ? `${STATUS_META[status].label} ${count}` : STATUS_META[status].label,
+  );
+  const label = parts.length === 0 ? "空闲" : parts.join("、");
+
+  return (
+    <span
+      role="img"
+      aria-label={`文件夹状态：${label}`}
+      title={`文件夹状态：${label}`}
+      className="flex shrink-0 items-center"
+    >
+      {shown.length === 0 ? (
+        <StatusIcon status="ready" size={size} />
+      ) : (
+        shown.map((task, index) => (
+          <span
+            key={task.id}
+            className={cn(
+              "flex rounded-full bg-[color:var(--color-panel-2)] shadow-[0_0_0_2px_var(--color-panel-2)]",
+              index > 0 && "-ml-1.5",
+            )}
+          >
+            <StatusIcon status={task.status} size={size} />
+          </span>
+        ))
+      )}
+      {more > 0 && (
+        <span className="ml-1 rounded-full border border-[color:var(--color-edge)] px-1 text-[10px] leading-4 text-[color:var(--color-faint)]">
+          +{more}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** 混合风格：运行 / 复审用圆环，失败、卡住、完成用实心徽章。 */
+function StatusIcon({ status, size = 18 }: { status: Task["status"]; size?: number }) {
+  const solid = status === "failed" || status === "blocked" || status === "done";
+  const idle = !solid && status !== "running" && status !== "review";
+  return (
+    <svg width={size} height={size} viewBox="0 0 20 20" aria-hidden className={cn("shrink-0", STATUS_COLOR[status])}>
+      {solid ? (
+        <>
+          <circle cx="10" cy="10" r="8" fill="currentColor" />
+          {status === "done" ? (
+            <path
+              d="m6.4 10.4 2.3 2.2 4.9-5"
+              fill="none"
+              stroke="var(--color-panel-2)"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ) : status === "failed" ? (
+            <>
+              <path d="M10 5.8v5" stroke="var(--color-panel-2)" strokeWidth="2" strokeLinecap="round" />
+              <circle cx="10" cy="14" r="1.2" fill="var(--color-panel-2)" />
+            </>
+          ) : (
+            <path d="M8 6.4v7.2M12 6.4v7.2" stroke="var(--color-panel-2)" strokeWidth="2" strokeLinecap="round" />
+          )}
+        </>
+      ) : idle ? (
+        <>
+          <circle
+            cx="10"
+            cy="10"
+            r="7"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeDasharray="2.6 3.2"
+            strokeLinecap="round"
+          />
+          <circle cx="10" cy="10" r="1.5" fill="currentColor" />
+        </>
+      ) : (
+        <>
+          <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeOpacity="0.3" strokeWidth="2" />
+          {status === "running" ? (
+            <>
+              <circle
+                cx="10"
+                cy="10"
+                r="7"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeDasharray="30 14"
+                transform="rotate(-90 10 10)"
+              />
+              <circle cx="10" cy="10" r="2" fill="currentColor" />
+            </>
+          ) : (
+            <>
+              <path
+                d="M5.9 10c1.1-1.7 2.5-2.6 4.1-2.6s3 .9 4.1 2.6c-1.1 1.7-2.5 2.6-4.1 2.6S7 11.7 5.9 10Z"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinejoin="round"
+              />
+              <circle cx="10" cy="10" r="1.2" fill="currentColor" />
+            </>
+          )}
+        </>
+      )}
+    </svg>
+  );
 }

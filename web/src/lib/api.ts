@@ -75,6 +75,8 @@ export interface Task {
   template_version?: string | null;
   base_commit?: string | null;
   commit_sha?: string | null;
+  worktree_path?: string | null;
+  branch?: string | null;
   created_at?: string;
   updated_at?: string;
   last_summary?: string | null;
@@ -486,6 +488,69 @@ export function useTaskDiff(
   return { data, loading, error, refresh };
 }
 
+export interface ReportEvidence {
+  command: string;
+  exit_code: number | null;
+  output_digest: string;
+}
+
+export interface TaskReport {
+  task_id: string;
+  attempt_no: number | null;
+  available: boolean;
+  status: string | null;
+  summary: string;
+  evidence: ReportEvidence[];
+  files_changed: string[];
+  blockers: string[];
+  error: string | null;
+}
+
+/** 某次尝试的 report.json；复审页签用它展示验收标准的自动证据。 */
+export function useTaskReport(
+  project: ProjectEntry | null,
+  taskId: string | null,
+  attemptNo: number | null,
+  enabled = true,
+) {
+  const [data, setData] = useState<TaskReport | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {
+    if (!project || !taskId || !enabled) return;
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    const params = new URLSearchParams({ project: project.data_dir });
+    if (attemptNo !== null) params.set("attempt", String(attemptNo));
+    fetch(`/api/tasks/${encodeURIComponent(taskId)}/report?${params.toString()}`)
+      .then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.detail || payload.error || `HTTP ${response.status}`);
+        return payload as TaskReport;
+      })
+      .then((payload) => {
+        if (alive) setData(payload);
+      })
+      .catch((exc: Error) => {
+        if (alive) {
+          setError(exc.message);
+          setData(null);
+        }
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [project?.data_dir, taskId, attemptNo, enabled, refreshKey]);
+
+  return { data, loading, error, refresh: () => setRefreshKey((value) => value + 1) };
+}
+
 /** 一次性拉某张卡的详情（不触发 loading 抖动），供侧栏「执行会话」按任务聚合 session。 */
 export type TaskDetailPayload = { task: Task & { attempts: Attempt[] }; pipeline: TaskPipeline | null };
 
@@ -744,4 +809,86 @@ export function useTaskLive(
   const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
 
   return { snapshot, state, refresh };
+}
+
+/** 现实中的待办：与任务卡分表，不参与 daemon 调度。 */
+export interface Todo {
+  id: string;
+  title: string;
+  done: boolean;
+  source: "user" | "ai" | string;
+  note?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function fetchTodos(dataDir: string): Promise<Todo[]> {
+  const response = await fetch(`/api/todos?project=${encodeURIComponent(dataDir)}`);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const payload = (await response.json()) as { todos?: Todo[] };
+  return payload.todos ?? [];
+}
+
+export async function createTodo(dataDir: string, title: string): Promise<Todo> {
+  const response = await fetch("/api/todos", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ project: dataDir, title }),
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.detail || payload.error || `HTTP ${response.status}`);
+  return payload.todo as Todo;
+}
+
+export async function todoAction(
+  dataDir: string,
+  todoId: string,
+  action: "toggle" | "delete",
+): Promise<void> {
+  const response = await fetch(`/api/todos/${encodeURIComponent(todoId)}/actions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ project: dataDir, action }),
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail || payload.error || `HTTP ${response.status}`);
+  }
+}
+
+/**
+ * 待办列表：项目切换时重新拉，增删改后手动 reload。
+ * 待办属于本机项目库，多个页面同时改时靠 `bitlink:todos` 事件同步。
+ */
+export function useTodos(project: ProjectEntry | null) {
+  const dataDir = project?.data_dir ?? "";
+  const [todos, setTodos] = useState<Todo[]>([]);
+  const [error, setError] = useState("");
+
+  const reload = useCallback(async () => {
+    if (!dataDir) {
+      setTodos([]);
+      return;
+    }
+    try {
+      setTodos(await fetchTodos(dataDir));
+      setError("");
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "待办加载失败");
+    }
+  }, [dataDir]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  useEffect(() => {
+    const bump = () => {
+      void reload();
+    };
+    window.addEventListener("bitlink:todos", bump);
+    return () => window.removeEventListener("bitlink:todos", bump);
+  }, [reload]);
+
+  return { todos, error, reload };
 }

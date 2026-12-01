@@ -19,11 +19,21 @@ function readSnoozed(): string[] {
   }
 }
 
+/** 供顶栏角标等处读取「已压下去」的卡，避免把稍后的卡算进未读。 */
+export function readSnoozedIds(): string[] {
+  return readSnoozed();
+}
+
 function writeSnoozed(ids: string[]) {
   try {
     window.localStorage.setItem(SNOOZE_KEY, JSON.stringify(ids));
   } catch {
     // 隐私模式下会抛，忽略即可
+  }
+  try {
+    window.dispatchEvent(new Event("bitlink:snoozed"));
+  } catch {
+    /* ignore */
   }
 }
 

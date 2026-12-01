@@ -224,6 +224,15 @@ input:focus-visible,
   }
 }
 
+/* 可滚动但不显示滚动条：侧栏工作区等常驻列表需要更干净的边缘 */
+.bl-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.bl-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* 等待行点阵：accent 色三点弹跳压扁（STYLE.md「Waiting line」） */
 .bl-dots {
   display: inline-flex;

@@ -12,9 +12,13 @@ from bitlink import dashboard as dashboard_module
 from bitlink import chat as chat_module
 from bitlink import config as config_module
 from bitlink import db as db_module
+from bitlink import gitinfo as gitinfo_module
+from bitlink import gitops as gitops_module
 from bitlink import hub as hub_module
 from bitlink import live as live_module
+from bitlink import mcp as mcp_module
 from bitlink import pipeline as pipeline_module
+from bitlink import report as report_module
 from bitlink import router as router_module
 from bitlink import sessions as sessions_module
 
@@ -79,6 +83,15 @@ def _json_bytes(payload):
     return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
 
+def _todo_payload(todo):
+    """SQLite 里 done 存 0/1，出参统一成布尔，前端不用猜。"""
+    if not todo:
+        return None
+    payload = dict(todo)
+    payload["done"] = bool(payload.get("done"))
+    return payload
+
+
 def _is_loopback(address):
     """回环地址判定：只有同机客户端才允许不带 token 写。"""
     if not address:
@@ -90,6 +103,27 @@ def _is_loopback(address):
     if host.startswith("::ffff:"):
         host = host[len("::ffff:") :]
     return host.startswith("127.")
+
+
+def _normalized_path(path):
+    return os.path.normcase(os.path.realpath(os.path.abspath(path)))
+
+
+def _cwd_allowed(project, cwd):
+    """对话 cwd 只允许项目仓库本身或它的 worktree，避免变成任意目录执行器。"""
+    try:
+        target = _normalized_path(cwd)
+    except OSError:
+        return False
+    roots = [project["path"], os.path.join(project["data_dir"], "worktrees")]
+    for root in roots:
+        try:
+            allowed = _normalized_path(root)
+        except OSError:
+            continue
+        if target == allowed or target.startswith(allowed + os.sep):
+            return True
+    return False
 
 
 def make_handler(store, watcher=None, web_root=None, auth_token=None):
@@ -169,14 +203,32 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 )
             if path == "/api/board":
                 return self._send(200, self._board_snapshot())
+            if path == "/api/todos":
+                return self._todos()
+            if path == "/api/mcp":
+                return self._send(200, mcp_module.snapshot())
             if path == "/api/sessions":
                 return self._send(200, sessions_module.snapshot(store))
             if path == "/api/events":
                 return self._stream_events()
+            if path == "/api/git":
+                return self._send_git_status()
+            if path == "/api/git/diff":
+                return self._send_git_diff()
+            if path == "/api/git/log":
+                return self._send_git_log()
+            if path == "/api/git/commit/diff":
+                return self._send_git_commit_diff()
+            if path == "/api/git/commit":
+                return self._send_git_commit()
+            if path.startswith("/api/tasks/") and path.endswith("/logs"):
+                return self._send_task_logs(path[len("/api/tasks/") : -len("/logs")])
             if path.startswith("/api/tasks/") and path.endswith("/events"):
                 return self._send_task_events(path[len("/api/tasks/") : -len("/events")])
             if path.startswith("/api/tasks/") and path.endswith("/diff"):
                 return self._send_task_diff(path[len("/api/tasks/") : -len("/diff")])
+            if path.startswith("/api/tasks/") and path.endswith("/report"):
+                return self._send_task_report(path[len("/api/tasks/") : -len("/report")])
             if path.startswith("/api/tasks/") and path.endswith("/live"):
                 return self._send_task_live(path[len("/api/tasks/") : -len("/live")])
             if path.startswith("/api/tasks/"):
@@ -191,6 +243,85 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
             if snapshot.get("generated_at") is None:
                 snapshot = live_module.board_snapshot()
             return snapshot
+
+        # --- todos ------------------------------------------------------
+
+        def _todos(self):
+            query = self.path.split("?", 1)[1] if "?" in self.path else ""
+            params = parse_qs(query)
+            project = self._find_project((params.get("project") or [""])[0])
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project 参数"})
+            try:
+                conn = db_module.connect(project["data_dir"])
+            except Exception:  # noqa: BLE001
+                return self._send_internal_error()
+            try:
+                db_module.migrate(conn)
+                todos = db_module.Repository(conn).list_todos()
+            finally:
+                conn.close()
+            return self._send(200, {"todos": [_todo_payload(item) for item in todos]})
+
+        def _create_todo(self):
+            allowed, reason = self._write_allowed()
+            if not allowed:
+                return self._send(403, {"error": "write.forbidden", "detail": reason})
+            try:
+                payload = self._read_body()
+            except ValueError as exc:
+                return self._send(400, {"error": str(exc)})
+            title = (payload.get("title") or "").strip()
+            if not title:
+                return self._send(400, {"error": "todos.title_required", "detail": "title 不能为空"})
+            if len(title) > 200:
+                return self._send(400, {"error": "todos.title_too_long", "detail": "title 最多 200 字"})
+            source = payload.get("source") if payload.get("source") in ("user", "ai") else "user"
+            project = self._find_project(payload.get("project") or "")
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project"})
+            try:
+                conn = db_module.connect(project["data_dir"])
+            except Exception:  # noqa: BLE001
+                return self._send_internal_error()
+            try:
+                db_module.migrate(conn)
+                todo = db_module.Repository(conn).create_todo(title, source=source)
+            finally:
+                conn.close()
+            return self._send(201, {"todo": _todo_payload(todo)})
+
+        def _todo_action(self, todo_id):
+            allowed, reason = self._write_allowed()
+            if not allowed:
+                return self._send(403, {"error": "write.forbidden", "detail": reason})
+            try:
+                payload = self._read_body()
+            except ValueError as exc:
+                return self._send(400, {"error": str(exc)})
+            action = payload.get("action")
+            if action not in ("toggle", "delete"):
+                return self._send(400, {"error": "action.invalid", "detail": "action 只能是 toggle 或 delete"})
+            project = self._find_project(payload.get("project") or "")
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project"})
+            try:
+                conn = db_module.connect(project["data_dir"])
+            except Exception:  # noqa: BLE001
+                return self._send_internal_error()
+            try:
+                db_module.migrate(conn)
+                repo = db_module.Repository(conn)
+                todo = repo.get_todo(todo_id)
+                if todo is None:
+                    return self._send(404, {"error": "todos.not_found"})
+                if action == "delete":
+                    repo.delete_todo(todo_id)
+                    return self._send(200, {"deleted": True})
+                todo = repo.update_todo(todo_id, done=not bool(todo["done"]))
+            finally:
+                conn.close()
+            return self._send(200, {"todo": _todo_payload(todo)})
 
         def _send_task_detail(self, task_id):
             query = self.path.split("?", 1)[1] if "?" in self.path else ""
@@ -211,6 +342,81 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
             if detail is None:
                 return self._send(404, {"error": "tasks.not_found"})
             return self._send(200, {"project": project, "task": detail, "pipeline": pipeline})
+
+        def _send_task_report(self, task_id):
+            """某次尝试的执行报告：复审工作台用 evidence 做验收标准的自动证据。"""
+            query = self.path.split("?", 1)[1] if "?" in self.path else ""
+            params = parse_qs(query)
+            wanted = (params.get("project") or [""])[0]
+            project = self._find_project(wanted)
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project 参数"})
+            try:
+                conn = live_module._open_readonly(project["data_dir"])
+            except Exception:  # noqa: BLE001
+                return self._send_internal_error()
+            try:
+                detail = dashboard_module.task_detail(conn, task_id)
+            finally:
+                conn.close()
+            if detail is None:
+                return self._send(404, {"error": "tasks.not_found"})
+
+            raw_attempt = (params.get("attempt") or [""])[0]
+            attempts = detail.get("attempts") or []
+            if raw_attempt:
+                try:
+                    attempt_no = int(raw_attempt)
+                except ValueError:
+                    return self._send(400, {"error": "attempt.invalid", "detail": "attempt 必须是整数"})
+            else:
+                attempt_no = max((int(item["attempt_no"]) for item in attempts), default=None)
+            attempt = next(
+                (item for item in attempts if int(item["attempt_no"]) == attempt_no), None
+            )
+            base = {
+                "task_id": task_id,
+                "attempt_no": attempt_no,
+                "available": False,
+                "status": None,
+                "summary": "",
+                "evidence": [],
+                "files_changed": [],
+                "blockers": [],
+                "error": None,
+            }
+            if attempt_no is None:
+                base["error"] = "attempt_missing"
+                return self._send(200, base)
+            report_path = (attempt or {}).get("report_path") or os.path.join(
+                project["data_dir"], "attempts", task_id, str(attempt_no), "report.json"
+            )
+            if not os.path.isfile(report_path):
+                base["error"] = "report_missing"
+                return self._send(200, base)
+            try:
+                if os.path.getsize(report_path) > MAX_DIFF_BYTES:
+                    base["error"] = "report_too_large"
+                    return self._send(200, base)
+            except OSError:
+                base["error"] = "report_invalid"
+                return self._send(200, base)
+            payload, error = report_module.load_report(report_path, persist=False)
+            if payload is None:
+                base["error"] = error or "report_invalid"
+                return self._send(200, base)
+            return self._send(
+                200,
+                {
+                    **base,
+                    "available": True,
+                    "status": payload.get("status"),
+                    "summary": payload.get("summary") or "",
+                    "evidence": payload.get("evidence") or [],
+                    "files_changed": payload.get("files_changed") or [],
+                    "blockers": payload.get("blockers") or [],
+                },
+            )
 
         def _send_task_live(self, task_id):
             """详情页轮询用：任务、状态事件、流水线与执行日志一次取齐。
@@ -336,6 +542,233 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                     "commit_sha": detail.get("commit_sha"),
                     "worktree_path": detail.get("worktree_path"),
                     "generated_at": live_module._now(),
+                },
+            )
+
+        def _git_target(self, params, project):
+            """只允许项目根目录和该项目已登记的 worktree，避免读项目外的仓库。"""
+            raw = (params.get("path") or [""])[0]
+            target = os.path.realpath(os.path.abspath(raw or project["path"]))
+
+            def normalize(value):
+                return os.path.normcase(os.path.realpath(os.path.abspath(value)))
+
+            allowed = {normalize(project["path"])}
+            try:
+                conn = live_module._open_readonly(project["data_dir"])
+            except Exception:  # noqa: BLE001 - 库打不开时至少允许项目根目录
+                conn = None
+            if conn is not None:
+                try:
+                    for row in conn.execute(
+                        "SELECT worktree_path FROM tasks WHERE worktree_path IS NOT NULL AND worktree_path <> ''"
+                    ):
+                        allowed.add(normalize(row[0]))
+                finally:
+                    conn.close()
+            if normalize(target) not in allowed:
+                return None
+            return target
+
+        def _send_git_status(self):
+            query = self.path.split("?", 1)[1] if "?" in self.path else ""
+            params = parse_qs(query)
+            project = self._find_project((params.get("project") or [""])[0])
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project 参数"})
+            target = self._git_target(params, project)
+            if target is None:
+                return self._send(403, {"error": "git.path_forbidden", "detail": "只能读取项目或其 worktree"})
+            try:
+                payload = gitinfo_module.status(target)
+            except gitinfo_module.GitInfoError as exc:
+                return self._send(400, {"error": exc.reason, "detail": str(exc)})
+            return self._send(200, payload)
+
+        def _send_git_diff(self):
+            query = self.path.split("?", 1)[1] if "?" in self.path else ""
+            params = parse_qs(query)
+            project = self._find_project((params.get("project") or [""])[0])
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project 参数"})
+            target = self._git_target(params, project)
+            if target is None:
+                return self._send(403, {"error": "git.path_forbidden", "detail": "只能读取项目或其 worktree"})
+            file_name = (params.get("file") or [""])[0]
+            if not file_name:
+                return self._send(400, {"error": "file.required", "detail": "缺少 file 参数"})
+            raw_staged = (params.get("staged") or [""])[0].lower()
+            staged = None
+            if raw_staged in ("1", "true", "yes"):
+                staged = True
+            elif raw_staged in ("0", "false", "no"):
+                staged = False
+            try:
+                payload = gitinfo_module.file_diff(target, file_name, staged=staged)
+            except gitinfo_module.GitInfoError as exc:
+                return self._send(400, {"error": exc.reason, "detail": str(exc)})
+            return self._send(200, payload)
+
+        def _send_git_log(self):
+            query = self.path.split("?", 1)[1] if "?" in self.path else ""
+            params = parse_qs(query)
+            project = self._find_project((params.get("project") or [""])[0])
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project 参数"})
+            target = self._git_target(params, project)
+            if target is None:
+                return self._send(403, {"error": "git.path_forbidden", "detail": "只能读取项目或其 worktree"})
+            try:
+                limit = int((params.get("limit") or ["80"])[0])
+            except ValueError:
+                return self._send(400, {"error": "limit.invalid", "detail": "limit 必须是整数"})
+            all_branches = (params.get("all") or [""])[0].lower() in ("1", "true", "yes")
+            try:
+                payload = gitinfo_module.graph(target, limit=limit, all_branches=all_branches)
+            except gitinfo_module.GitInfoError as exc:
+                return self._send(400, {"error": exc.reason, "detail": str(exc)})
+            return self._send(200, payload)
+
+        def _send_git_commit(self):
+            query = self.path.split("?", 1)[1] if "?" in self.path else ""
+            params = parse_qs(query)
+            project = self._find_project((params.get("project") or [""])[0])
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project 参数"})
+            target = self._git_target(params, project)
+            if target is None:
+                return self._send(403, {"error": "git.path_forbidden", "detail": "只能读取项目或其 worktree"})
+            sha = (params.get("sha") or [""])[0]
+            if not sha:
+                return self._send(400, {"error": "sha.required", "detail": "缺少 sha 参数"})
+            try:
+                payload = gitinfo_module.commit_detail(target, sha)
+            except gitinfo_module.GitInfoError as exc:
+                code = 404 if exc.reason == "sha_not_found" else 400
+                return self._send(code, {"error": exc.reason, "detail": str(exc)})
+            return self._send(200, payload)
+
+        def _send_git_commit_diff(self):
+            query = self.path.split("?", 1)[1] if "?" in self.path else ""
+            params = parse_qs(query)
+            project = self._find_project((params.get("project") or [""])[0])
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project 参数"})
+            target = self._git_target(params, project)
+            if target is None:
+                return self._send(403, {"error": "git.path_forbidden", "detail": "只能读取项目或其 worktree"})
+            sha = (params.get("sha") or [""])[0]
+            if not sha:
+                return self._send(400, {"error": "sha.required", "detail": "缺少 sha 参数"})
+            file_name = (params.get("file") or [""])[0]
+            if not file_name:
+                return self._send(400, {"error": "file.required", "detail": "缺少 file 参数"})
+            try:
+                payload = gitinfo_module.commit_file_diff(target, sha, file_name)
+            except gitinfo_module.GitInfoError as exc:
+                code = 404 if exc.reason == "sha_not_found" else 400
+                return self._send(code, {"error": exc.reason, "detail": str(exc)})
+            return self._send(200, payload)
+
+        def _git_action(self):
+            allowed, reason = self._write_allowed()
+            if not allowed:
+                return self._send(403, {"error": "write.forbidden", "detail": reason})
+            try:
+                payload = self._read_body()
+            except ValueError as exc:
+                return self._send(400, {"error": str(exc)})
+            project = self._find_project(payload.get("project") or "")
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project"})
+            target = self._git_target({"path": [payload.get("path") or ""]}, project)
+            if target is None:
+                return self._send(403, {"error": "git.path_forbidden", "detail": "只能操作项目或其 worktree"})
+            action = payload.get("action")
+            try:
+                result = gitops_module.run_action(target, action, payload)
+            except gitops_module.GitActionError as exc:
+                return self._send(exc.code, {"error": exc.reason, "detail": str(exc)})
+            except gitinfo_module.GitInfoError as exc:
+                return self._send(400, {"error": exc.reason, "detail": str(exc)})
+            return self._send(200, result)
+
+        def _send_task_logs(self, task_id):
+            """执行 / 复审会话的日志尾部：右侧 Terminal 面板按拍轮询。"""
+            query = self.path.split("?", 1)[1] if "?" in self.path else ""
+            params = parse_qs(query)
+            project = self._find_project((params.get("project") or [""])[0])
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project 参数"})
+            stream = (params.get("stream") or ["exec"])[0]
+            if stream not in ("exec", "review"):
+                return self._send(400, {"error": "stream.invalid", "detail": "stream 只能是 exec 或 review"})
+            try:
+                limit = int((params.get("limit") or ["120"])[0])
+            except ValueError:
+                return self._send(400, {"error": "limit.invalid", "detail": "limit 必须是整数"})
+            limit = max(20, min(limit, 500))
+            try:
+                conn = live_module._open_readonly(project["data_dir"])
+            except Exception:  # noqa: BLE001
+                return self._send_internal_error()
+            try:
+                detail = dashboard_module.task_detail(conn, task_id)
+            finally:
+                conn.close()
+            if detail is None:
+                return self._send(404, {"error": "tasks.not_found"})
+
+            raw_attempt = (params.get("attempt") or [""])[0]
+            attempts = detail.get("attempts") or []
+            if raw_attempt:
+                try:
+                    attempt_no = int(raw_attempt)
+                except ValueError:
+                    return self._send(400, {"error": "attempt.invalid", "detail": "attempt 必须是整数"})
+            else:
+                attempt_no = max((int(item["attempt_no"]) for item in attempts), default=None)
+            attempt = next(
+                (item for item in attempts if int(item["attempt_no"]) == attempt_no), None
+            )
+            attempt_dir = os.path.join(
+                project["data_dir"], "attempts", task_id, str(attempt_no)
+            )
+            if stream == "exec":
+                log_path = (attempt or {}).get("exec_jsonl_path") or os.path.join(
+                    attempt_dir, "events.jsonl"
+                )
+            else:
+                log_path = (attempt or {}).get("review_jsonl_path") or os.path.join(
+                    attempt_dir, "review.jsonl"
+                )
+            log = pipeline_module.read_log(log_path)
+            if log is None:
+                return self._send(
+                    200,
+                    {
+                        "task_id": task_id,
+                        "attempt_no": attempt_no,
+                        "stream": stream,
+                        "available": False,
+                        "entries": [],
+                        "truncated": False,
+                        "updated_at": None,
+                    },
+                )
+            entries = log["entries"][-limit:]
+            return self._send(
+                200,
+                {
+                    "task_id": task_id,
+                    "attempt_no": attempt_no,
+                    "stream": stream,
+                    "available": True,
+                    "entries": entries,
+                    "truncated": bool(log.get("truncated")) or len(log["entries"]) > limit,
+                    "updated_at": log.get("updated_at"),
+                    "size": log.get("size"),
+                    "counts": log.get("counts") or {},
                 },
             )
 
@@ -478,9 +911,16 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
             project = self._find_project(payload.get("project") or "")
             if project is None:
                 return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project"})
-            cwd = project["path"]
+            cwd = payload.get("cwd") or project["path"]
+            if not isinstance(cwd, str) or not cwd.strip() or not os.path.isdir(cwd):
+                return self._send(400, {"error": "cwd.invalid", "detail": "cwd 必须是存在的目录"})
+            if not _cwd_allowed(project, cwd):
+                return self._send(
+                    400,
+                    {"error": "cwd.forbidden", "detail": "cwd 只能是项目仓库或其 worktree"},
+                )
             try:
-                config = config_module.load_config(cwd)
+                config = config_module.load_config(project["path"])
             except Exception:  # noqa: BLE001 - 配置读不到就用默认（chat 段一定有默认值）
                 config = dict(config_module.DEFAULTS)
             mode = payload.get("mode") or "chat"
@@ -616,7 +1056,15 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
             project = self._find_project(payload.get("project") or "")
             if project is None:
                 return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project"})
-            if not chat_module.stop_turn(project["path"], turn_id):
+            cwd = payload.get("cwd") or project["path"]
+            if not isinstance(cwd, str) or not cwd.strip() or not os.path.isdir(cwd):
+                return self._send(400, {"error": "cwd.invalid", "detail": "cwd 必须是存在的目录"})
+            if not _cwd_allowed(project, cwd):
+                return self._send(
+                    400,
+                    {"error": "cwd.forbidden", "detail": "cwd 只能是项目仓库或其 worktree"},
+                )
+            if not chat_module.stop_turn(cwd, turn_id):
                 return self._send(404, {"error": "chat.not_active", "detail": "这轮对话已经结束或不存在"})
             return self._send(200, {"status": "stopping", "turn_id": turn_id})
 
@@ -662,12 +1110,19 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
             if path.startswith("/api/tasks/") and path.endswith("/actions"):
                 task_id = path[len("/api/tasks/") : -len("/actions")]
                 return self._task_action(task_id)
+            if path.startswith("/api/todos/") and path.endswith("/actions"):
+                todo_id = path[len("/api/todos/") : -len("/actions")]
+                return self._todo_action(todo_id)
+            if path == "/api/todos":
+                return self._create_todo()
             if path == "/api/chat":
                 return self._chat()
             if path == "/api/chat/stop":
                 return self._chat_stop()
             if path == "/api/chat/upload":
                 return self._chat_upload()
+            if path == "/api/git/action":
+                return self._git_action()
             if path != "/say":
                 return self._send(404, {"error": "not_found"})
             try:

@@ -19,10 +19,12 @@ export function ActionBar({
   project,
   task,
   onChanged,
+  suggestedReason = "",
 }: {
   project: Parameters<typeof useTaskAction>[0];
   task: Task;
   onChanged: () => void;
+  suggestedReason?: string;
 }) {
   const { run, pending, error, done } = useTaskAction(project, task.id);
   const [rejecting, setRejecting] = useState(false);
@@ -73,7 +75,11 @@ export function ActionBar({
                 key={action}
                 variant="default"
                 disabled={pending !== null}
-                onClick={() => setRejecting((value) => !value)}
+                onClick={() => {
+                  const next = !rejecting;
+                  setRejecting(next);
+                  if (next && !reason.trim() && suggestedReason) setReason(suggestedReason);
+                }}
               >
                 {LABELS.reject}
               </Button>

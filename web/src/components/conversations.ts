@@ -4,6 +4,10 @@ export interface ConversationMeta {
   title: string;
   createdAt: number;
   lastUsedAt: number;
+  /** 置顶：排在非置顶会话之前（默认会话始终第一）。 */
+  pinned?: boolean;
+  /** 归档：从常规列表收起，仍可打开、重命名或移出归档。 */
+  archived?: boolean;
 }
 
 const CONVS_PREFIX = "bitlink.convs.v1:";
@@ -20,6 +24,15 @@ function activeKey(project: { data_dir: string } | null) {
 /** 默认会话 id 用空串，兼容改造前按项目单会话存的旧记录。 */
 const DEFAULT_CONV: ConversationMeta = { id: "", title: "默认会话", createdAt: 0, lastUsedAt: 0 };
 
+/**
+ * 会话列表顺序：默认会话 → 置顶（最近使用优先）→ 其余（最近使用优先）。
+ * 归档只影响展示分段，不改变这里的排序，移出归档后就回到原位置。
+ */
+export function orderConversations(list: ConversationMeta[]): ConversationMeta[] {
+  const rank = (conv: ConversationMeta) => (conv.id === "" ? 0 : conv.pinned ? 1 : 2);
+  return [...list].sort((a, b) => rank(a) - rank(b) || b.lastUsedAt - a.lastUsedAt);
+}
+
 export function loadConversations(project: { data_dir: string } | null): {
   list: ConversationMeta[];
   active: string;
@@ -32,9 +45,12 @@ export function loadConversations(project: { data_dir: string } | null): {
     if (raw) {
       const parsed = JSON.parse(raw) as { list?: ConversationMeta[]; active?: string };
       if (Array.isArray(parsed.list)) {
-        stored = parsed.list.filter(
-          (c): c is ConversationMeta => Boolean(c && typeof c.id === "string" && typeof c.title === "string"),
-        );
+        stored = parsed.list
+          .filter(
+            (c): c is ConversationMeta => Boolean(c && typeof c.id === "string" && typeof c.title === "string"),
+          )
+          // 旧记录没有这两个字段，统一归一成布尔值，避免 undefined 在界面上冒充「已归档」
+          .map((c) => ({ ...c, pinned: c.pinned === true, archived: c.archived === true }));
       }
       if (typeof parsed.active === "string") wanted = parsed.active;
     }
@@ -44,13 +60,7 @@ export function loadConversations(project: { data_dir: string } | null): {
     stored = [];
     wanted = "";
   }
-  const list = stored.some((c) => c.id === "") ? stored : [DEFAULT_CONV, ...stored];
-  // 默认会话永远排在最前，其余按最近使用倒序
-  list.sort((a, b) => {
-    if (a.id === "") return -1;
-    if (b.id === "") return 1;
-    return b.lastUsedAt - a.lastUsedAt;
-  });
+  const list = orderConversations(stored.some((c) => c.id === "") ? stored : [DEFAULT_CONV, ...stored]);
   return { list, active: list.some((c) => c.id === wanted) ? wanted : (list[0]?.id ?? "") };
 }
 

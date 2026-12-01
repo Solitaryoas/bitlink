@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sqlite3
+import subprocess
 import tempfile
 import threading
 import time
@@ -283,6 +284,39 @@ class ServerTest(unittest.TestCase):
         self.assertFalse(payload["available"])
         self.assertEqual(payload["diff"], "")
 
+    def test_task_report_reads_evidence_for_review(self):
+        repo, data_dir = self._running_project()
+        report = {
+            "status": "completed",
+            "summary": "测试通过",
+            "evidence": [
+                {"command": "pytest -q", "exit_code": 0, "output_digest": "3 passed"},
+                {"command": "npm run lint", "exit_code": 1, "output_digest": "2 errors"},
+            ],
+            "files_changed": ["a.txt"],
+            "blockers": [],
+        }
+        path = os.path.join(data_dir, "attempts", "r1", "1", "report.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(report, handle, ensure_ascii=False)
+
+        status, payload = self.request(
+            "GET", "/api/tasks/r1/report?project=%s&attempt=1" % quote(repo, safe="")
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["available"])
+        self.assertEqual(payload["status"], "completed")
+        self.assertEqual(payload["summary"], "测试通过")
+        self.assertEqual([item["command"] for item in payload["evidence"]], ["pytest -q", "npm run lint"])
+        self.assertEqual(payload["evidence"][1]["exit_code"], 1)
+
+        status, payload = self.request(
+            "GET", "/api/tasks/r1/report?project=%s&attempt=2" % quote(repo, safe="")
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["available"])
+        self.assertEqual(payload["error"], "report_missing")
+
     def test_task_live_returns_task_events_and_pipeline_together(self):
         repo, _ = self._running_project()
         status, payload = self.request("GET", "/api/tasks/r1/live?project=%s" % quote(repo, safe=""))
@@ -325,6 +359,203 @@ class ServerTest(unittest.TestCase):
         execution = next(item for item in payload["executions"] if item["task_id"] == "r1")
         self.assertEqual(execution["pipeline"]["current"], "exec")
         self.assertNotIn("log", execution["pipeline"]["activity"])
+
+    def test_task_logs_returns_exec_tail_and_review_empty_state(self):
+        repo, _ = self._running_project()
+        status, payload = self.request(
+            "GET", "/api/tasks/r1/logs?project=%s&stream=exec" % quote(repo, safe="")
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["available"])
+        self.assertEqual(payload["attempt_no"], 1)
+        self.assertIn("pnpm test", " ".join(entry["text"] for entry in payload["entries"]))
+
+        status, payload = self.request(
+            "GET", "/api/tasks/r1/logs?project=%s&stream=review" % quote(repo, safe="")
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["available"])
+        self.assertEqual(payload["entries"], [])
+
+        status, payload = self.request(
+            "GET", "/api/tasks/r1/logs?project=%s&stream=nope" % quote(repo, safe="")
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"], "stream.invalid")
+
+    def test_git_endpoints_return_status_and_file_diff(self):
+        repo, _ = self._running_project()
+        git = ["git"]
+        subprocess.run([*git, "init"], cwd=repo, check=True, capture_output=True)
+        subprocess.run([*git, "config", "user.email", "test@example.com"], cwd=repo, check=True, capture_output=True)
+        subprocess.run([*git, "config", "user.name", "Test"], cwd=repo, check=True, capture_output=True)
+        with open(os.path.join(repo, "a.txt"), "w", encoding="utf-8") as handle:
+            handle.write("old\n")
+        subprocess.run([*git, "add", "a.txt"], cwd=repo, check=True, capture_output=True)
+        subprocess.run([*git, "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+        with open(os.path.join(repo, "a.txt"), "w", encoding="utf-8") as handle:
+            handle.write("new\n")
+        with open(os.path.join(repo, "b.txt"), "w", encoding="utf-8") as handle:
+            handle.write("hello\n")
+
+        status, payload = self.request("GET", "/api/git?project=%s" % quote(repo, safe=""))
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["branch"])
+        self.assertTrue(payload["dirty"])
+        changes = {item["path"]: item for item in payload["changes"]}
+        self.assertEqual(set(changes), {"a.txt", "b.txt"})
+        self.assertEqual(changes["a.txt"]["additions"], 1)
+        self.assertEqual(changes["a.txt"]["deletions"], 1)
+        self.assertTrue(changes["a.txt"]["unstaged"])
+        self.assertFalse(changes["a.txt"]["staged"])
+        self.assertTrue(changes["b.txt"]["untracked"])
+        self.assertEqual(payload["commits"][0]["subject"], "init")
+        self.assertFalse(payload["detached"])
+        self.assertIsNone(payload["upstream"])
+        self.assertTrue(payload["worktrees"])
+
+        status, payload = self.request(
+            "GET", "/api/git/diff?project=%s&file=a.txt" % quote(repo, safe="")
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("+new", payload["diff"])
+
+        status, payload = self.request(
+            "GET", "/api/git/diff?project=%s&file=b.txt" % quote(repo, safe="")
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("+hello", payload["diff"])
+
+        outside = tempfile.mkdtemp(prefix="bitlink-outside-")
+        self.addCleanup(shutil.rmtree, outside, True)
+        status, payload = self.request(
+            "GET", "/api/git?project=%s&path=%s" % (quote(repo, safe=""), quote(outside, safe=""))
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["error"], "git.path_forbidden")
+
+    def test_git_log_and_action_endpoints(self):
+        repo, _ = self._running_project()
+        git = ["git"]
+        subprocess.run([*git, "init"], cwd=repo, check=True, capture_output=True)
+        subprocess.run([*git, "config", "user.email", "test@example.com"], cwd=repo, check=True, capture_output=True)
+        subprocess.run([*git, "config", "user.name", "Test"], cwd=repo, check=True, capture_output=True)
+        with open(os.path.join(repo, "a.txt"), "w", encoding="utf-8") as handle:
+            handle.write("a\n")
+        subprocess.run([*git, "add", "a.txt"], cwd=repo, check=True, capture_output=True)
+        subprocess.run([*git, "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+        status, payload = self.request(
+            "GET", "/api/git/log?project=%s" % quote(repo, safe="")
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["commits"][0]["subject"], "init")
+        self.assertEqual(payload["commits"][0]["parents"], [])
+
+        with open(os.path.join(repo, "b.txt"), "w", encoding="utf-8") as handle:
+            handle.write("hello\n")
+        status, payload = self.request(
+            "POST",
+            "/api/git/action",
+            {"project": repo, "action": "stage", "paths": ["b.txt"]},
+        )
+        self.assertEqual(status, 200)
+        changes = {item["path"]: item for item in payload["status"]["changes"]}
+        self.assertTrue(changes["b.txt"]["staged"])
+
+        status, payload = self.request(
+            "GET",
+            "/api/git/diff?project=%s&file=b.txt&staged=1" % quote(repo, safe=""),
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("+hello", payload["diff"])
+
+        status, payload = self.request(
+            "POST",
+            "/api/git/action",
+            {"project": repo, "action": "commit", "message": "feat: add b"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["status"]["commits"][0]["subject"], "feat: add b")
+        self.assertFalse(payload["status"]["dirty"])
+
+        outside = tempfile.mkdtemp(prefix="bitlink-outside-")
+        self.addCleanup(shutil.rmtree, outside, True)
+        status, payload = self.request(
+            "POST",
+            "/api/git/action",
+            {"project": repo, "path": outside, "action": "stage", "paths": ["a.txt"]},
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["error"], "git.path_forbidden")
+
+        status, payload = self.request(
+            "POST", "/api/git/action", {"project": repo, "action": "rm -rf"}
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"], "action.invalid")
+
+    def test_git_commit_endpoints_return_files_and_patch(self):
+        repo, _ = self._running_project()
+        git = ["git"]
+        subprocess.run([*git, "init"], cwd=repo, check=True, capture_output=True)
+        subprocess.run([*git, "config", "user.email", "test@example.com"], cwd=repo, check=True, capture_output=True)
+        subprocess.run([*git, "config", "user.name", "Test"], cwd=repo, check=True, capture_output=True)
+        with open(os.path.join(repo, "a.txt"), "w", encoding="utf-8") as handle:
+            handle.write("old\n")
+        subprocess.run([*git, "add", "a.txt"], cwd=repo, check=True, capture_output=True)
+        subprocess.run([*git, "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+        with open(os.path.join(repo, "a.txt"), "w", encoding="utf-8") as handle:
+            handle.write("new\n")
+        with open(os.path.join(repo, "b.txt"), "w", encoding="utf-8") as handle:
+            handle.write("hello\n")
+        subprocess.run([*git, "add", "."], cwd=repo, check=True, capture_output=True)
+        subprocess.run([*git, "commit", "-m", "feat: add b"], cwd=repo, check=True, capture_output=True)
+        sha = subprocess.run(
+            [*git, "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+        status, payload = self.request(
+            "GET", "/api/git/commit?project=%s&sha=%s" % (quote(repo, safe=""), sha)
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["subject"], "feat: add b")
+        files = {item["path"]: item for item in payload["files"]}
+        self.assertEqual(set(files), {"a.txt", "b.txt"})
+        self.assertEqual(files["a.txt"]["status"], "M")
+        self.assertEqual(files["b.txt"]["status"], "A")
+        self.assertEqual(files["b.txt"]["additions"], 1)
+
+        status, payload = self.request(
+            "GET",
+            "/api/git/commit/diff?project=%s&sha=%s&file=a.txt"
+            % (quote(repo, safe=""), sha),
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("-old", payload["diff"])
+        self.assertIn("+new", payload["diff"])
+
+        status, payload = self.request(
+            "GET", "/api/git/commit?project=%s&sha=nope" % quote(repo, safe="")
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"], "sha_invalid")
+
+        status, payload = self.request(
+            "GET", "/api/git/commit?project=%s&sha=deadbeef" % quote(repo, safe="")
+        )
+        self.assertEqual(status, 404)
+        self.assertEqual(payload["error"], "sha_not_found")
+
+        outside = tempfile.mkdtemp(prefix="bitlink-outside-")
+        self.addCleanup(shutil.rmtree, outside, True)
+        status, payload = self.request(
+            "GET",
+            "/api/git/commit?project=%s&sha=%s&path=%s"
+            % (quote(repo, safe=""), sha, quote(outside, safe="")),
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["error"], "git.path_forbidden")
 
     def test_unexpected_store_error_returns_500_json(self):
         with mock.patch.object(
@@ -871,6 +1102,93 @@ class ChatApiTest(unittest.TestCase):
 
     def test_chat_rejects_empty_turn_id(self):
         status, _ = self._chat({"project": self.data_dir, "text": "hi", "turn_id": " "})
+        self.assertEqual(status, 400)
+
+
+class TodoApiTest(unittest.TestCase):
+    """待办清单：建、查、勾完成、删；与任务卡分表。"""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="bitlink-home-")
+        patcher = mock.patch.dict(os.environ, {hub.HOME_ENV: self.home})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(shutil.rmtree, self.home, True)
+
+        self.repo_dir = tempfile.mkdtemp(prefix="bitlink-todo-repo-")
+        self.addCleanup(shutil.rmtree, self.repo_dir, True)
+        self.data_dir = os.path.join(self.home, "todo01")
+        os.makedirs(self.data_dir)
+        conn = db.connect(self.data_dir)
+        db.migrate(conn)
+        conn.execute("INSERT INTO meta(key, value) VALUES('project_root', ?)", (self.repo_dir,))
+        conn.close()
+
+        self.store = hub.HubStore.open()
+        self.httpd = server.make_server(self.store, StubRouter(self.store), port=0, web_root=None)
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(
+            target=self.httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+        )
+        self.thread.start()
+        self.addCleanup(self._shutdown)
+
+    def _shutdown(self):
+        self.httpd.shutdown()
+        self.httpd.worker.stop()
+        self.httpd.watcher.stop()
+        self.httpd.server_close()
+        self.store.close()
+
+    def _request(self, method, path, payload=None):
+        body = None
+        headers = {}
+        if payload is not None:
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.request(method, path, body=body, headers=headers)
+            response = conn.getresponse()
+            return response.status, json.loads(response.read().decode("utf-8"))
+        finally:
+            conn.close()
+
+    def test_create_list_toggle_delete(self):
+        status, payload = self._request(
+            "POST", "/api/todos", {"project": self.data_dir, "title": "预约体检"}
+        )
+        self.assertEqual(status, 201)
+        todo = payload["todo"]
+        self.assertFalse(todo["done"])
+        self.assertEqual(todo["title"], "预约体检")
+
+        status, payload = self._request("GET", "/api/todos?project=%s" % self.data_dir)
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in payload["todos"]], [todo["id"]])
+
+        status, payload = self._request(
+            "POST", "/api/todos/%s/actions" % todo["id"], {"project": self.data_dir, "action": "toggle"}
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["todo"]["done"])
+
+        status, payload = self._request(
+            "POST", "/api/todos/%s/actions" % todo["id"], {"project": self.data_dir, "action": "delete"}
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["deleted"])
+
+        status, payload = self._request("GET", "/api/todos?project=%s" % self.data_dir)
+        self.assertEqual(payload["todos"], [])
+
+    def test_title_is_required(self):
+        status, payload = self._request("POST", "/api/todos", {"project": self.data_dir, "title": "  "})
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"], "todos.title_required")
+
+    def test_unknown_project_is_rejected(self):
+        status, _ = self._request("GET", "/api/todos?project=/nonexistent")
         self.assertEqual(status, 400)
 
 

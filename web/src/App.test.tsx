@@ -11,6 +11,8 @@ const fixture = vi.hoisted(() => {
     status: "ready",
     attempt_count: 0,
     max_attempts: 3,
+    worktree_path: "D:\\repo\\worktrees\\task-1",
+    branch: "bitlink/task-1",
   };
   const project = {
     path: "D:\\repo",
@@ -67,12 +69,40 @@ vi.mock("./lib/api", () => ({
     },
     state: "live",
   }),
+  useTodos: () => ({ todos: [], error: "", reload: vi.fn() }),
+  createTodo: vi.fn(),
+  todoAction: vi.fn(),
 }));
 
-vi.mock("./components/Board", () => ({
-  Board: ({ onOpen }: { onOpen: (task: typeof fixture.task) => void }) => (
-    <button type="button" onClick={() => onOpen(fixture.task)}>打开任务</button>
+vi.mock("./components/WorkspaceBoard", () => ({
+  WorkspaceBoard: ({
+    onOpenWorkspace,
+    onOpenTask,
+  }: {
+    onOpenWorkspace: (project: typeof fixture.project, task: typeof fixture.task) => void;
+    onOpenTask: (project: typeof fixture.project, taskId: string) => void;
+  }) => (
+    <>
+      <button type="button" onClick={() => onOpenWorkspace(fixture.project, fixture.task)}>
+        打开工作区
+      </button>
+      <button type="button" onClick={() => onOpenTask(fixture.project, fixture.task.id)}>
+        打开任务
+      </button>
+    </>
   ),
+}));
+
+vi.mock("./components/ChatWorkspace", () => ({
+  ChatWorkspace: () => <div data-testid="project-chat" />,
+}));
+
+vi.mock("./components/RightSidebar", () => ({
+  RightSidebar: () => <div data-testid="right-sidebar" />,
+  readRightOpen: () => true,
+  readRightWidth: () => 380,
+  rememberRightOpen: vi.fn(),
+  rememberRightWidth: vi.fn(),
 }));
 
 vi.mock("./components/TaskDetail", () => ({
@@ -125,31 +155,64 @@ describe("App 工作区状态", () => {
     expect(screen.getAllByRole("button", { name: "重连" }).length).toBeGreaterThan(0);
   });
 
-  it("从看板顶栏打开依赖图", () => {
-    render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "打开依赖图" }));
-    expect(screen.getByRole("dialog", { name: "任务依赖图" })).toBeTruthy();
-  });
-
-  it("从任务详情点击图标轨会真正进入对话，而不是停在详情", () => {
+  it("看板即工作区，点任务打开详情，再点看板导航会回到工作区", () => {
     render(<StatefulProbe />);
     fireEvent.click(screen.getByRole("button", { name: "打开任务" }));
     expect(screen.getByText("任务详情")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "对话" }));
+    fireEvent.click(screen.getByRole("button", { name: "看板" }));
     expect(screen.queryByText("任务详情")).toBeNull();
-    expect(screen.getByLabelText("草稿-repo")).toBeTruthy();
-    expect(window.location.search).toContain("view=chat");
+    expect(screen.getByRole("button", { name: "打开工作区" })).toBeTruthy();
   });
 
-  it("切到统计再返回对话，已输入的草稿仍然保留", () => {
-    window.history.replaceState(null, "", "/?view=chat");
+  it("看板右侧面板可以收起与展开", () => {
+    render(<StatefulProbe />);
+    expect(screen.getByTestId("right-sidebar")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "收起右侧面板" }));
+    expect(screen.queryByTestId("right-sidebar")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "展开右侧面板" }));
+    expect(screen.getByTestId("right-sidebar")).toBeTruthy();
+  });
+
+  it("顶栏仓库入口进入仓库页并持久化 view", () => {
     render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "仓库" }));
+    expect(screen.getByRole("heading", { name: "仓库" })).toBeTruthy();
+    expect(window.location.search).toContain("view=repos");
+  });
+
+  it("顶栏可以收起左侧栏并记住选择", () => {
+    render(<App />);
+    expect(screen.getByText("BitLink")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "收起左侧栏" }));
+    expect(screen.queryByText("BitLink")).toBeNull();
+    expect(window.localStorage.getItem("bitlink.sidebar.left")).toBe("0");
+  });
+
+  it("统计页同时包含任务指标与会话明细", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "统计" }));
+    expect(window.location.search).toContain("view=stats");
+    expect(screen.getByRole("heading", { name: "统计" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "会话" })).toBeTruthy();
+    expect(screen.getByText("还没有常驻会话。在「对话」页发一条消息，这里就会出现对应会话。")).toBeTruthy();
+  });
+
+  it("调度会话关闭后切页再打开，已输入的草稿仍然保留", () => {
+    render(<StatefulProbe />);
+    fireEvent.click(screen.getByRole("button", { name: "打开工作区" }));
     const draft = screen.getByLabelText("草稿-repo") as HTMLInputElement;
     fireEvent.change(draft, { target: { value: "尚未发送的内容" } });
 
     fireEvent.click(screen.getByRole("button", { name: "统计" }));
-    fireEvent.click(screen.getByRole("button", { name: "对话" }));
+    const panel = screen.getByTestId("scheduler-chat-panel");
+    expect(panel.className).toContain("hidden");
+
+    fireEvent.click(screen.getByRole("button", { name: "看板" }));
+    fireEvent.click(screen.getByRole("button", { name: "打开工作区" }));
+    expect(panel.className).toContain("flex");
     expect((screen.getByLabelText("草稿-repo") as HTMLInputElement).value).toBe("尚未发送的内容");
   });
 });

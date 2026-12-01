@@ -10,3 +10,6 @@ __pycache__/
 web/node_modules/
 web/dist/
 web/tsconfig.tsbuildinfo
+
+# 本地参考工具（Vibe Kanban 等，不入库）
+.tools/

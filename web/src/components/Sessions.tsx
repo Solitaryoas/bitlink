@@ -3,8 +3,6 @@ import type { ReactNode } from "react";
 import {
   EMPTY_MANAGER,
   useSessions,
-  type ManagerEvent,
-  type ManagerProject,
   type ManagerSnapshot,
   type SessionConversation,
   type SessionExecution,
@@ -43,24 +41,6 @@ const PHASE_LABEL: Record<string, string> = {
   failed: "执行失败",
   interrupted: "已中断",
   cancelled: "已取消",
-};
-
-const MANAGER_STATE_LABEL: Record<string, string> = {
-  running: "巡检中",
-  starting: "启动中",
-  error: "异常",
-  external: "外部 daemon",
-  failed: "已停止重启",
-  stopped: "已停止",
-};
-
-const MANAGER_STATE_TONE: Record<string, Tone> = {
-  running: "green",
-  starting: "amber",
-  error: "red",
-  external: "violet",
-  failed: "red",
-  stopped: "neutral",
 };
 
 function relativeTime(value?: string | null): string {
@@ -115,16 +95,16 @@ function Section({
   children,
 }: {
   title: string;
-  hint: string;
+  hint?: string;
   count: number;
   children: ReactNode;
 }) {
   return (
-    <section className="mb-6">
+    <section className="min-w-0">
       <div className="mb-2 flex flex-wrap items-baseline gap-2 px-0.5">
-        <h2 className="text-[13px] font-semibold text-[color:var(--color-ink)]">{title}</h2>
+        <h3 className="text-[13px] font-semibold text-[color:var(--color-ink)]">{title}</h3>
         <Badge tone="neutral">{count}</Badge>
-        <span className="text-[12px] text-[color:var(--color-faint)]">{hint}</span>
+        {hint && <span className="text-[12px] text-[color:var(--color-faint)]">{hint}</span>}
       </div>
       {children}
     </section>
@@ -139,15 +119,25 @@ function EmptyRow({ children }: { children: ReactNode }) {
   );
 }
 
-function StatCard({ label, value, hint }: { label: string; value: number | string; hint: string }) {
+/** 首屏还没拿到快照：给骨架，而不是先渲染「还没有会话」的空态。 */
+function SessionsSkeleton() {
   return (
-    <div className="rounded-[16px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-4 py-3">
-      <div className="text-[24px] font-semibold leading-tight tabular-nums text-[color:var(--color-ink)]">
-        {value}
+    <div aria-busy="true" aria-live="polite">
+      <div className="mb-3 flex items-center gap-2 text-[12px] text-[color:var(--color-muted)]">
+        <span className="size-1.5 rounded-full bg-[color:var(--color-accent)] animate-pulse" />
+        正在读取会话…
       </div>
-      <div className="mt-1 text-[12px] text-[color:var(--color-muted)]">{label}</div>
-      <div className="mt-0.5 truncate text-[12px] text-[color:var(--color-faint)]" title={hint}>
-        {hint}
+      <div className="grid gap-3 xl:grid-cols-2">
+        {[0, 1].map((item) => (
+          <div key={item} className="space-y-2">
+            {[0, 1].map((row) => (
+              <div
+                key={row}
+                className="h-12 animate-pulse rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)]"
+              />
+            ))}
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -167,36 +157,25 @@ function ConversationRow({
   const sourceTone: Tone = conversation.source === "chat" ? "accent" : "neutral";
   const open = conversation.source === "chat" ? onOpenConversation : onOpenProject;
   return (
-    <div className="flex flex-wrap items-center gap-3 border-t border-[color:var(--color-edge)] px-4 py-3 first:border-t-0">
+    <div
+      className="flex items-center gap-2.5 border-t border-[color:var(--color-edge)] px-3 py-2 first:border-t-0"
+      title={conversation.session_id || undefined}
+    >
       <StatusDot active={active} />
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="truncate text-[13px] font-medium text-[color:var(--color-ink)]">
+        <div className="flex items-center gap-1.5">
+          <span className="truncate text-[12px] font-medium text-[color:var(--color-ink)]">
             {conversation.label || conversation.project_name || "未命名会话"}
           </span>
           <Badge tone={sourceTone}>{sourceLabel}</Badge>
           {active && <Badge tone="green">进行中</Badge>}
         </div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[color:var(--color-faint)]">
-          <span className="text-[color:var(--color-muted)]">{conversation.project_name || "未知项目"}</span>
-          <span title={conversation.session_id || undefined}>
-            session <code className="bl-inline-code">{shortId(conversation.session_id)}</code>
-          </span>
-          <span>最近使用 {relativeTime(conversation.last_used_at)}</span>
-          {conversation.turn && (
-            <>
-              <span title={conversation.turn.turn_id}>
-                turn <code className="bl-inline-code">{shortId(conversation.turn.turn_id, 8, 0)}</code>
-              </span>
-              {conversation.turn.model && <span>{conversation.turn.model}</span>}
-              {conversation.turn.permission_mode && <span>{conversation.turn.permission_mode}</span>}
-              <span>最后事件 {relativeTime(conversation.turn.last_event_at)}</span>
-            </>
-          )}
+        <div className="mt-0.5 truncate text-[11px] text-[color:var(--color-faint)]">
+          {conversation.project_name || "未知项目"} · 最近使用 {relativeTime(conversation.last_used_at)}
         </div>
       </div>
       {conversation.project_path && (
-        <Button variant="default" onClick={() => open(conversation.project_path)}>
+        <Button variant="ghost" onClick={() => open(conversation.project_path)}>
           {conversation.source === "chat" ? "打开对话" : "打开项目"}
         </Button>
       )}
@@ -216,18 +195,18 @@ function ExecutionCard({
   const label = reviewing ? "复审中" : TASK_LABEL[execution.status] ?? execution.status;
   const activity = activityHeadline(execution.pipeline?.activity);
   return (
-    <div className="flex flex-col rounded-[16px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-4">
+    <article
+      className="flex flex-col rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-3"
+      title={execution.worktree_path ?? undefined}
+    >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] font-semibold text-[color:var(--color-ink)]" title={execution.title}>
             {execution.title || execution.task_id}
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[color:var(--color-faint)]">
-            <span>{execution.project_name}</span>
-            <span>·</span>
-            <span>尝试 #{execution.attempt_no}</span>
-            <span>·</span>
-            <span>{PHASE_LABEL[execution.phase] ?? execution.phase ?? "未知阶段"}</span>
+          <div className="mt-0.5 truncate text-[11px] text-[color:var(--color-faint)]">
+            {execution.project_name} · 第 {execution.attempt_no} 次 ·{" "}
+            {PHASE_LABEL[execution.phase] ?? execution.phase ?? "未知阶段"}
           </div>
         </div>
         <Badge tone={tone}>{label}</Badge>
@@ -235,91 +214,37 @@ function ExecutionCard({
 
       {/* 这张卡此刻走到哪一步、在做什么 */}
       {execution.pipeline && (
-        <div className="mt-3 rounded-[10px] bg-[color:var(--color-panel-2)] px-2 pt-2.5 pb-2" data-testid="execution-pipeline">
+        <div className="mt-2 rounded-[8px] bg-[color:var(--color-panel-2)] px-2 py-1.5" data-testid="execution-pipeline">
           <PipelineFlow pipeline={execution.pipeline} compact />
           {activity && (
-            <p className="mt-1.5 truncate text-[12px] text-[color:var(--color-muted)]" title={activity}>
+            <p className="mt-1 truncate text-[11px] text-[color:var(--color-muted)]" title={activity}>
               {activity}
             </p>
           )}
         </div>
       )}
 
-      <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-[12px]">
-        <Metric label="已运行" value={formatElapsed(execution.elapsed_seconds)} />
-        <Metric label="超时" value={formatElapsed(execution.timeout_seconds)} />
-        <Metric
-          label="执行会话"
-          value={execution.exec_session_id ? shortId(execution.exec_session_id) : "等待上报"}
-          title={execution.exec_session_id ?? "dsh 会话建立后会出现在这里"}
-          mono={Boolean(execution.exec_session_id)}
-        />
-        <Metric
-          label="复审会话"
-          value={execution.review_session_id ? shortId(execution.review_session_id) : "—"}
-          title={execution.review_session_id ?? undefined}
-          mono={Boolean(execution.review_session_id)}
-        />
-        <Metric
-          label="进程"
-          value={
-            execution.pid
-              ? `PID ${execution.pid} · ${execution.pid_alive ? "存活" : "已退出"}`
-              : "未登记"
-          }
-          tone={execution.pid && !execution.pid_alive ? "amber" : undefined}
-        />
-        <Metric
-          label="最后事件"
-          value={relativeTime(execution.last_event_at)}
-          title={execution.last_event_at ?? undefined}
-        />
-      </div>
-
-      {execution.worktree_path && (
-        <div className="mt-3 truncate rounded-[8px] bg-[color:var(--color-panel-2)] px-2 py-1.5 text-[12px] text-[color:var(--color-muted)]" title={execution.worktree_path}>
-          worktree · {execution.worktree_path}
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[color:var(--color-faint)]">
+          <span>
+            已运行{" "}
+            <span className="tabular-nums text-[color:var(--color-ink)]">
+              {formatElapsed(execution.elapsed_seconds)}
+            </span>
+          </span>
+          <span>最近事件 {relativeTime(execution.last_event_at)}</span>
+          <span
+            className="truncate font-mono text-[color:var(--color-muted)]"
+            title={execution.exec_session_id ?? "dsh 会话建立后会出现在这里"}
+          >
+            {execution.exec_session_id ? shortId(execution.exec_session_id) : "等待上报"}
+          </span>
         </div>
-      )}
-
-      <div className="mt-3 flex items-center justify-between gap-2 border-t border-[color:var(--color-edge)] pt-3">
-        <span className="text-[12px] text-[color:var(--color-faint)]">
-          开始 {relativeTime(execution.started_at)}
-        </span>
         <Button variant="ghost" onClick={() => onOpen(execution.project_path, execution.task_id)}>
           查看任务
         </Button>
       </div>
-    </div>
-  );
-}
-
-function Metric({
-  label,
-  value,
-  title,
-  mono,
-  tone,
-}: {
-  label: string;
-  value: string;
-  title?: string;
-  mono?: boolean;
-  tone?: "amber";
-}) {
-  return (
-    <div className="min-w-0" title={title}>
-      <div className="text-[color:var(--color-faint)]">{label}</div>
-      <div
-        className={cn(
-          "mt-0.5 truncate text-[12px] text-[color:var(--color-ink)]",
-          mono && "font-mono text-[12px]",
-          tone === "amber" && "text-amber-700 dark:text-amber-300",
-        )}
-      >
-        {value}
-      </div>
-    </div>
+    </article>
   );
 }
 
@@ -335,89 +260,39 @@ function RecentRow({
     <button
       type="button"
       onClick={() => onOpen(recent.project_path, recent.task_id)}
-      className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-t border-[color:var(--color-edge)] px-4 py-3 text-left transition-colors first:border-t-0 hover:bg-[color:var(--color-hover)] sm:grid-cols-[minmax(0,1fr)_90px_90px_minmax(0,1.1fr)_minmax(0,1.1fr)]"
+      title={recent.exec_session_id ?? undefined}
+      className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-t border-[color:var(--color-edge)] px-3 py-2 text-left transition-colors first:border-t-0 hover:bg-[color:var(--color-hover)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--color-focus-ring)] sm:grid-cols-[minmax(0,1fr)_80px_80px]"
     >
       <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          <span className="truncate text-[13px] font-medium text-[color:var(--color-ink)]">
+        <div className="flex items-center gap-1.5">
+          <span className="truncate text-[12px] font-medium text-[color:var(--color-ink)]">
             {recent.title || recent.task_id}
           </span>
           <Badge tone={tone}>{TASK_LABEL[recent.status] ?? recent.status}</Badge>
         </div>
-        <div className="mt-0.5 truncate text-[12px] text-[color:var(--color-faint)]">
-          {recent.project_name} · 尝试 #{recent.attempt_no} · 结束 {relativeTime(recent.ended_at)}
+        <div className="mt-0.5 truncate text-[11px] text-[color:var(--color-faint)]">
+          {recent.project_name} · 第 {recent.attempt_no} 次 · {relativeTime(recent.ended_at)}
+        </div>
+        {/* 手机上隐藏了时长/判定两列，把这两项补进第二行，避免信息直接丢失 */}
+        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[color:var(--color-muted)] sm:hidden">
+          <span className="tabular-nums">{formatElapsed(recent.duration_seconds)}</span>
+          <span className="text-[color:var(--color-faint)]">·</span>
+          <span>{recent.review_verdict ?? "未给判定"}</span>
         </div>
       </div>
       <span className="hidden text-[12px] tabular-nums text-[color:var(--color-muted)] sm:inline">
         {formatElapsed(recent.duration_seconds)}
       </span>
       <span className="hidden text-[12px] text-[color:var(--color-faint)] sm:inline">
-        {recent.review_verdict ?? "—"}
-      </span>
-      <span className="hidden min-w-0 truncate font-mono text-[12px] text-[color:var(--color-muted)] sm:inline" title={recent.exec_session_id ?? undefined}>
-        exec {shortId(recent.exec_session_id, 8, 4)}
-      </span>
-      <span className="hidden min-w-0 truncate font-mono text-[12px] text-[color:var(--color-muted)] sm:inline" title={recent.review_session_id ?? undefined}>
-        review {shortId(recent.review_session_id, 8, 4)}
+        {recent.review_verdict ?? "未给判定"}
       </span>
     </button>
   );
 }
 
-function ManagerProjectRow({ project }: { project: ManagerProject }) {
-  const byStatus = project.stats?.by_status ?? {};
-  const used = project.slots?.used ?? 0;
-  const total = project.slots?.total ?? project.concurrency;
-  return (
-    <div className="flex flex-wrap items-center gap-3 border-t border-[color:var(--color-edge)] px-4 py-2.5 first:border-t-0">
-      <StatusDot active={Boolean(project.thread_alive)} />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="truncate text-[12px] font-medium text-[color:var(--color-ink)]">
-            {project.name || project.path}
-          </span>
-          <Badge tone={MANAGER_STATE_TONE[project.state] ?? "neutral"}>
-            {MANAGER_STATE_LABEL[project.state] ?? project.state}
-          </Badge>
-          {project.restart_count > 0 && <Badge tone="amber">重启 {project.restart_count}</Badge>}
-        </div>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-[color:var(--color-faint)]">
-          <span>槽位 {used}/{total || "—"}</span>
-          <span>待派发 {project.stats?.ready ?? 0}</span>
-          <span>执行 {byStatus.running ?? 0}</span>
-          <span>复审 {byStatus.review ?? 0}</span>
-          <span>阻塞 {byStatus.blocked ?? 0}</span>
-          <span>失败 {byStatus.failed ?? 0}</span>
-        </div>
-        {project.error && (
-          <div className="mt-1 truncate text-[12px] text-amber-700 dark:text-amber-300" title={project.error}>
-            {project.error}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function ManagerEventRow({ event }: { event: ManagerEvent }) {
-  return (
-    <div className="flex items-start gap-2 border-t border-[color:var(--color-edge)] px-4 py-2 first:border-t-0">
-      <span className="w-[62px] shrink-0 text-[12px] tabular-nums text-[color:var(--color-faint)]">
-        {relativeTime(event.at)}
-      </span>
-      <span className="min-w-0 flex-1 text-[12px] leading-5 text-[color:var(--color-muted)]">
-        {event.message}
-        {event.project_name ? (
-          <span className="text-[color:var(--color-faint)]"> · {event.project_name}</span>
-        ) : null}
-      </span>
-    </div>
-  );
-}
-
-function ManagerSection({ manager }: { manager: ManagerSnapshot }) {
-  const projects = manager.projects ?? [];
-  const events = (manager.events ?? []).slice(-8).reverse();
+/** 调度 Manager 压成一条状态带：只留聚合指标，不再展开项目与事件清单。 */
+function ManagerStrip({ manager }: { manager: ManagerSnapshot }) {
+  const projectCount = manager.projects?.length ?? 0;
   const stateLabel = manager.stale
     ? "心跳过期"
     : manager.running
@@ -425,48 +300,23 @@ function ManagerSection({ manager }: { manager: ManagerSnapshot }) {
       : "未启动";
   const stateTone: Tone = manager.stale ? "amber" : manager.running ? "green" : "neutral";
   return (
-    <Section
-      title="调度会话"
-      hint="确定性 Manager 巡检：分发、并发上限、优先级与失败重试都由代码推进"
-      count={projects.length}
-    >
-      <div className="overflow-hidden rounded-[16px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)]">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-          <Badge tone={stateTone}>{stateLabel}</Badge>
-          {manager.running && manager.pid ? (
-            <span className="text-[12px] text-[color:var(--color-muted)]">PID {manager.pid}</span>
-          ) : null}
-          <span className="text-[12px] text-[color:var(--color-faint)]">
-            巡检间隔 {manager.interval_seconds}s · 心跳 {relativeTime(manager.last_heartbeat)}
-          </span>
-          <span className="text-[12px] text-[color:var(--color-muted)]">
-            槽位 {manager.totals.active_slots}/{manager.totals.concurrency || "—"} · 待派发{" "}
-            {manager.totals.ready_tasks} · 执行 {manager.totals.running_tasks} · 复审{" "}
-            {manager.totals.review_tasks} · 失败 {manager.totals.failed_tasks}
-          </span>
-        </div>
-        {projects.length === 0 ? (
-          <EmptyRow>
-            调度 Manager 未启动。运行 <code className="bl-inline-code">bitlink manager</code>{" "}
-            后，它会常驻巡检并自动守护任务分发；对话页和中枢只负责提需求。
-          </EmptyRow>
-        ) : (
-          projects.map((project) => (
-            <ManagerProjectRow key={project.path} project={project} />
-          ))
-        )}
-        {events.length > 0 && (
-          <>
-            <div className="border-t border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] px-4 py-2 text-[12px] font-medium text-[color:var(--color-muted)]">
-              最近巡检事件
-            </div>
-            {events.map((event, index) => (
-              <ManagerEventRow key={`${event.at}:${event.kind}:${index}`} event={event} />
-            ))}
-          </>
-        )}
-      </div>
-    </Section>
+    <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-3 py-2 text-[12px]">
+      <span className="font-medium text-[color:var(--color-ink)]">调度会话</span>
+      <Badge tone={stateTone}>{stateLabel}</Badge>
+      <span className="text-[color:var(--color-muted)]">
+        槽位 {manager.totals.active_slots}/{manager.totals.concurrency || "—"}
+      </span>
+      <span className="text-[color:var(--color-muted)]">待派发 {manager.totals.ready_tasks}</span>
+      <span className="text-[color:var(--color-muted)]">执行 {manager.totals.running_tasks}</span>
+      <span className="text-[color:var(--color-muted)]">复审 {manager.totals.review_tasks}</span>
+      <span className="text-[color:var(--color-muted)]">失败 {manager.totals.failed_tasks}</span>
+      {projectCount > 1 && <span className="text-[color:var(--color-faint)]">{projectCount} 个项目</span>}
+      <span className="ml-auto flex items-center gap-2 text-[color:var(--color-faint)]">
+        {!manager.running && <span>运行 bitlink manager 后开始巡检</span>}
+        <span>心跳 {relativeTime(manager.last_heartbeat)}</span>
+        {manager.running && manager.pid ? <span>PID {manager.pid}</span> : null}
+      </span>
+    </div>
   );
 }
 
@@ -479,122 +329,132 @@ export function SessionsPage({
   onOpenProject: (projectPath: string) => void;
   onOpenTask: (projectPath: string, taskId: string) => void;
 }) {
-  const { snapshot, state } = useSessions();
+  const { snapshot, state, refresh } = useSessions();
   const manager = snapshot.manager ?? EMPTY_MANAGER;
   const activeConversations = snapshot.conversations.filter((item) => item.status === "active").length;
-  const hubConversations = snapshot.conversations.filter((item) => item.source !== "chat").length;
-  const chatConversations = snapshot.conversations.filter((item) => item.source === "chat").length;
   const pendingMessages = (snapshot.queue.pending ?? 0) + (snapshot.queue.classifying ?? 0);
   const reviewing = snapshot.executions.filter((item) => item.status === "review").length;
+  // 快照还没到（generated_at 为空）时显示读取中；离线但有旧快照则继续展示旧数据。
+  const hasSnapshot = snapshot.generated_at !== null;
+  const loading = state === "connecting" && !hasSnapshot;
+  // 离线且从未成功加载：一条数据都没有，给错误态，不能假装「空」或「最后一次快照」。
+  const unavailable = state === "offline" && !hasSnapshot;
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-1">
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h1 className="text-[15px] font-semibold text-[color:var(--color-ink)]">会话</h1>
-          <p className="mt-0.5 text-[12px] text-[color:var(--color-muted)]">
-            常驻对话与任务执行会话，一屏看到谁在持续接活、谁在跑代码。
-          </p>
+    <div className="border-t border-[color:var(--color-edge)] px-4 pb-8 pt-4">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 className="text-[15px] font-semibold text-[color:var(--color-ink)]">会话</h2>
+          <span className="text-[12px] text-[color:var(--color-muted)]">
+            常驻 {snapshot.conversations.length}
+            {activeConversations > 0 ? `（${activeConversations} 进行中）` : ""} · 执行{" "}
+            {snapshot.executions.length}
+            {reviewing > 0 ? `（${reviewing} 复审）` : ""} · 待处理 {pendingMessages}
+          </span>
         </div>
         <div className="flex items-center gap-2 text-[12px] text-[color:var(--color-faint)]">
-          <span>快照 {snapshot.generated_at ? formatTime(snapshot.generated_at) : "—"}</span>
+          <span className="hidden sm:inline">
+            快照 {snapshot.generated_at ? formatTime(snapshot.generated_at) : "—"}
+          </span>
           <Badge tone={state === "live" ? "green" : state === "offline" ? "red" : "amber"}>
             {state === "live" ? "实时" : state === "offline" ? "离线" : "连接中"}
           </Badge>
         </div>
       </div>
 
-      <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard
-          label="常驻会话"
-          value={snapshot.conversations.length}
-          hint={`${activeConversations} 进行中 · ${hubConversations} 中枢 / ${chatConversations} 对话页`}
-        />
-        <StatCard
-          label="正在执行"
-          value={snapshot.executions.length}
-          hint={reviewing > 0 ? `${reviewing} 个在复审` : "执行与复审都算"}
-        />
-        <StatCard
-          label="待处理消息"
-          value={pendingMessages}
-          hint={`待处理 ${snapshot.queue.pending ?? 0} · 分类中 ${snapshot.queue.classifying ?? 0} · 执行中 ${snapshot.queue.executing ?? 0}`}
-        />
-        <StatCard
-          label="最近执行会话"
-          value={snapshot.recent.length}
-          hint={snapshot.errors.length > 0 ? `${snapshot.errors.length} 个项目读库失败` : "exec + review 双会话"}
-        />
-      </div>
-
-      {snapshot.errors.length > 0 && (
-        <div className="mb-4 rounded-[12px] border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300">
-          {snapshot.errors.map((item) => `${item.project}: ${item.error}`).join(" · ")}
+      {loading ? (
+        <SessionsSkeleton />
+      ) : unavailable ? (
+        <div
+          className="flex flex-col items-center gap-3 rounded-[16px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-4 py-12 text-center"
+          aria-live="polite"
+        >
+          <p className="text-[13px] text-[color:var(--color-muted)]">
+            会话数据拉取失败，暂时没有可展示的快照。
+          </p>
+          <Button variant="default" onClick={refresh}>重试</Button>
         </div>
+      ) : (
+        <>
+          {state === "offline" && (
+            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-[12px] border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300">
+              <span className="min-w-0 flex-1">
+                会话数据拉取失败，这里显示的是最后一次成功快照。
+              </span>
+              <Button variant="ghost" onClick={refresh}>重试</Button>
+            </div>
+          )}
+
+          {snapshot.errors.length > 0 && (
+            <div className="mb-4 rounded-[12px] border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300">
+              {snapshot.errors.map((item) => `${item.project}: ${item.error}`).join(" · ")}
+            </div>
+          )}
+
+          <ManagerStrip manager={manager} />
+
+          <div className="grid items-start gap-4 xl:grid-cols-2">
+            <Section title="常驻会话" count={snapshot.conversations.length}>
+              {snapshot.conversations.length === 0 ? (
+                <EmptyRow>还没有常驻会话。在「对话」页发一条消息，这里就会出现对应会话。</EmptyRow>
+              ) : (
+                <div className="overflow-hidden rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)]">
+                  {snapshot.conversations.map((conversation, index) => (
+                    <ConversationRow
+                      key={`${conversation.source}:${conversation.session_id || conversation.project_path}:${index}`}
+                      conversation={conversation}
+                      onOpenConversation={onOpenConversation}
+                      onOpenProject={onOpenProject}
+                    />
+                  ))}
+                </div>
+              )}
+            </Section>
+
+            <Section
+              title="正在执行"
+              count={snapshot.executions.length}
+              hint={reviewing > 0 ? `${reviewing} 个在复审` : undefined}
+            >
+              {snapshot.executions.length === 0 ? (
+                <EmptyRow>当前没有正在执行的任务。任务派发后，执行会话会出现在这里。</EmptyRow>
+              ) : (
+                <div className="space-y-2">
+                  {snapshot.executions.map((execution) => (
+                    <ExecutionCard
+                      key={`${execution.project_path}:${execution.task_id}`}
+                      execution={execution}
+                      onOpen={onOpenTask}
+                    />
+                  ))}
+                </div>
+              )}
+            </Section>
+          </div>
+
+          <div className="mt-5">
+            <Section
+              title="最近执行会话"
+              count={snapshot.recent.length}
+              hint={snapshot.recent.length > 8 ? `仅显示最近 8 条` : undefined}
+            >
+              {snapshot.recent.length === 0 ? (
+                <EmptyRow>还没有已结束的执行会话。</EmptyRow>
+              ) : (
+                <div className="overflow-hidden rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)]">
+                  {snapshot.recent.slice(0, 8).map((recent) => (
+                    <RecentRow
+                      key={`${recent.project_path}:${recent.task_id}:${recent.attempt_no}`}
+                      recent={recent}
+                      onOpen={onOpenTask}
+                    />
+                  ))}
+                </div>
+              )}
+            </Section>
+          </div>
+        </>
       )}
-
-      <ManagerSection manager={manager} />
-
-      <Section
-        title="常驻会话"
-        hint="对话页按项目保活；status=active 表示这一轮正在生成"
-        count={snapshot.conversations.length}
-      >
-        {snapshot.conversations.length === 0 ? (
-          <EmptyRow>还没有常驻会话。在「对话」页发一条消息，这里就会出现对应会话。</EmptyRow>
-        ) : (
-          <div className="overflow-hidden rounded-[16px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)]">
-            {snapshot.conversations.map((conversation, index) => (
-              <ConversationRow
-                key={`${conversation.source}:${conversation.session_id || conversation.project_path}:${index}`}
-                conversation={conversation}
-                onOpenConversation={onOpenConversation}
-                onOpenProject={onOpenProject}
-              />
-            ))}
-          </div>
-        )}
-      </Section>
-
-      <Section
-        title="当前执行会话"
-        hint="每张卡一个 worktree；运行中的 dsh session 从 events.jsonl 实时解析"
-        count={snapshot.executions.length}
-      >
-        {snapshot.executions.length === 0 ? (
-          <EmptyRow>当前没有正在执行的任务。任务派发后，执行会话会出现在这里。</EmptyRow>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-            {snapshot.executions.map((execution) => (
-              <ExecutionCard
-                key={`${execution.project_path}:${execution.task_id}`}
-                execution={execution}
-                onOpen={onOpenTask}
-              />
-            ))}
-          </div>
-        )}
-      </Section>
-
-      <Section
-        title="最近执行会话"
-        hint="exec 与 review 各自的 session id；点一行看任务详情"
-        count={snapshot.recent.length}
-      >
-        {snapshot.recent.length === 0 ? (
-          <EmptyRow>还没有已结束的执行会话。</EmptyRow>
-        ) : (
-          <div className="overflow-hidden rounded-[16px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)]">
-            {snapshot.recent.map((recent) => (
-              <RecentRow
-                key={`${recent.project_path}:${recent.task_id}:${recent.attempt_no}`}
-                recent={recent}
-                onOpen={onOpenTask}
-              />
-            ))}
-          </div>
-        )}
-      </Section>
     </div>
   );
 }

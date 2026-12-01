@@ -109,13 +109,35 @@ def _read_events(home=None):
 
 
 def _atomic_write(path, payload):
+    """写巡检快照；Windows 上目标文件被读取方短暂占用时退化为原地重写。
+
+    快照只是可观测性数据，不能因为一次文件锁就退出整个调度进程。
+    """
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     temp = f"{path}.tmp-{os.getpid()}-{threading.get_ident()}"
     with open(temp, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(payload, handle, ensure_ascii=False, indent=2)
         handle.flush()
         os.fsync(handle.fileno())
-    os.replace(temp, path)
+    for attempt in range(10):
+        try:
+            os.replace(temp, path)
+            return
+        except PermissionError:
+            # 读取方打开文件时未共享删除权限，replace 会拿到 WinError 5；
+            # 退让一小段时间再试，通常几十毫秒内读取就会结束。
+            time.sleep(0.02 * (attempt + 1))
+    # 仍然锁着就原地重写：快照很小，短暂非原子也好过丢心跳/崩溃。
+    try:
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+    except OSError:
+        pass
+    finally:
+        try:
+            os.remove(temp)
+        except OSError:
+            pass
 
 
 def status_snapshot(home=None):
