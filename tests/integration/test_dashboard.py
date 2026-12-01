@@ -211,7 +211,7 @@ class DashboardTest(unittest.TestCase):
             conn.close()
         self.assertEqual(self.repo.get_meta("dashboard"), None)
 
-    def test_list_api_survives_daemon_closing_database(self):
+    def test_list_api_survives_worker_closing_database(self):
         self.repo.close()
         try:
             response, body = self.request("GET", "/api/tasks")

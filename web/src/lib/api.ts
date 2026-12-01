@@ -687,7 +687,7 @@ export interface TaskEvent {
 }
 
 /**
- * 一张卡的事件流（Daemon 与人工动作的每一条留痕）。
+ * 一张卡的事件流（Worker 与人工动作的每一条留痕）。
  *
  * 与 useTaskDetail 分开取：事件会持续增长，而详情只在打开时读一次；
  * 塞进同一个请求会让详情响应随着任务跑得越久越慢。
@@ -811,7 +811,7 @@ export function useTaskLive(
   return { snapshot, state, refresh };
 }
 
-/** 现实中的待办：与任务卡分表，不参与 daemon 调度。 */
+/** 现实中的待办：与任务卡分表，不参与 worker 调度。 */
 export interface Todo {
   id: string;
   title: string;

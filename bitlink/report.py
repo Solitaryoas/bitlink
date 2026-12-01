@@ -1,6 +1,6 @@
 """执行报告契约：字段别名、类型规范化和合法性判定。
 
-daemon 用它校验磁盘报告，执行器用它判断 `-o` 产物是不是一份合规报告，
+worker 用它校验磁盘报告，执行器用它判断 `-o` 产物是不是一份合规报告，
 两边共用，避免「能解析」被当成「是报告」。
 
 evidence 从 v3 起是对象数组：command / exit_code / output_digest。
@@ -121,7 +121,7 @@ def load_report(path, persist=True):
 
     最终消息可能是「说明文字 + JSON」或带 markdown 围栏，也可能先回显任务卡，
     因此扫描所有 JSON 对象，取第一个真正符合报告契约的。`persist=True` 时把
-    规范化结果原子写回同一路径（daemon 用）；只读场景（如 `bitlink show`）
+    规范化结果原子写回同一路径（worker 用）；只读场景（如 `bitlink show`）
     传 False，避免查看历史报告就改写磁盘证据。
     """
     if not os.path.isfile(path):

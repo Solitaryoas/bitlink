@@ -15,7 +15,7 @@ SESSION_KEYS = ("thread_id", "session_id", "conversation_id")
 class ProcessRegistry:
     """按任务 id 登记在跑的子进程，供 Ctrl+C、stop() 与人工取消统一终止。
 
-    执行器与 review 进程启动后登记、退出时注销；daemon 通过它拿到句柄，
+    执行器与 review 进程启动后登记、退出时注销；worker 通过它拿到句柄，
     不需要执行器返回值来回传进程对象。
     """
 
@@ -98,10 +98,10 @@ def run_process(
     """运行命令，stdout/stderr 落文件；超时终止并标记 timed_out。
 
     传入 registry 时，Popen 启动后按 registry_key 登记，退出时注销，
-    让 daemon 能在 Ctrl+C / stop() / 取消时终止它。
+    让 worker 能在 Ctrl+C / stop() / 取消时终止它。
 
     传入 marker_dir + marker_task_id 时，把子进程 pid 写进数据目录的运行标记，
-    退出时只清掉属于自己的标记。daemon 被强杀而子进程存活时，标记会留下
+    退出时只清掉属于自己的标记。worker 被强杀而子进程存活时，标记会留下
     子进程 pid，下一次复用 worktree 前据此判活。
     """
     os.makedirs(os.path.dirname(os.path.abspath(stdout_path)), exist_ok=True)

@@ -36,7 +36,7 @@ const running: ServerState = {
     max_attempts: 3,
     attempts: [{ task_id: "t1", attempt_no: 1, phase: "running" }],
   },
-  events: [{ id: 1, at: "2026-11-30T06:00:00Z", actor: "daemon", type: "claimed", payload: { attempt_no: 1 } }],
+  events: [{ id: 1, at: "2026-11-30T06:00:00Z", actor: "worker", type: "claimed", payload: { attempt_no: 1 } }],
   pipeline: {
     attempt_no: 1,
     attempt_count: 1,
@@ -65,7 +65,7 @@ const done: ServerState = {
   },
   events: [
     ...running.events,
-    { id: 2, at: "2026-11-30T06:05:00Z", actor: "daemon", type: "done", payload: { commit: "abcdef1234567890" } },
+    { id: 2, at: "2026-11-30T06:05:00Z", actor: "worker", type: "done", payload: { commit: "abcdef1234567890" } },
   ],
   pipeline: {
     ...running.pipeline,
@@ -150,7 +150,7 @@ describe("TaskDetail 实时流水线", () => {
     expect(screen.getByTestId("log-live").textContent).toContain("实时");
     expect(screen.getByTestId("log-row-1").textContent).toContain("pnpm test");
     expect(screen.getByTestId("detail-live").dataset.state).toBe("live");
-    // 状态变化：daemon 的留痕与日志分开列
+    // 状态变化：worker 的留痕与日志分开列
     expect(screen.getByText("状态变化")).toBeTruthy();
     expect(screen.getByText("派发认领")).toBeTruthy();
     expect(screen.queryByText("完成")).toBeNull();

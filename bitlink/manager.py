@@ -1,13 +1,13 @@
-"""常驻调度 Manager：用确定性代码巡检并守护每个项目的 daemon。
+"""常驻调度 Manager：用确定性代码巡检并守护每个项目的 worker。
 
 它不是 AI，也不做任何任务规划或改动代码。它只做四件事：
 
 1. 定时扫描本机所有已初始化的 BitLink 项目；
-2. 为每个项目启动一个 `Daemon`，由 daemon 继续负责领取就绪卡、并发上限、
+2. 为每个项目启动一个 `Worker`，由 worker 继续负责领取就绪卡、并发上限、
    优先级排序、依赖门控和失败重试；
 3. 在 `<BITLINK_HOME>/manager.json` 写入巡检快照（哪些项目在跑、槽位多少、
    队列积压多少），在 `manager-events.jsonl` 追加关键事件；
-4. 发现 daemon 异常退出时按有上限的次数重启，超过上限就停下来并写明原因。
+4. 发现 worker 异常退出时按有上限的次数重启，超过上限就停下来并写明原因。
 
 对话页和中枢只负责提交需求；任务怎么排队、什么时候跑、失败怎么重试，全部由
 这里的代码推进，模型不参与调度。
@@ -20,7 +20,7 @@ import time
 from datetime import datetime, timezone
 
 from bitlink import config as config_module
-from bitlink import daemon as daemon_module
+from bitlink import worker as worker_module
 from bitlink import hub as hub_module
 from bitlink import live as live_module
 
@@ -172,16 +172,16 @@ def status_snapshot(home=None):
 
 
 class Manager:
-    """守护多个项目 daemon 的常驻进程。
+    """守护多个项目 worker 的常驻进程。
 
-    一个项目仍然只有一个 `Daemon`（以及它自己的 `daemon.lock`）；Manager 不绕过
-    daemon 的并发/优先级/重试逻辑，只负责把 daemon 常驻化、巡检并把状态写出来。
+    一个项目仍然只有一个 `Worker`（以及它自己的 `worker.lock`）；Manager 不绕过
+    worker 的并发/优先级/重试逻辑，只负责把 worker 常驻化、巡检并把状态写出来。
     """
 
     def __init__(
         self,
         projects_provider=None,
-        daemon_factory=None,
+        worker_factory=None,
         config_loader=None,
         project_paths=None,
         interval_seconds=2.0,
@@ -193,7 +193,7 @@ class Manager:
     ):
         self.home = os.path.abspath(home or config_module.home_dir())
         self.projects_provider = projects_provider or (lambda: hub_module.scan_projects(home=self.home))
-        self.daemon_factory = daemon_factory or daemon_module.Daemon
+        self.worker_factory = worker_factory or worker_module.Worker
         self.config_loader = config_loader or (lambda project_path: config_module.load_config(project_path))
         self.project_paths = (
             {_project_key(path) for path in project_paths} if project_paths else None
@@ -209,14 +209,14 @@ class Manager:
         self._states = {}
         self._started_at = None
         self._iterations = 0
-        self._lock_file = daemon_module.DaemonLock(os.path.join(self.home, "manager.lock"))
+        self._lock_file = worker_module.WorkerLock(os.path.join(self.home, "manager.lock"))
 
     # --- lifecycle ------------------------------------------------------
 
     def run(self):
-        """常驻主循环；Ctrl+C 或 stop() 后终止所有子 daemon。"""
+        """常驻主循环；Ctrl+C 或 stop() 后终止所有子 worker。"""
         if not self._lock_file.acquire():
-            raise daemon_module.AlreadyRunning(
+            raise worker_module.AlreadyRunning(
                 f"已有 manager 实例持有锁：{self._lock_file.path}"
             )
         self._started_at = _now()
@@ -246,17 +246,17 @@ class Manager:
     def stop(self):
         self._stop_event.set()
         with self._lock:
-            daemons = list(self._states.values())
-        for state in daemons:
-            daemon = state.get("daemon")
-            if daemon is not None:
+            workers = list(self._states.values())
+        for state in workers:
+            worker = state.get("worker")
+            if worker is not None:
                 try:
-                    daemon.stop()
+                    worker.stop()
                 except Exception:  # noqa: BLE001 - 停止路径不能互相拖垮
                     pass
 
     def poll_once(self):
-        """扫描一次项目、补齐/重启 daemon，并写出一份巡检快照。"""
+        """扫描一次项目、补齐/重启 worker，并写出一份巡检快照。"""
         projects = self._discover_projects()
         now = time.time()
         with self._lock:
@@ -264,10 +264,10 @@ class Manager:
             removed = [key for key in self._states if key not in current_keys]
             for key in removed:
                 state = self._states.pop(key)
-                daemon = state.get("daemon")
-                if daemon is not None:
+                worker = state.get("worker")
+                if worker is not None:
                     try:
-                        daemon.stop()
+                        worker.stop()
                     except Exception:  # noqa: BLE001
                         pass
                 self._record(
@@ -293,17 +293,17 @@ class Manager:
                 if restart_count >= self.max_restarts:
                     with self._lock:
                         state["state"] = "failed"
-                        state["error"] = state.get("error") or "daemon 多次异常退出"
+                        state["error"] = state.get("error") or "worker 多次异常退出"
                     self._record(
-                        "daemon.gave_up",
-                        f"daemon 连续异常 {restart_count} 次，已停止重启",
+                        "worker.gave_up",
+                        f"worker 连续异常 {restart_count} 次，已停止重启",
                         project_name=project["name"],
                         project_path=project["path"],
                     )
                     continue
                 self._record(
-                    "daemon.restart",
-                    f"daemon 已退出，第 {restart_count + 1} 次重启",
+                    "worker.restart",
+                    f"worker 已退出，第 {restart_count + 1} 次重启",
                     project_name=project["name"],
                     project_path=project["path"],
                 )
@@ -336,11 +336,11 @@ class Manager:
             config = self.config_loader(project["path"])
             if self.concurrency_override is not None:
                 config["concurrency"] = max(1, int(self.concurrency_override))
-            daemon = self.daemon_factory(config)
+            worker = self.worker_factory(config)
         except Exception as exc:  # noqa: BLE001 - 配置错误要写进可见状态，而不是让 manager 死掉
             with self._lock:
                 self._states[key] = {
-                    "daemon": None,
+                    "worker": None,
                     "thread": _DeadThread(),
                     "state": "error",
                     "error": f"{type(exc).__name__}: {exc}",
@@ -351,22 +351,22 @@ class Manager:
                     "concurrency": 0,
                 }
             self._record(
-                "daemon.config_error",
-                f"项目配置无法启动 daemon：{type(exc).__name__}: {exc}",
+                "worker.config_error",
+                f"项目配置无法启动 worker：{type(exc).__name__}: {exc}",
                 project_name=project.get("name"),
                 project_path=project.get("path"),
             )
             return
 
         thread = threading.Thread(
-            target=self._run_daemon,
-            args=(key, project, daemon),
+            target=self._run_worker,
+            args=(key, project, worker),
             name=f"bitlink-manager-{project.get('name') or key[:8]}",
             daemon=True,
         )
         with self._lock:
             self._states[key] = {
-                "daemon": daemon,
+                "worker": worker,
                 "thread": thread,
                 "state": "starting",
                 "error": None,
@@ -378,33 +378,33 @@ class Manager:
             }
         thread.start()
         self._record(
-            "daemon.started",
-            f"项目 daemon 已启动（并发 {config.get('concurrency') or 0}）",
+            "worker.started",
+            f"项目 worker 已启动（并发 {config.get('concurrency') or 0}）",
             project_name=project.get("name"),
             project_path=project.get("path"),
         )
 
-    def _run_daemon(self, key, project, daemon):
+    def _run_worker(self, key, project, worker):
         with self._lock:
             state = self._states.get(key)
             if state is not None:
                 state["state"] = "running"
         try:
-            daemon.run()
+            worker.run()
             with self._lock:
                 state = self._states.get(key)
                 if state is not None:
                     state["state"] = "stopped"
                     if not self._stop_event.is_set():
-                        state["error"] = "daemon 已退出"
+                        state["error"] = "worker 已退出"
             if not self._stop_event.is_set():
                 self._record(
-                    "daemon.exited",
-                    "daemon 正常退出",
+                    "worker.exited",
+                    "worker 正常退出",
                     project_name=project.get("name"),
                     project_path=project.get("path"),
                 )
-        except daemon_module.AlreadyRunning as exc:
+        except worker_module.AlreadyRunning as exc:
             with self._lock:
                 state = self._states.get(key)
                 if state is not None:
@@ -412,20 +412,20 @@ class Manager:
                     state["error"] = str(exc)
                     state["next_retry_at"] = time.time() + 60
             self._record(
-                "daemon.external",
-                f"项目已有其它 daemon 在跑：{exc}",
+                "worker.external",
+                f"项目已有其它 worker 在跑：{exc}",
                 project_name=project.get("name"),
                 project_path=project.get("path"),
             )
-        except Exception as exc:  # noqa: BLE001 - daemon 线程异常要落盘
+        except Exception as exc:  # noqa: BLE001 - worker 线程异常要落盘
             with self._lock:
                 state = self._states.get(key)
                 if state is not None:
                     state["state"] = "error"
                     state["error"] = f"{type(exc).__name__}: {exc}"
             self._record(
-                "daemon.error",
-                f"daemon 异常退出：{type(exc).__name__}: {exc}",
+                "worker.error",
+                f"worker 异常退出：{type(exc).__name__}: {exc}",
                 project_name=project.get("name"),
                 project_path=project.get("path"),
             )
@@ -570,10 +570,10 @@ class Manager:
         with self._lock:
             states = list(self._states.values())
         for state in states:
-            daemon = state.get("daemon")
-            if daemon is not None:
+            worker = state.get("worker")
+            if worker is not None:
                 try:
-                    daemon.stop()
+                    worker.stop()
                 except Exception:  # noqa: BLE001
                     pass
         for state in states:

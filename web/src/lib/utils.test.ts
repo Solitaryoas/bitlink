@@ -9,7 +9,7 @@ import {
 } from "./utils";
 
 describe("parseBlockedBy", () => {
-  it("兼容 JSON 数组与 daemon 的 dependency:<id> 文本", () => {
+  it("兼容 JSON 数组与 worker 的 dependency:<id> 文本", () => {
     expect(parseBlockedBy('["a","b"]')).toEqual(["a", "b"]);
     expect(parseBlockedBy("dependency:abc:blocked")).toEqual(["abc"]);
     expect(parseBlockedBy("dependency:abc:blocked, dependency:def:blocked")).toEqual([

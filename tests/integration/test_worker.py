@@ -12,14 +12,14 @@ from helpers.fake_executor import FakeExecutor
 from helpers.fake_reviewer import FakeReviewer
 from helpers.temp_repo import git, temp_repo
 from bitlink import config as config_module
-from bitlink import daemon, db, procs, running, worktree
+from bitlink import worker, db, procs, running, worktree
 from bitlink import review as review_module
 from bitlink import versions
 from bitlink.executors.base import ExecResult
 
 
 class RegistrySubprocessExecutor:
-    """用真实子进程模拟 codex，注册进 daemon 的进程表以验证终止行为。"""
+    """用真实子进程模拟 codex，注册进 worker 的进程表以验证终止行为。"""
 
     def __init__(self, registry, sleep_seconds=30):
         self.registry = registry
@@ -95,7 +95,7 @@ class _InterruptingPool:
         return _DoneFuture()
 
 
-class DaemonTest(unittest.TestCase):
+class WorkerTest(unittest.TestCase):
     def setUp(self):
         self._repo_ctx = temp_repo()
         self.project = self._repo_ctx.__enter__()
@@ -114,10 +114,10 @@ class DaemonTest(unittest.TestCase):
         self._tmp.cleanup()
         self._repo_ctx.__exit__(None, None, None)
 
-    def make_daemon(self, executor, reviewer=None, max_iterations=1, **config_overrides):
+    def make_worker(self, executor, reviewer=None, max_iterations=1, **config_overrides):
         merged = dict(self.config)
         merged.update(config_overrides)
-        return daemon.Daemon(
+        return worker.Worker(
             merged,
             executor=executor,
             reviewer=reviewer or FakeReviewer(),
@@ -129,7 +129,7 @@ class DaemonTest(unittest.TestCase):
     def test_windows_requires_explicit_sandbox_choice(self):
         config = dict(self.config)
         config["exec"] = {"model": None, "windows_sandbox": None}
-        instance = daemon.Daemon(config, sleep_fn=lambda _seconds: None, max_iterations=1)
+        instance = worker.Worker(config, sleep_fn=lambda _seconds: None, max_iterations=1)
         with self.assertRaises(config_module.ConfigError):
             instance.run()
 
@@ -145,7 +145,7 @@ class DaemonTest(unittest.TestCase):
         def setup(path, attempt_dir):
             executed.append(path)
 
-        instance = self.make_daemon(
+        instance = self.make_worker(
             FakeExecutor(), max_iterations=1, worktree={"setup_command": "echo ok"}
         )
         instance._setup_worktree = setup  # 只验证调用时机，不真的跑命令
@@ -156,7 +156,7 @@ class DaemonTest(unittest.TestCase):
 
         # 复用：把任务放回 ready 再跑一次，worktree 已存在，不应再次初始化
         self.repo.transition("T", ["done"], "ready")
-        again = self.make_daemon(
+        again = self.make_worker(
             FakeExecutor(), max_iterations=1, worktree={"setup_command": "echo ok"}
         )
         again._setup_worktree = setup
@@ -165,7 +165,7 @@ class DaemonTest(unittest.TestCase):
 
     def test_worktree_setup_failure_fails_task(self):
         self.repo.create_cards([card("T")])
-        instance = self.make_daemon(
+        instance = self.make_worker(
             FakeExecutor(),
             max_iterations=1,
             worktree={"setup_command": "exit 3"},
@@ -191,7 +191,7 @@ class DaemonTest(unittest.TestCase):
 
         self.repo.create_cards([card("T")])
         reviewer = FakeReviewer()
-        instance = self.make_daemon(
+        instance = self.make_worker(
             FakeExecutor(report=report, on_run=add_line),
             reviewer,
             max_iterations=1,
@@ -225,7 +225,7 @@ class DaemonTest(unittest.TestCase):
 
         self.repo.create_cards([card("T")])
         reviewer = FakeReviewer()
-        instance = self.make_daemon(
+        instance = self.make_worker(
             FakeExecutor(report=report, on_run=add_line),
             reviewer,
             max_iterations=1,
@@ -258,7 +258,7 @@ class DaemonTest(unittest.TestCase):
 
         self.repo.create_cards([card("T")])
         reviewer = FakeReviewer()
-        instance = self.make_daemon(
+        instance = self.make_worker(
             FakeExecutor(report=report, on_run=add_lines),
             reviewer,
             max_iterations=1,
@@ -287,7 +287,7 @@ class DaemonTest(unittest.TestCase):
 
         self.repo.create_cards([card("T")])
         reviewer = FakeReviewer()
-        instance = self.make_daemon(FakeExecutor(report=report, on_run=add_line), reviewer, 1)
+        instance = self.make_worker(FakeExecutor(report=report, on_run=add_line), reviewer, 1)
         instance.run()
 
         self.assertEqual(reviewer.calls, ["T"])
@@ -311,7 +311,7 @@ class DaemonTest(unittest.TestCase):
                 observed["sees_a"] = os.path.isfile(os.path.join(worktree_path, "A.txt"))
 
         executor = FakeExecutor(on_run=on_run)
-        self.make_daemon(executor, max_iterations=3).run()
+        self.make_worker(executor, max_iterations=3).run()
 
         first = self.repo.get_task("A")
         second = self.repo.get_task("B")
@@ -331,7 +331,7 @@ class DaemonTest(unittest.TestCase):
         self.repo.create_cards([card("A", blocked_by=["B"]), card("B")])
         executor = FakeExecutor()
 
-        self.make_daemon(executor, max_iterations=3).run()
+        self.make_worker(executor, max_iterations=3).run()
 
         self.assertEqual(executor.calls, ["B", "A"])
         self.assertEqual(self.repo.get_task("A")["status"], "done")
@@ -342,7 +342,7 @@ class DaemonTest(unittest.TestCase):
         self.repo.transition("B", ["ready"], "failed", block_reason="boom")
         executor = FakeExecutor()
 
-        self.make_daemon(executor, max_iterations=1).run()
+        self.make_worker(executor, max_iterations=1).run()
 
         task = self.repo.get_task("A")
         self.assertEqual(task["status"], "blocked")
@@ -361,7 +361,7 @@ class DaemonTest(unittest.TestCase):
         executor = FakeExecutor(report=report)
         reviewer = FakeReviewer()
 
-        self.make_daemon(executor, reviewer, max_iterations=1).run()
+        self.make_worker(executor, reviewer, max_iterations=1).run()
 
         task = self.repo.get_task("T")
         self.assertEqual(task["status"], "failed")
@@ -373,7 +373,7 @@ class DaemonTest(unittest.TestCase):
         self.repo.create_cards([card("T")])
         executor = FakeExecutor(invalid_report=True)
 
-        self.make_daemon(executor, max_iterations=1).run()
+        self.make_worker(executor, max_iterations=1).run()
 
         task = self.repo.get_task("T")
         self.assertEqual(task["status"], "failed")
@@ -384,7 +384,7 @@ class DaemonTest(unittest.TestCase):
         executor = FakeExecutor()
         reviewer = FakeReviewer(verdicts=["reject"], reason="缺少测试证据")
 
-        self.make_daemon(executor, reviewer, max_iterations=6).run()
+        self.make_worker(executor, reviewer, max_iterations=6).run()
 
         task = self.repo.get_task("T")
         self.assertEqual(task["status"], "blocked")
@@ -402,7 +402,7 @@ class DaemonTest(unittest.TestCase):
         self.repo.create_cards([card("T")])
         reviewer = FakeReviewer(verdicts=["reject"], reason="实现偏离验收标准", category="execute")
 
-        self.make_daemon(FakeExecutor(), reviewer, max_iterations=1).run()
+        self.make_worker(FakeExecutor(), reviewer, max_iterations=1).run()
 
         attempt = self.repo.list_attempts("T")[0]
         self.assertEqual(attempt["review_verdict"], "reject")
@@ -413,7 +413,7 @@ class DaemonTest(unittest.TestCase):
         reviewer = FakeReviewer(verdicts=["pass"], reason="实现到位", score=92)
         self.repo.create_cards([card("T")])
 
-        self.make_daemon(FakeExecutor(), reviewer).run()
+        self.make_worker(FakeExecutor(), reviewer).run()
 
         attempt = self.repo.list_attempts("T")[0]
         self.assertEqual(attempt["review_verdict"], "pass")
@@ -428,7 +428,7 @@ class DaemonTest(unittest.TestCase):
     def test_sandbox_modes_are_recorded_per_attempt(self):
         """隔离强度是安全口径：每次尝试都要留下「执行/复审各用了什么沙箱」。"""
         self.repo.create_cards([card("T")])
-        instance = self.make_daemon(
+        instance = self.make_worker(
             FakeExecutor(),
             FakeReviewer(verdicts=["pass"]),
             exec={"model": None, "windows_sandbox": "bypass"},
@@ -447,7 +447,7 @@ class DaemonTest(unittest.TestCase):
         )
         self.repo.create_cards([card("T")])
 
-        self.make_daemon(FakeExecutor(), reviewer, max_iterations=1).run()
+        self.make_worker(FakeExecutor(), reviewer, max_iterations=1).run()
 
         attempt = self.repo.list_attempts("T")[0]
         self.assertEqual(attempt["review_score"], 35)
@@ -466,7 +466,7 @@ class DaemonTest(unittest.TestCase):
         }
         self.repo.create_cards([card("T")])
 
-        self.make_daemon(FakeExecutor(report=report), FakeReviewer(), max_iterations=1).run()
+        self.make_worker(FakeExecutor(report=report), FakeReviewer(), max_iterations=1).run()
 
         self.assertEqual(self.repo.get_task("T")["status"], "done")
         attempt = self.repo.list_attempts("T")[0]
@@ -482,7 +482,7 @@ class DaemonTest(unittest.TestCase):
         self.assertEqual(claimed[0]["id"], "T")
         executor = FakeExecutor()
 
-        self.make_daemon(executor, max_iterations=2).run()
+        self.make_worker(executor, max_iterations=2).run()
 
         attempts = self.repo.list_attempts("T")
         self.assertEqual([a["attempt_no"] for a in attempts], [1, 2])
@@ -491,12 +491,12 @@ class DaemonTest(unittest.TestCase):
         self.assertEqual(self.repo.get_task("T")["status"], "done")
         self.assertEqual(executor.calls, ["T"])
 
-    def test_ac7_second_daemon_is_rejected_by_lock(self):
-        lock = daemon.DaemonLock(os.path.join(self.data_dir, "daemon.lock"))
+    def test_ac7_second_worker_is_rejected_by_lock(self):
+        lock = worker.WorkerLock(os.path.join(self.data_dir, "worker.lock"))
         self.assertTrue(lock.acquire())
         try:
-            instance = self.make_daemon(FakeExecutor(), max_iterations=1)
-            with self.assertRaises(daemon.AlreadyRunning):
+            instance = self.make_worker(FakeExecutor(), max_iterations=1)
+            with self.assertRaises(worker.AlreadyRunning):
                 instance.run()
         finally:
             lock.release()
@@ -506,7 +506,7 @@ class DaemonTest(unittest.TestCase):
         executor = FakeExecutor(sleep_seconds=2)
         reviewer = FakeReviewer()
 
-        self.make_daemon(executor, reviewer, max_iterations=1, timeout_seconds=1).run()
+        self.make_worker(executor, reviewer, max_iterations=1, timeout_seconds=1).run()
 
         task = self.repo.get_task("T")
         self.assertEqual(task["status"], "failed")
@@ -537,7 +537,7 @@ class DaemonTest(unittest.TestCase):
 
         executor = FakeExecutor(on_run=cancel_running)
 
-        self.make_daemon(executor, reviewer, max_iterations=1).run()
+        self.make_worker(executor, reviewer, max_iterations=1).run()
 
         self.assertEqual(self.repo.get_task("T")["status"], "cancelled")
         self.assertEqual(reviewer.calls, [])
@@ -550,7 +550,7 @@ class DaemonTest(unittest.TestCase):
         self.repo.transition("T", ["review"], "done")
         executor = FakeExecutor()
 
-        self.make_daemon(executor, max_iterations=2).run()
+        self.make_worker(executor, max_iterations=2).run()
 
         self.assertEqual(self.repo.get_task("T")["status"], "done")
         self.assertEqual(executor.calls, [])
@@ -560,7 +560,7 @@ class DaemonTest(unittest.TestCase):
         self.repo.transition("T", ["ready"], "cancelled")
         executor = FakeExecutor()
 
-        self.make_daemon(executor, max_iterations=2).run()
+        self.make_worker(executor, max_iterations=2).run()
 
         self.assertEqual(self.repo.get_task("T")["status"], "cancelled")
         self.assertEqual(executor.calls, [])
@@ -570,7 +570,7 @@ class DaemonTest(unittest.TestCase):
         executor = FakeExecutor(session_id="exec-session-9")
         reviewer = FakeReviewer(session_id="review-session-9")
 
-        self.make_daemon(executor, reviewer, max_iterations=1).run()
+        self.make_worker(executor, reviewer, max_iterations=1).run()
 
         attempt = self.repo.list_attempts("T")[0]
         self.assertEqual(attempt["exec_session_id"], "exec-session-9")
@@ -581,7 +581,7 @@ class DaemonTest(unittest.TestCase):
 
     def test_worktree_is_created_per_task(self):
         self.repo.create_cards([card("T")])
-        self.make_daemon(FakeExecutor(), max_iterations=1).run()
+        self.make_worker(FakeExecutor(), max_iterations=1).run()
         task = self.repo.get_task("T")
         self.assertTrue(task["worktree_path"])
         self.assertTrue(os.path.isdir(task["worktree_path"]))
@@ -592,7 +592,7 @@ class DaemonTest(unittest.TestCase):
         reviewer = FakeReviewer()
         executor = FakeExecutor(missing_report=True)
 
-        self.make_daemon(executor, reviewer, max_iterations=1).run()
+        self.make_worker(executor, reviewer, max_iterations=1).run()
 
         task = self.repo.get_task("T")
         self.assertEqual(task["status"], "failed")
@@ -603,7 +603,7 @@ class DaemonTest(unittest.TestCase):
         self.repo.create_cards([card("A", blocked_by=["ghost"])])
         executor = FakeExecutor()
 
-        self.make_daemon(executor, max_iterations=1).run()
+        self.make_worker(executor, max_iterations=1).run()
 
         task = self.repo.get_task("A")
         self.assertEqual(task["status"], "blocked")
@@ -616,7 +616,7 @@ class DaemonTest(unittest.TestCase):
             executable=["bitlink-no-such-codex-executable"], project_root=self.project
         )
 
-        self.make_daemon(FakeExecutor(), broken_reviewer, max_iterations=1).run()
+        self.make_worker(FakeExecutor(), broken_reviewer, max_iterations=1).run()
 
         task = self.repo.get_task("T")
         self.assertEqual(task["status"], "ready")
@@ -632,7 +632,7 @@ class DaemonTest(unittest.TestCase):
         self.assertTrue(self.repo.transition("T", ["running"], "review"))
         executor = FakeExecutor()
 
-        self.make_daemon(executor, max_iterations=2).run()
+        self.make_worker(executor, max_iterations=2).run()
 
         attempts = self.repo.list_attempts("T")
         self.assertEqual([a["attempt_no"] for a in attempts], [1, 2])
@@ -644,7 +644,7 @@ class DaemonTest(unittest.TestCase):
         self.repo.create_cards([card("T")])
         self.repo.claim_ready(1)
         self.assertTrue(self.repo.transition("T", ["running"], "review"))
-        instance = self.make_daemon(FakeExecutor(), max_iterations=0)
+        instance = self.make_worker(FakeExecutor(), max_iterations=0)
         instance.repo = self.repo
 
         instance._fail("T", 1, "internal_error", "boom")
@@ -657,7 +657,7 @@ class DaemonTest(unittest.TestCase):
     def test_fail_records_event_when_transition_misses(self):
         self.repo.create_cards([card("T")])
         self.assertTrue(self.repo.transition("T", ["ready"], "done"))
-        instance = self.make_daemon(FakeExecutor(), max_iterations=0)
+        instance = self.make_worker(FakeExecutor(), max_iterations=0)
         instance.repo = self.repo
 
         instance._fail("T", 1, "internal_error", "boom")
@@ -670,7 +670,7 @@ class DaemonTest(unittest.TestCase):
 
     def test_interrupt_between_pass_write_and_done_transition_leaves_no_mismatch(self):
         self.repo.create_cards([card("T")])
-        instance = self.make_daemon(FakeExecutor(), FakeReviewer(), max_iterations=1)
+        instance = self.make_worker(FakeExecutor(), FakeReviewer(), max_iterations=1)
         original = db.Repository.transition
 
         def interrupt_done(repo, task_id, expect, to, **fields):
@@ -688,7 +688,7 @@ class DaemonTest(unittest.TestCase):
 
     def test_interrupt_between_reject_write_and_ready_transition_leaves_no_mismatch(self):
         self.repo.create_cards([card("T")])
-        instance = self.make_daemon(
+        instance = self.make_worker(
             FakeExecutor(), FakeReviewer(verdicts=["reject"], reason="需要补充测试"), max_iterations=1
         )
         original = db.Repository.transition
@@ -708,10 +708,10 @@ class DaemonTest(unittest.TestCase):
 
     def test_interrupt_during_submit_still_stops_and_terminates_children(self):
         self.repo.create_cards([card("A"), card("B")])
-        instance = self.make_daemon(FakeExecutor(), max_iterations=0)
+        instance = self.make_worker(FakeExecutor(), max_iterations=0)
         instance.repo = self.repo
 
-        with mock.patch.object(daemon, "ThreadPoolExecutor", _InterruptingPool), mock.patch.object(
+        with mock.patch.object(worker, "ThreadPoolExecutor", _InterruptingPool), mock.patch.object(
             instance.registry, "terminate_all"
         ) as terminate_all:
             with self.assertRaises(KeyboardInterrupt):
@@ -736,9 +736,9 @@ class DaemonTest(unittest.TestCase):
             return path
 
         with mock.patch.object(
-            daemon.worktree, "ensure_worktree", side_effect=ensure_then_cancel
+            worker.worktree, "ensure_worktree", side_effect=ensure_then_cancel
         ):
-            self.make_daemon(FakeExecutor(), max_iterations=1).run()
+            self.make_worker(FakeExecutor(), max_iterations=1).run()
 
         task = self.repo.get_task("T")
         self.assertEqual(task["status"], "cancelled")
@@ -786,7 +786,7 @@ class DaemonTest(unittest.TestCase):
         os.makedirs(os.path.join(self.data_dir, "worktrees", "T"))
         executor = FakeExecutor()
 
-        self.make_daemon(executor, max_iterations=1).run()
+        self.make_worker(executor, max_iterations=1).run()
 
         task = self.repo.get_task("T")
         self.assertEqual(task["status"], "failed")
@@ -808,7 +808,7 @@ class DaemonTest(unittest.TestCase):
             running.write_marker(self.data_dir, "T", pid=writer.pid)
             executor = FakeExecutor()
 
-            self.make_daemon(executor, max_iterations=1).run()
+            self.make_worker(executor, max_iterations=1).run()
         finally:
             writer.kill()
             writer.wait()
@@ -829,7 +829,7 @@ class DaemonTest(unittest.TestCase):
                 with open(marker, "r", encoding="utf-8") as handle:
                     seen["payload"] = json.load(handle)
 
-        self.make_daemon(FakeExecutor(on_run=observe), max_iterations=1).run()
+        self.make_worker(FakeExecutor(on_run=observe), max_iterations=1).run()
 
         self.assertTrue(seen.get("exists"), "运行期间应存在 running 标记")
         self.assertEqual(seen["payload"]["task_id"], "T")
@@ -839,7 +839,7 @@ class DaemonTest(unittest.TestCase):
 
     def test_cancel_terminates_running_subprocess_and_skips_review(self):
         self.repo.create_cards([card("T")])
-        instance = self.make_daemon(None, max_iterations=1)
+        instance = self.make_worker(None, max_iterations=1)
         instance.executor = RegistrySubprocessExecutor(instance.registry)
         reviewer = FakeReviewer()
         instance.reviewer = reviewer
@@ -873,7 +873,7 @@ class DaemonTest(unittest.TestCase):
 
     def test_stop_terminates_registered_subprocess(self):
         self.repo.create_cards([card("T")])
-        instance = self.make_daemon(None, max_iterations=1)
+        instance = self.make_worker(None, max_iterations=1)
         instance.executor = RegistrySubprocessExecutor(instance.registry)
         stopper = threading.Timer(1.0, instance.stop)
         stopper.start()
@@ -900,7 +900,7 @@ class DaemonTest(unittest.TestCase):
         防的回归：`_abort_attempt` 忽略 max_attempts，连续 Ctrl+C 会一直重排队。
         """
         self.repo.create_cards([card("T", max_attempts=1)])
-        instance = self.make_daemon(FakeExecutor(sleep_seconds=1), max_iterations=1)
+        instance = self.make_worker(FakeExecutor(sleep_seconds=1), max_iterations=1)
         stopper = threading.Timer(0.3, instance.stop)
         stopper.start()
         try:
@@ -918,7 +918,7 @@ class DaemonTest(unittest.TestCase):
         """tick 只提交任务，不能被执行时长拖住。
 
         防的回归：旧实现在 ThreadPoolExecutor 上下文里 future.result() 等全批
-        跑完，单卡默认超时 1800 秒，期间 daemon 主循环完全停摆。
+        跑完，单卡默认超时 1800 秒，期间 worker 主循环完全停摆。
         """
         self.repo.create_cards([card("A")])
         started = threading.Event()
@@ -928,7 +928,7 @@ class DaemonTest(unittest.TestCase):
             started.set()
             release.wait(5)
 
-        instance = self.make_daemon(
+        instance = self.make_worker(
             FakeExecutor(on_run=on_run), max_iterations=0, concurrency=2
         )
         instance.repo = self.repo
@@ -964,7 +964,7 @@ class DaemonTest(unittest.TestCase):
             else:
                 b_started.set()
 
-        instance = self.make_daemon(
+        instance = self.make_worker(
             FakeExecutor(on_run=on_run),
             max_iterations=None,
             concurrency=2,
@@ -1009,7 +1009,7 @@ class DaemonTest(unittest.TestCase):
             with lock:
                 state["running"] -= 1
 
-        self.make_daemon(
+        self.make_worker(
             FakeExecutor(on_run=observe), max_iterations=2, concurrency=1
         ).run()
 
@@ -1031,7 +1031,7 @@ class DaemonTest(unittest.TestCase):
 
         executor = FakeExecutor(on_run=cancel_running)
 
-        self.make_daemon(executor, max_iterations=1).run()
+        self.make_worker(executor, max_iterations=1).run()
 
         task = self.repo.get_task("T")
         self.assertEqual(task["status"], "cancelled")

@@ -1,9 +1,9 @@
 """任务运行标记：记录正在操作某个 worktree 的进程，供复用前判活。
 
 标记写在数据目录内（`<data-dir>/running/<task_id>.json`），不写进 worktree，
-避免污染 diff 与主仓库的 `git status`。daemon 派发时先写自己的 pid 占位，
+避免污染 diff 与主仓库的 `git status`。worker 派发时先写自己的 pid 占位，
 真正执行/review 的子进程启动后把 pid 覆盖成自己的，各自退出时只删自己那条；
-daemon 被强杀而子进程存活时标记会留下，下一次复用前据此判活。
+worker 被强杀而子进程存活时标记会留下，下一次复用前据此判活。
 """
 
 import json

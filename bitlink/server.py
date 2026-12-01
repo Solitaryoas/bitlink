@@ -468,7 +468,7 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
             return self._send(200, {"events": events})
 
         def _send_task_diff(self, task_id):
-            """某次尝试的 diff：复审工作台直接读 daemon 已落盘的 diff.patch。
+            """某次尝试的 diff：复审工作台直接读 worker 已落盘的 diff.patch。
 
             不复用 worktree 现场执行 git，避免和正在跑的 agent 抢索引；执行阶段
             还没进入复审时文件不存在，前端据此显示「本轮暂无 diff」。

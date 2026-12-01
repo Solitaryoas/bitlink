@@ -8,7 +8,7 @@ from bitlink import running
 
 
 class WorktreeError(RuntimeError):
-    """worktree 创建或清理失败；reason 供 daemon 直接写进 block_reason。"""
+    """worktree 创建或清理失败；reason 供 worker 直接写进 block_reason。"""
 
     def __init__(self, message, reason="worktree_setup_failed"):
         super().__init__(message)

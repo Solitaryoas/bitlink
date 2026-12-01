@@ -171,7 +171,7 @@ class TaskEventsTest(unittest.TestCase):
         conn.execute("INSERT INTO tasks(id, title) VALUES ('t1', '卡')")
         conn.execute(
             "INSERT INTO events(task_id, at, actor, type, payload) VALUES"
-            "('t1','a','daemon','task_created','{\"title\": \"卡\"}')"
+            "('t1','a','worker','task_created','{\"title\": \"卡\"}')"
         )
         conn.execute(
             "INSERT INTO events(task_id, at, actor, type, payload) VALUES"
@@ -188,7 +188,7 @@ class TaskEventsTest(unittest.TestCase):
         conn.execute("INSERT INTO tasks(id, title) VALUES ('t1', '卡')")
         conn.execute(
             "INSERT INTO events(task_id, at, actor, type, payload) VALUES"
-            "('t1','a','daemon','odd','not json{')"
+            "('t1','a','worker','odd','not json{')"
         )
         events = dashboard.task_events(conn, "t1")
         self.assertEqual(events[0]["payload"], "not json{")

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from bitlink import report as report_module
-from bitlink.daemon import load_report
+from bitlink.worker import load_report
 
 
 REPORT = {

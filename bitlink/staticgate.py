@@ -42,7 +42,7 @@ def _normalize(path):
 
 def evaluate(report_payload, patch_text):
     """对一次「小 diff」做静态判定，返回 {verdict, reason, findings, lines, files}。"""
-    # 旧产物里证据是字符串数组，先过一遍规范化，才能和 daemon 用同一套判据
+    # 旧产物里证据是字符串数组，先过一遍规范化，才能和 worker 用同一套判据
     report_payload = report_module.normalize_report(report_payload)
     lines, files = parse_patch(patch_text)
     findings = []

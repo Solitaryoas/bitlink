@@ -1,4 +1,4 @@
-"""命令行入口：init/add/plan/list/show/cancel/retry/approve/reject/daemon/dashboard/serve/say。
+"""命令行入口：init/add/plan/list/show/cancel/retry/approve/reject/worker/dashboard/serve/say。
 
 退出码统一为：0 成功、2 输入非法、3 不存在或环境不满足、
 4 没拿到可接受结果（状态不允许该操作、`say` 等待超时或消息执行失败）。
@@ -39,7 +39,7 @@ COMMANDS = (
     "retry",
     "approve",
     "reject",
-    "daemon",
+    "worker",
     "manager",
     "dashboard",
     "serve",
@@ -102,12 +102,12 @@ def build_parser():
         if name == "reject":
             sub.add_argument("task_id")
             sub.add_argument("--reason", default="")
-        if name == "daemon":
+        if name == "worker":
             sub.add_argument("--concurrency", type=int, default=None)
         if name == "manager":
             sub.add_argument("--interval", type=float, default=2.0, help="巡检间隔秒数")
             sub.add_argument("--concurrency", type=int, default=None, help="覆盖每个项目的并发上限")
-            sub.add_argument("--max-restarts", type=int, default=3, help="单个 daemon 连续异常后的最大重启次数")
+            sub.add_argument("--max-restarts", type=int, default=3, help="单个 worker 连续异常后的最大重启次数")
         if name == "dashboard":
             sub.add_argument("--host", default=None)
             sub.add_argument("--port", type=int, default=None)
@@ -498,8 +498,8 @@ def cmd_reject(args):
     return _run_action(args, "reject", reason=getattr(args, "reason", ""))
 
 
-def cmd_daemon(args):
-    from bitlink import daemon as daemon_module
+def cmd_worker(args):
+    from bitlink import worker as worker_module
 
     config = config_module.load_config(args.project, args.data_dir)
     data_dir = config["data_dir"]
@@ -507,17 +507,17 @@ def cmd_daemon(args):
         raise CliError(EXIT_ENV, f"数据目录尚未初始化，请先运行 bitlink init（{data_dir}）")
     if args.concurrency:
         config["concurrency"] = args.concurrency
-    instance = daemon_module.Daemon(config)
+    instance = worker_module.Worker(config)
     try:
         instance.run()
-    except daemon_module.AlreadyRunning as exc:
+    except worker_module.AlreadyRunning as exc:
         raise CliError(EXIT_ENV, str(exc)) from exc
     return EXIT_OK
 
 
 def cmd_manager(args):
-    """常驻巡检并守护每个项目的 daemon；不启动 AI，只做确定性调度。"""
-    from bitlink import daemon as daemon_module
+    """常驻巡检并守护每个项目的 worker；不启动 AI，只做确定性调度。"""
+    from bitlink import worker as worker_module
     from bitlink import manager as manager_module
 
     project_paths = None
@@ -553,7 +553,7 @@ def cmd_manager(args):
     )
     try:
         instance.run()
-    except daemon_module.AlreadyRunning as exc:
+    except worker_module.AlreadyRunning as exc:
         raise CliError(EXIT_ENV, str(exc)) from exc
     return EXIT_OK
 
@@ -740,7 +740,7 @@ HANDLERS = {
     "retry": cmd_retry,
     "approve": cmd_approve,
     "reject": cmd_reject,
-    "daemon": cmd_daemon,
+    "worker": cmd_worker,
     "manager": cmd_manager,
     "dashboard": cmd_dashboard,
     "serve": cmd_serve,

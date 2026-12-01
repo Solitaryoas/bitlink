@@ -411,7 +411,7 @@ class DispatchTaskTest(RouterTestBase):
             self.assertEqual(result["cards"], ["b" * 32])
             self.assertEqual(result["card_details"][0]["title"], "修复登录流程")
             self.assertEqual(result["card_details"][0]["status"], db.STATUS_READY)
-            self.assertIn("bitlink daemon", result["note"])
+            self.assertIn("bitlink worker", result["note"])
 
             repo = db.Repository(db.connect(data_dir))
             try:

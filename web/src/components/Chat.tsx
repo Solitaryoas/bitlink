@@ -959,7 +959,7 @@ export function Chat({
 
         {mode === "dispatch" && (
           <div className="border-t-[0.5px] border-[color:var(--color-edge)] px-4 py-2 text-[12px] text-[color:var(--color-faint)]">
-            只建任务卡，不会自动执行；需要另开 bitlink daemon
+            只建任务卡，不会自动执行；需要另开 bitlink worker
           </div>
         )}
       </div>

@@ -328,8 +328,8 @@ class LoadTest(unittest.TestCase):
                 }
             ]
         )
-        repo.record_event("t-load", "daemon", "claimed", {"attempt_no": 1})
-        repo.record_event("t-load", "daemon", "claimed", {"attempt_no": 2})
+        repo.record_event("t-load", 'worker', "claimed", {"attempt_no": 1})
+        repo.record_event("t-load", 'worker', "claimed", {"attempt_no": 2})
         conn.execute(
             "INSERT INTO attempts(task_id, attempt_no, phase, exec_exit_code, started_at)"
             " VALUES('t-load', 1, 'failed', 1, '2026-11-30T01:00:00+00:00')",

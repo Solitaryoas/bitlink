@@ -16,7 +16,7 @@ DEFAULTS = {
     "timeout_seconds": 1800,
     "max_attempts": 3,
     # Windows 上 Codex 的沙箱服务会把 agent 写出的文件封在另一个用户下，
-    # daemon 和人都读不到，worktree 等于不可用。这里不设默认值，要求显式选择：
+    # worker 和人都读不到，worktree 等于不可用。这里不设默认值，要求显式选择：
     # bypass（隔离只靠 worktree）或 service（沙箱启用，但产物可能不可读）。
     "exec": {"model": None, "windows_sandbox": None},
     # small_diff_lines：diff 行数不超过它时只跑静态闸门、不启动 reviewer。

@@ -10,7 +10,7 @@ from bitlink.report import normalize_report
 
 SCHEMA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "schemas")
 REPORT_SCHEMA_PATH = os.path.join(SCHEMA_DIR, "report.schema.json")
-# 工作区内的报告副本；daemon 读走后删除，避免污染 diff
+# 工作区内的报告副本；worker 读走后删除，避免污染 diff
 FALLBACK_REPORT_NAME = ".bitlink-report.json"
 AGENTS_INLINE_LIMIT = 8000
 
@@ -147,7 +147,7 @@ class CodexExecutor:
             "--output-schema",
             self.schema_path,
         ]
-        # Windows 沙箱服务会给 agent 写出的文件加另一个用户的 ACL，daemon 读不到，
+        # Windows 沙箱服务会给 agent 写出的文件加另一个用户的 ACL，worker 读不到，
         # diff 和人工合并都没法做；bypass 模式下隔离边界只剩 worktree。
         if os.name == "nt" and self.sandbox_mode == "bypass":
             command.append("--dangerously-bypass-approvals-and-sandbox")

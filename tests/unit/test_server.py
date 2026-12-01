@@ -197,7 +197,7 @@ class ServerTest(unittest.TestCase):
             "('t5', '事件流的卡', '描述', '{\"items\": []}', 'ready', '[]', 0, 3,"
             " '2026-11-29T00:00:00+00:00', '2026-11-29T00:00:00+00:00')"
         )
-        db.Repository(conn).record_event("t5", "daemon", "task_created", {"title": "事件流的卡"})
+        db.Repository(conn).record_event("t5", "worker", "task_created", {"title": "事件流的卡"})
         db.Repository(conn).record_event("t5", "human", "cancel", None)
         conn.close()
 
@@ -207,7 +207,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         events = payload["events"]
         self.assertEqual([e["type"] for e in events], ["task_created", "cancel"])
-        self.assertEqual([e["actor"] for e in events], ["daemon", "human"])
+        self.assertEqual([e["actor"] for e in events], ["worker", "human"])
         self.assertEqual(events[0]["payload"], {"title": "事件流的卡"})
         self.assertIsNone(events[1]["payload"])
 
@@ -237,7 +237,7 @@ class ServerTest(unittest.TestCase):
         )
         conn.commit()
         repo_events = db.Repository(conn)
-        repo_events.record_event("r1", "daemon", "claimed", {"attempt_no": 1})
+        repo_events.record_event("r1", "worker", "claimed", {"attempt_no": 1})
         conn.close()
         attempt_dir = os.path.join(data_dir, "attempts", "r1", "1")
         os.makedirs(attempt_dir)
@@ -972,7 +972,7 @@ class ChatApiTest(unittest.TestCase):
                 {"id": "card-1", "title": "修复登录", "status": "ready", "priority": 0, "blocked_by": []}
             ],
             "warnings": [],
-            "note": "任务卡已入队，需要该项目执行 bitlink daemon 才会开始跑",
+            "note": "任务卡已入队，需要该项目执行 bitlink worker 才会开始跑",
         }
         with mock.patch.object(server.chat_module, "run_turn") as run_turn:
             with mock.patch.object(server.router_module, "dispatch_task", return_value=result) as dispatch:
@@ -982,7 +982,7 @@ class ChatApiTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(self._events(raw), ["status", "cards", "final"])
         self.assertIn("修复登录", raw)
-        self.assertIn("bitlink daemon", raw)
+        self.assertIn("bitlink worker", raw)
         dispatch.assert_called_once()
         self.assertEqual(dispatch.call_args.args[1], "修登录")
         self.assertEqual(dispatch.call_args.kwargs["message_id"], "turn-1")

@@ -1,9 +1,9 @@
 """任务卡流水线：把一张卡从入队到提交走过的阶段算成一张只读视图。
 
 五个阶段固定有序：排队 → 准备工作区 → 执行 → 复审 → 提交。
-每张卡只有一个处理它的 daemon，所以「它现在走到哪一步」完全由库里的
+每张卡只有一个处理它的 worker，所以「它现在走到哪一步」完全由库里的
 tasks / attempts / events 三张表加上 `attempts/<task>/<n>/` 下的日志文件决定，
-不需要 daemon 额外上报——这也是它能在 daemon 重启、页面刷新后照样成立的原因。
+不需要 worker 额外上报——这也是它能在 worker 重启、页面刷新后照样成立的原因。
 
 时间来源（全部是已有事实，不做估算之外的推断）：
 
@@ -316,7 +316,7 @@ def build(data_dir, task, attempt=None, events=None, compact=False, now=None):
 
     stages = []
 
-    # 1. 排队：建卡 → 被 daemon 认领
+    # 1. 排队：建卡 → 被 worker 认领
     if claimed_at is not None:
         stages.append(_stage("queued", STAGES[0][1], STATE_DONE, created_at, claimed_at, now=now))
     elif status == db_module.STATUS_READY:

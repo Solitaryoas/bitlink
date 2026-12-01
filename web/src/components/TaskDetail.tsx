@@ -31,7 +31,7 @@ function scoreText(score?: number | null) {
  * 后端新增一类事件时，界面会退化成显示原始 type，不会崩也不会空白。
  */
 export const EVENT_LABELS: Record<string, string> = {
-  // 实际会出现在库里的 daemon 事件（与 bitlink/daemon.py、bitlink/db.py 的 type 字面量对齐）
+  // 实际会出现在库里的 worker 事件（与 bitlink/worker.py、bitlink/db.py 的 type 字面量对齐）
   claimed: "派发认领",
   done: "完成",
   failed: "失败",
@@ -72,7 +72,7 @@ function eventLabel(type: string): string {
 }
 
 function actorTone(actor: string): "accent" | "green" | "neutral" {
-  if (actor === "daemon") return "accent";
+  if (actor === "worker") return "accent";
   if (actor === "human") return "green";
   return "neutral";
 }
@@ -732,7 +732,7 @@ function ReviewPanel({
         )}
         {!loading && !error && data && !data.available && attempts.length > 0 && (
           <p className="rounded-[8px] bg-[color:var(--color-panel-2)] px-3 py-2 text-[12px] leading-5 text-[color:var(--color-muted)]">
-            本轮还没有 diff.patch。执行结束进入复审后，daemon 会把改动落盘到这里。
+            本轮还没有 diff.patch。执行结束进入复审后，worker 会把改动落盘到这里。
           </p>
         )}
         {data?.available && (
@@ -1208,7 +1208,7 @@ export function TaskDetail({
             </div>
             <div className="flex items-center justify-between text-[12px]">
               <span className="text-[color:var(--color-muted)]">处理人</span>
-              <span className="text-[color:var(--color-ink)]">本机 daemon</span>
+              <span className="text-[color:var(--color-ink)]">本机 worker</span>
             </div>
             <div className="flex items-center justify-between text-[12px]">
               <span className="text-[color:var(--color-muted)]">优先级</span>

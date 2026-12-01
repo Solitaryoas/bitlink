@@ -514,7 +514,7 @@ export default function App() {
   };
 
   const addHint = () => {
-    // 加号是占位：daemon 侧没有创建项目 API，不做一个假的新建流程。
+    // 加号是占位：worker 侧没有创建项目 API，不做一个假的新建流程。
     showToast("项目由命令行初始化：在目标仓库运行 bitlink init，刷新后即出现在侧栏。");
   };
 

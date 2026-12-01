@@ -47,7 +47,7 @@ export function parseBlockedBy(raw: unknown): string[] {
       const parsed = JSON.parse(text);
       if (Array.isArray(parsed)) return parsed.map(String);
     } catch {
-      // 不是 JSON：继续按 daemon 的 dependency:<id>:blocked 格式解析
+      // 不是 JSON：继续按 worker 的 dependency:<id>:blocked 格式解析
     }
     const dependencies = text
       .split(/[,;]/)
@@ -58,7 +58,7 @@ export function parseBlockedBy(raw: unknown): string[] {
   return [];
 }
 
-/** 把 daemon 的 `dependency:<id>:blocked` 原始原因转成一句人话。 */
+/** 把 worker 的 `dependency:<id>:blocked` 原始原因转成一句人话。 */
 export function formatBlockReason(raw?: string | null): string {
   if (!raw) return "";
   const match = raw.match(/^dependency:([0-9a-zA-Z-]+)(?::([a-z_]+))?$/i);

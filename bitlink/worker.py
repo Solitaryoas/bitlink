@@ -1,7 +1,7 @@
-"""daemon：单实例文件锁、崩溃恢复、依赖门控派发、超时终止与优雅退出。
+"""worker：单实例文件锁、崩溃恢复、依赖门控派发、超时终止与优雅退出。
 
 每张任务在独立 worktree 里执行；状态变化一律走 Repository 的条件更新，
-人工命令与 daemon 的竞争由 SQL 的 `WHERE status IN (...)` 裁决。
+人工命令与 worker 的竞争由 SQL 的 `WHERE status IN (...)` 裁决。
 """
 
 import json
@@ -25,10 +25,10 @@ MONITOR_INTERVAL_SECONDS = 0.5
 
 
 class AlreadyRunning(RuntimeError):
-    """已有 daemon 实例持有文件锁。"""
+    """已有 worker 实例持有文件锁。"""
 
 
-class DaemonLock:
+class WorkerLock:
     """跨平台排他文件锁：Windows 用 msvcrt，POSIX 用 fcntl。"""
 
     def __init__(self, path):
@@ -72,7 +72,7 @@ class DaemonLock:
             self._handle = None
 
 
-class Daemon:
+class Worker:
     def __init__(
         self,
         config,
@@ -142,9 +142,9 @@ class Daemon:
                     "拥有当前用户的完整权限；隔离边界只有 worktree。",
                     file=sys.stderr,
                 )
-        lock = DaemonLock(os.path.join(self.data_dir, "daemon.lock"))
+        lock = WorkerLock(os.path.join(self.data_dir, "worker.lock"))
         if not lock.acquire():
-            raise AlreadyRunning(f"已有 daemon 实例持有锁：{lock.path}")
+            raise AlreadyRunning(f"已有 worker 实例持有锁：{lock.path}")
 
         self.repo = db.Repository(db.connect(self.data_dir))
         monitor = None
@@ -195,7 +195,7 @@ class Daemon:
     def _monitor_cancellations(self):
         """轻量监督线程：发现有任务被人工 cancel 时终止它的子进程。
 
-        CLI 只改数据库，不直接与 daemon 通信；daemon 也不能阻塞在
+        CLI 只改数据库，不直接与 worker 通信；worker 也不能阻塞在
         `executor.run` 里轮询，所以用独立线程按固定间隔读状态。
         """
         while not self._monitor_stop.wait(MONITOR_INTERVAL_SECONDS):
@@ -218,7 +218,7 @@ class Daemon:
         """认领空闲槽位并立即返回；实际执行交给常驻线程池。
 
         不能在本方法里等 future 结束：单卡默认超时 1800 秒，等待期间
-        daemon 主循环停摆，新入队的卡即使还有空闲并发槽也完全不动。
+        worker 主循环停摆，新入队的卡即使还有空闲并发槽也完全不动。
         """
         if self._stop:
             return []
@@ -313,7 +313,7 @@ class Daemon:
                     task["id"], [db.STATUS_READY], db.STATUS_BLOCKED, block_reason=reason
                 ):
                     self.repo.record_event(
-                        task["id"], "daemon", "blocked", {"reason": reason}
+                        task["id"], "worker", "blocked", {"reason": reason}
                     )
                 break
 
@@ -528,11 +528,11 @@ class Daemon:
                 )
             if changed:
                 self.repo.record_event(
-                    task_id, "daemon", "done", {"attempt_no": attempt_no, "commit": commit_sha}
+                    task_id, "worker", "done", {"attempt_no": attempt_no, "commit": commit_sha}
                 )
             else:
                 self.repo.record_event(
-                    task_id, "daemon", "done_transition_missed", {"attempt_no": attempt_no}
+                    task_id, "worker", "done_transition_missed", {"attempt_no": attempt_no}
                 )
             return
 
@@ -554,7 +554,7 @@ class Daemon:
             self._handle_cancelled(task_id, attempt_no)
             return True
         if self._stop:
-            self._abort_attempt(task_id, attempt_no, "daemon_stopped")
+            self._abort_attempt(task_id, attempt_no, "worker_stopped")
             return True
         return False
 
@@ -577,7 +577,7 @@ class Daemon:
             current = self.repo.get_task(task_id)
             self.repo.record_event(
                 task_id,
-                "daemon",
+                "worker",
                 "failed_transition_missed",
                 {
                     "reason": reason,
@@ -587,7 +587,7 @@ class Daemon:
             )
             return
         self.repo.record_event(
-            task_id, "daemon", "failed", {"reason": reason, "detail": detail}
+            task_id, "worker", "failed", {"reason": reason, "detail": detail}
         )
 
     def _static_gate(self, task, report_path, diff_path):
@@ -660,7 +660,7 @@ class Daemon:
                 ):
                     self.repo.record_event(
                         task_id,
-                        "daemon",
+                        "worker",
                         "rejected",
                         {
                             "attempt_no": attempt_no,
@@ -677,18 +677,18 @@ class Daemon:
                     task_id, [db.STATUS_REVIEW], db.STATUS_BLOCKED, block_reason=block_reason
                 ):
                     self.repo.record_event(
-                        task_id, "daemon", "blocked", {"reason": block_reason}
+                        task_id, "worker", "blocked", {"reason": block_reason}
                     )
                     return
             if not cancelled:
                 self.repo.record_event(
-                    task_id, "daemon", "reject_transition_missed", {"reason": reason}
+                    task_id, "worker", "reject_transition_missed", {"reason": reason}
                 )
         if cancelled:
             self._handle_cancelled(task_id, attempt_no)
 
     def _abort_attempt(self, task_id, attempt_no, reason):
-        """中断一次尝试（daemon 停止）：attempt 标 interrupted，任务按预算回 ready/blocked。"""
+        """中断一次尝试（worker 停止）：attempt 标 interrupted，任务按预算回 ready/blocked。"""
         self.repo.update_attempt(
             task_id, attempt_no, phase="interrupted", reason=reason, ended_at=db.now_iso()
         )
@@ -708,7 +708,7 @@ class Daemon:
         )
         self.repo.record_event(
             task_id,
-            "daemon",
+            "worker",
             "interrupted",
             {"reason": reason, "status": new_status if changed else None},
         )
@@ -732,7 +732,7 @@ class Daemon:
                 removed = False
         self.repo.record_event(
             task_id,
-            "daemon",
+            "worker",
             "interrupted",
             {"reason": "cancelled", "worktree_removed": removed},
         )

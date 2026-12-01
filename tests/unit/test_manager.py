@@ -24,7 +24,7 @@ def _init_project(data_dir, root):
     conn.close()
 
 
-class FakeDaemon:
+class FakeWorker:
     def __init__(self, config):
         self.config = config
         self.started = threading.Event()
@@ -49,17 +49,17 @@ class ManagerTest(unittest.TestCase):
         os.makedirs(self.root, exist_ok=True)
         _init_project(self.data_dir, self.root)
         self.project = {"path": self.root, "name": "repo", "data_dir": self.data_dir}
-        self.daemons = []
+        self.workers = []
 
     def _manager(self, **kwargs):
         def factory(config):
-            daemon = FakeDaemon(config)
-            self.daemons.append(daemon)
-            return daemon
+            worker = FakeWorker(config)
+            self.workers.append(worker)
+            return worker
 
         options = {
             "projects_provider": lambda: [self.project],
-            "daemon_factory": factory,
+            "worker_factory": factory,
             "config_loader": lambda path: {
                 "project_root": path,
                 "data_dir": self.data_dir,
@@ -80,10 +80,10 @@ class ManagerTest(unittest.TestCase):
         self.assertEqual(snapshot["projects"], [])
         self.assertEqual(snapshot["totals"]["projects"], 0)
 
-    def test_poll_once_starts_daemon_and_writes_running_state(self):
+    def test_poll_once_starts_worker_and_writes_running_state(self):
         instance = self._manager()
         instance.poll_once()
-        self.assertTrue(self.daemons[0].started.wait(2))
+        self.assertTrue(self.workers[0].started.wait(2))
         snapshot = manager.status_snapshot(self.home)
         self.assertEqual(len(snapshot["projects"]), 1)
         project = snapshot["projects"][0]
@@ -92,15 +92,15 @@ class ManagerTest(unittest.TestCase):
         self.assertEqual(project["slots"]["total"], 2)
         self.assertTrue(snapshot["running"])
         self.assertEqual(snapshot["totals"]["projects"], 1)
-        self.assertIn("daemon.started", [event["kind"] for event in snapshot["events"]])
+        self.assertIn("worker.started", [event["kind"] for event in snapshot["events"]])
 
-    def test_stop_stops_managed_daemon(self):
+    def test_stop_stops_managed_worker(self):
         instance = self._manager()
         instance.poll_once()
-        self.assertTrue(self.daemons[0].started.wait(2))
+        self.assertTrue(self.workers[0].started.wait(2))
         instance.stop()
         instance._shutdown()
-        self.assertTrue(self.daemons[0].stopped)
+        self.assertTrue(self.workers[0].stopped)
 
     def test_run_writes_started_and_stopped_events(self):
         instance = self._manager(max_iterations=1, interval_seconds=0.01)
@@ -112,10 +112,10 @@ class ManagerTest(unittest.TestCase):
         kinds = [event["kind"] for event in snapshot["events"]]
         self.assertIn("manager.started", kinds)
         self.assertIn("manager.stopped", kinds)
-        self.assertIn("daemon.started", kinds)
+        self.assertIn("worker.started", kinds)
 
-    def test_dead_daemon_restarts_then_gives_up(self):
-        class QuickExitDaemon:
+    def test_dead_worker_restarts_then_gives_up(self):
+        class QuickExitWorker:
             def __init__(self, config):
                 self.config = config
 
@@ -125,7 +125,7 @@ class ManagerTest(unittest.TestCase):
             def stop(self):
                 return None
 
-        instance = self._manager(daemon_factory=QuickExitDaemon, max_restarts=1)
+        instance = self._manager(worker_factory=QuickExitWorker, max_restarts=1)
         instance.poll_once()
         time.sleep(0.02)
         instance.poll_once()
@@ -135,7 +135,7 @@ class ManagerTest(unittest.TestCase):
         project = snapshot["projects"][0]
         self.assertEqual(project["state"], "failed")
         self.assertEqual(project["restart_count"], 1)
-        self.assertIn("daemon.gave_up", [event["kind"] for event in snapshot["events"]])
+        self.assertIn("worker.gave_up", [event["kind"] for event in snapshot["events"]])
 
 
 class AtomicWriteTest(unittest.TestCase):

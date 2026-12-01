@@ -233,7 +233,7 @@ def dispatch_task(
         "draft": plan["draft_path"],
         "plan_session_id": plan["session_id"],
         "warnings": plan["warnings"],
-        "note": "任务卡已入队，需要该项目执行 bitlink daemon 才会开始跑",
+        "note": "任务卡已入队，需要该项目执行 bitlink worker 才会开始跑",
     }
 
 

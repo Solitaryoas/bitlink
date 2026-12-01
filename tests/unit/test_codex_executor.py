@@ -4,7 +4,7 @@ import sys
 import tempfile
 import unittest
 
-from bitlink.daemon import load_report
+from bitlink.worker import load_report
 from bitlink.executors import codex
 from bitlink.executors.base import ExecResult
 

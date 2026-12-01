@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 
 from bitlink import versions
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 DB_FILENAME = "bitlink.db"
 
 STATUS_READY = "ready"
@@ -273,6 +273,18 @@ def migrate(conn):
         for column in ("exec_sandbox", "review_sandbox"):
             if column not in attempt_columns:
                 conn.execute(f"ALTER TABLE attempts ADD COLUMN {column} TEXT")
+    if version < 10:
+        # v10：调度进程从 daemon 改名为 worker；把历史留痕里的旧叫法一起改掉，
+        # 否则同一条事件流里会混着两个名字。
+        conn.execute("UPDATE events SET actor = 'worker' WHERE actor = 'daemon'")
+        conn.execute(
+            "UPDATE attempts SET reason = REPLACE(reason, 'daemon_', 'worker_') "
+            "WHERE reason LIKE 'daemon_%'"
+        )
+        conn.execute(
+            "UPDATE tasks SET block_reason = REPLACE(block_reason, 'daemon_', 'worker_') "
+            "WHERE block_reason LIKE 'daemon_%'"
+        )
     # 版本号曾出现过「已写成新版本、但列没补齐」的旧库；列存在性比版本号可靠，
     # 因此最后再做一次幂等补列，避免这类库永远卡在「版本 8 却没有 priority」。
     task_columns = {
@@ -470,7 +482,7 @@ class Repository:
             cursor = self.conn.execute(sql, params)
             return cursor.rowcount == 1
 
-    def claim_ready(self, limit, actor="daemon"):
+    def claim_ready(self, limit, actor="worker"):
         """在同一事务里抢占至多 limit 个依赖已满足的 ready 任务。"""
         if limit <= 0:
             return []
@@ -530,7 +542,7 @@ class Repository:
             )
 
     def set_task_fields(self, task_id, **fields):
-        """不校验状态地更新任务字段；只给 daemon 在 running 内记录派生信息用。"""
+        """不校验状态地更新任务字段；只给 worker 在 running 内记录派生信息用。"""
         unknown = set(fields) - _TASK_UPDATE_FIELDS
         if unknown:
             raise ValueError(f"不允许更新字段：{sorted(unknown)}")
@@ -561,7 +573,7 @@ class Repository:
     def recover_running(self):
         """启动时收敛遗留 running/review：attempt 标 interrupted，任务按预算回 ready 或 blocked。
 
-        review 也要收敛：daemon 在 review 阶段被强杀时任务会停在 review，
+        review 也要收敛：worker 在 review 阶段被强杀时任务会停在 review，
         只查 running 会让它永久占用并发槽。规则与技术方案一致——重新入队，
         但 attempt_count 达到 max_attempts 时转 blocked。
         """
@@ -581,7 +593,7 @@ class Repository:
                 if attempt is not None and attempt["ended_at"] is None:
                     self.conn.execute(
                         "UPDATE attempts SET phase = 'interrupted', "
-                        "reason = COALESCE(reason, 'daemon_restarted'), ended_at = ? WHERE id = ?",
+                        "reason = COALESCE(reason, 'worker_restarted'), ended_at = ? WHERE id = ?",
                         (timestamp, attempt["id"]),
                     )
                 if task["attempt_count"] < task["max_attempts"]:
@@ -599,7 +611,7 @@ class Repository:
                     (
                         task["id"],
                         timestamp,
-                        "daemon",
+                        "worker",
                         "recovered",
                         json.dumps(
                             {"from": task["status"], "status": new_status},

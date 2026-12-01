@@ -545,22 +545,22 @@ class CliTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 2)
 
-    def test_daemon_with_held_lock_returns_3(self):
-        """第二个 daemon 实例必须退出码 3，而不是进入调度循环。
+    def test_worker_with_held_lock_returns_3(self):
+        """第二个 worker 实例必须退出码 3，而不是进入调度循环。
 
-        防的回归：cmd_daemon 不再把 AlreadyRunning 映射成 EXIT_ENV，或锁文件
-        路径变化导致单实例约束失效（同一任务被两个 daemon 双跑）。
+        防的回归：cmd_worker 不再把 AlreadyRunning 映射成 EXIT_ENV，或锁文件
+        路径变化导致单实例约束失效（同一任务被两个 worker 双跑）。
         """
-        from bitlink import daemon as daemon_module
+        from bitlink import worker as worker_module
 
-        # Windows 上 daemon 要求显式选择沙箱模式，先写配置，才能走到锁这一层
+        # Windows 上 worker 要求显式选择沙箱模式，先写配置，才能走到锁这一层
         with open(os.path.join(self.data_dir, "config.json"), "w", encoding="utf-8") as handle:
             json.dump({"exec": {"windows_sandbox": "service"}}, handle)
 
-        lock = daemon_module.DaemonLock(os.path.join(self.data_dir, "daemon.lock"))
+        lock = worker_module.WorkerLock(os.path.join(self.data_dir, "worker.lock"))
         self.assertTrue(lock.acquire())
         try:
-            result = run_cli(["daemon"], self.repo_path, self.data_dir, timeout=30)
+            result = run_cli(["worker"], self.repo_path, self.data_dir, timeout=30)
         finally:
             lock.release()
         self.assertEqual(result.returncode, 3)
