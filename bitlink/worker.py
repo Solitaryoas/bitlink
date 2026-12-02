@@ -154,6 +154,7 @@ class Worker:
                 self.project_root
             )
             self.repo.recover_running()
+            self._prune_worktrees("startup")
             monitor = threading.Thread(
                 target=self._monitor_cancellations,
                 name="bitlink-cancel-monitor",
@@ -401,6 +402,55 @@ class Worker:
                 reason="worktree_setup_failed",
             )
 
+    def _prune_worktrees(self, trigger):
+        """按保留策略清理已完成任务的 worktree 目录，只删目录、保留分支。
+
+        配置见 `worktree.keep_days_done` / `worktree.max_count`；非 done 任务
+        一律不动，清理失败也不影响任务推进。
+        """
+        settings = self.config.get("worktree") or {}
+        try:
+            keep_days = int(settings.get("keep_days_done") or 0)
+            max_count = int(settings.get("max_count") or 0)
+        except (TypeError, ValueError):
+            return []
+        if keep_days <= 0 and max_count <= 0:
+            return []
+        if self.repo is None:
+            return []
+        try:
+            removed = worktree.prune_worktrees(
+                self.project_root,
+                self.worktrees_dir,
+                self.data_dir,
+                self.repo.list_tasks(),
+                keep_days_done=keep_days,
+                max_count=max_count,
+            )
+        except Exception:  # noqa: BLE001 - 清理失败不能阻断任务执行
+            return []
+        for item in removed:
+            task_id = item.get("task_id")
+            try:
+                # 目录已删：清掉 worktree_path，工作区看板不再展示失效入口。
+                self.repo.transition(
+                    task_id, [db.STATUS_DONE], db.STATUS_DONE, worktree_path=None
+                )
+                self.repo.record_event(
+                    task_id,
+                    "worker",
+                    "worktree_pruned",
+                    {
+                        "path": item.get("path"),
+                        "reason": item.get("reason"),
+                        "age_days": item.get("age_days"),
+                        "trigger": trigger,
+                    },
+                )
+            except Exception:  # noqa: BLE001 - 单个任务清库失败不影响其它任务
+                continue
+        return removed
+
     def _execute_attempt(self, task_id, attempt_no, attempt_dir, worktree_path, base_commit):
         changed = self.repo.transition(
             task_id,
@@ -530,6 +580,7 @@ class Worker:
                 self.repo.record_event(
                     task_id, "worker", "done", {"attempt_no": attempt_no, "commit": commit_sha}
                 )
+                self._prune_worktrees("done")
             else:
                 self.repo.record_event(
                     task_id, "worker", "done_transition_missed", {"attempt_no": attempt_no}

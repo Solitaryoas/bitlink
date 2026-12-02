@@ -28,7 +28,15 @@ DEFAULTS = {
     "plan": {"model": None, "timeout_seconds": 300, "lessons": 5},
     # 新建 worktree 后执行的初始化命令（如 npm ci）。worktree 里没有被
     # .gitignore 忽略的依赖目录，不装依赖 agent 跑不了构建和测试。
-    "worktree": {"setup_command": None, "setup_timeout_seconds": 900},
+    # keep_days_done：已完成任务的 worktree 保留天数，到期只删目录、保留分支；
+    # max_count：本项目 worktree 目录总上限，超量时从最老的已完成任务开始删。
+    # 两者都只作用于 done 任务；置 0 表示关闭对应规则。
+    "worktree": {
+        "setup_command": None,
+        "setup_timeout_seconds": 900,
+        "keep_days_done": 7,
+        "max_count": 20,
+    },
     "dashboard": {"port": 8787},
     # token：`bitlink serve` 绑到非回环地址时必须配置，写操作要带
     # `X-BitLink-Token`；只绑 127.0.0.1 时可不配（同机进程视为可信）。

@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+from datetime import datetime, timezone
 
 from bitlink import running
 
@@ -136,6 +137,110 @@ def remove_worktree(project_root, path):
     if os.path.isdir(path):
         shutil.rmtree(path, ignore_errors=True)
     return completed.returncode == 0 or not os.path.isdir(path)
+
+
+def _parse_time(value):
+    if not value:
+        return None
+    text = str(value).strip().replace("Z", "+00:00")
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+
+
+def _age_days(task, path, now):
+    """完成时间距离现在的天数；没有可用时间时退回目录 mtime。"""
+    parsed = _parse_time(task.get("updated_at"))
+    if parsed is None:
+        try:
+            parsed = datetime.fromtimestamp(os.path.getmtime(path), tz=timezone.utc)
+        except OSError:
+            return 0.0
+    return max(0.0, (now - parsed).total_seconds() / 86400)
+
+
+def prune_worktrees(
+    project_root,
+    worktrees_dir,
+    data_dir,
+    tasks,
+    keep_days_done=0,
+    max_count=0,
+    now=None,
+):
+    """按保留策略与数量上限清理**已完成任务**的 worktree 目录，分支始终保留。
+
+    - keep_days_done > 0：任务完成超过这么多天后删除目录；
+    - max_count > 0：worktree 目录总数超过上限时，从最老的已完成任务开始删；
+    - 运行中/复审/待派发/失败/卡住的任务一律不动，有存活运行标记的也跳过；
+    - 返回被删除的 [{"task_id", "path", "reason", "age_days"}]，由调用方清库并记事件。
+    """
+    keep_days_done = max(0, int(keep_days_done or 0))
+    max_count = max(0, int(max_count or 0))
+    if keep_days_done == 0 and max_count == 0:
+        return []
+    if not os.path.isdir(worktrees_dir):
+        return []
+
+    now = now or datetime.now(timezone.utc)
+    root = os.path.abspath(worktrees_dir)
+    candidates = []
+    for task in tasks:
+        if task.get("status") != "done":
+            continue
+        path = task.get("worktree_path")
+        if not path or not os.path.isdir(path):
+            continue
+        # 只清理本项目 worktrees 目录下的直属子目录，避免误删自定义路径。
+        if os.path.dirname(os.path.abspath(path)) != root:
+            continue
+        marker = running.read_marker(data_dir, task.get("id"))
+        if marker is not None and running.pid_is_alive(marker.get("pid")):
+            continue
+        candidates.append(
+            {"task": task, "path": path, "age_days": _age_days(task, path, now)}
+        )
+
+    removed = []
+
+    def _remove(item, reason):
+        if not remove_worktree(project_root, item["path"]):
+            return False
+        removed.append(
+            {
+                "task_id": item["task"].get("id"),
+                "path": item["path"],
+                "reason": reason,
+                "age_days": round(item["age_days"], 2),
+            }
+        )
+        return True
+
+    # 1) 超过保留天数的已完成 worktree
+    if keep_days_done > 0:
+        for item in list(candidates):
+            if item["age_days"] >= keep_days_done and _remove(item, "retention"):
+                candidates.remove(item)
+
+    # 2) 超量时从最老的已完成 worktree 开始删（失败/卡住的不动）
+    if max_count > 0:
+        try:
+            total = len([name for name in os.listdir(root) if os.path.isdir(os.path.join(root, name))])
+        except OSError:
+            total = 0
+        overflow = total - max_count
+        if overflow > 0:
+            candidates.sort(key=lambda item: item["age_days"], reverse=True)
+            for item in list(candidates):
+                if overflow <= 0:
+                    break
+                if _remove(item, "max_count"):
+                    candidates.remove(item)
+                    overflow -= 1
+
+    return removed
 
 
 def make_diff(worktree_path, base_ref, out_path):
