@@ -1,3 +1,6 @@
+import type { ReactNode } from "react";
+import { Archive, ArchiveRestore, ExternalLink, Focus, GitBranch } from "lucide-react";
+
 import { cn } from "../../lib/utils";
 import { CARD_W, HEADER_H, TURN_H, type Point } from "./layout";
 import type { ConversationNode, TurnNode, TurnStatus } from "./model";
@@ -70,27 +73,76 @@ function CollapseButton({
   );
 }
 
+/**
+ * 卡片悬浮动作：直接在地图上完成打开 / 聚焦 / 归档，
+ * 不再需要先选中卡片、再操作右侧详情面板。
+ * 按下与点击都要阻止冒泡，否则会被 MapCanvas 当成拖拽或选中。
+ */
+function CardAction({
+  label,
+  active,
+  onClick,
+  children,
+}: {
+  label: string;
+  active?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick();
+      }}
+      className={cn(
+        "grid size-[22px] place-items-center rounded-[5px] transition-colors hover:bg-[color:var(--color-hover)]",
+        active
+          ? "text-[color:var(--color-accent-deep)]"
+          : "text-[color:var(--color-muted)] hover:text-[color:var(--color-ink)]",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
 export function ConversationCard({
   node,
   position,
   selected,
   active,
+  focused,
   collapsed,
   hasChildren,
   onSelect,
   onToggleCollapse,
+  onOpen,
+  onFocus,
+  onArchive,
+  onBranch,
 }: {
   node: ConversationNode;
   position: Point;
   selected: boolean;
   active: boolean;
+  focused: boolean;
   collapsed: boolean;
   hasChildren: boolean;
   onSelect: () => void;
   onToggleCollapse: () => void;
+  onOpen: () => void;
+  onFocus: () => void;
+  onArchive: () => void;
+  onBranch: () => void;
 }) {
   const { meta, turns } = node;
   const pending = turns.filter((turn) => turn.status === "streaming" || turn.status === "queued").length;
+  const lastDone = [...turns].reverse().find((turn) => turn.assistant?.done && !turn.orphan);
   return (
     <div
       role="button"
@@ -107,7 +159,7 @@ export function ConversationCard({
       }}
       style={{ left: position.x, top: position.y, width: CARD_W, height: HEADER_H }}
       className={cn(
-        "absolute cursor-grab touch-none select-none overflow-visible rounded-[12px] border bg-[color:var(--color-panel)] px-3 py-2 shadow-card transition-shadow active:cursor-grabbing",
+        "group/card absolute cursor-grab touch-none select-none overflow-visible rounded-[12px] border bg-[color:var(--color-panel)] px-3 py-2 shadow-card transition-shadow active:cursor-grabbing",
         selected
           ? "border-[color:var(--color-accent)] ring-2 ring-[color:var(--color-accent)]/25"
           : "border-[color:var(--color-edge)] hover:shadow-popover",
@@ -115,6 +167,27 @@ export function ConversationCard({
       )}
     >
       {active && <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-full bg-[color:var(--color-accent)]" />}
+
+      {/* 悬浮动作：默认隐藏，不占标题行空间 */}
+      <div className="absolute right-1.5 top-1.5 flex items-center gap-0.5 rounded-[6px] bg-[color:var(--color-panel)]/95 p-0.5 opacity-0 shadow-sm ring-1 ring-[color:var(--color-edge)] transition-opacity duration-150 group-hover/card:opacity-100 group-focus-within/card:opacity-100">
+        <CardAction label="打开会话" onClick={onOpen}>
+          <ExternalLink className="size-3.5" strokeWidth={2} aria-hidden />
+        </CardAction>
+        <CardAction label={focused ? "取消聚焦" : "聚焦会话"} active={focused} onClick={onFocus}>
+          <Focus className="size-3.5" strokeWidth={2} aria-hidden />
+        </CardAction>
+        <CardAction label={node.archived ? "移出归档" : "归档会话"} onClick={onArchive}>
+          {node.archived
+            ? <ArchiveRestore className="size-3.5" strokeWidth={2} aria-hidden />
+            : <Archive className="size-3.5" strokeWidth={2} aria-hidden />}
+        </CardAction>
+        {lastDone && (
+          <CardAction label="从最新回答分支" onClick={onBranch}>
+            <GitBranch className="size-3.5" strokeWidth={2} aria-hidden />
+          </CardAction>
+        )}
+      </div>
+
       <div className="flex items-center gap-1.5 pl-1">
         <span className="truncate text-title font-semibold text-[color:var(--color-ink)]">{meta.title}</span>
         {active && <span className="shrink-0 rounded-full bg-[color:var(--color-accent-tint)] px-1.5 text-micro text-[color:var(--color-accent-deep)]">当前</span>}
@@ -140,6 +213,7 @@ export function TurnCard({
   hasChildren,
   onSelect,
   onToggleCollapse,
+  onBranch,
 }: {
   node: TurnNode;
   position: Point;
@@ -148,10 +222,12 @@ export function TurnCard({
   hasChildren: boolean;
   onSelect: () => void;
   onToggleCollapse: () => void;
+  onBranch: () => void;
 }) {
   const { turn } = node;
   const preview = turn.assistant?.text?.replace(/\s+/g, " ").trim() ?? "";
   const toolCount = turn.assistant?.tools.length ?? 0;
+  const branchable = Boolean(turn.assistant?.done && !turn.orphan);
   return (
     <div
       role="button"
@@ -168,12 +244,19 @@ export function TurnCard({
       }}
       style={{ left: position.x, top: position.y, width: CARD_W, height: TURN_H }}
       className={cn(
-        "absolute cursor-grab touch-none select-none overflow-visible rounded-[12px] border bg-[color:var(--color-panel)] px-3 py-2 shadow-sm transition-shadow active:cursor-grabbing",
+        "group/card absolute cursor-grab touch-none select-none overflow-visible rounded-[12px] border bg-[color:var(--color-panel)] px-3 py-2 shadow-sm transition-shadow active:cursor-grabbing",
         selected
           ? "border-[color:var(--color-accent)] ring-2 ring-[color:var(--color-accent)]/25"
           : "border-[color:var(--color-edge)] hover:shadow-card",
       )}
     >
+      {branchable && (
+        <div className="absolute right-1.5 top-1.5 flex items-center rounded-[6px] bg-[color:var(--color-panel)]/95 p-0.5 opacity-0 shadow-sm ring-1 ring-[color:var(--color-edge)] transition-opacity duration-150 group-hover/card:opacity-100 group-focus-within/card:opacity-100">
+          <CardAction label="从此轮分支" onClick={onBranch}>
+            <GitBranch className="size-3.5" strokeWidth={2} aria-hidden />
+          </CardAction>
+        </div>
+      )}
       <div className="flex items-center gap-1.5">
         <span className="rounded-full bg-[color:var(--color-hover)] px-1.5 text-micro font-medium text-[color:var(--color-muted)]">
           #{turn.index + 1}

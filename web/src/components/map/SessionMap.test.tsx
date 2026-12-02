@@ -82,6 +82,36 @@ describe("SessionMap", () => {
     expect(await screen.findByRole("button", { name: "会话：默认会话，1 轮" })).not.toBeNull();
   });
 
+  it("卡片悬浮动作可直接打开、聚焦、归档，不必先看右侧详情", async () => {
+    seed();
+    const onOpen = vi.fn();
+    render(<SessionMap project={project} onOpenConversation={onOpen} />);
+
+    await screen.findByRole("button", { name: "会话：默认会话，1 轮" });
+    fireEvent.click(screen.getByRole("button", { name: "打开会话" }));
+    expect(onOpen).toHaveBeenCalledWith(project.path, "");
+
+    fireEvent.click(screen.getByRole("button", { name: "聚焦会话" }));
+    expect(await screen.findByRole("button", { name: "取消聚焦" })).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "归档会话" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "会话：默认会话，1 轮" })).toBeNull();
+    });
+  });
+
+  it("会话卡悬浮动作可以直接从最新回答分支", async () => {
+    seed();
+    const onOpen = vi.fn();
+    render(<SessionMap project={project} onOpenConversation={onOpen} onToast={vi.fn()} />);
+
+    await screen.findByRole("button", { name: "会话：默认会话，1 轮" });
+    fireEvent.click(screen.getByRole("button", { name: "从最新回答分支" }));
+
+    await waitFor(() => expect(onOpen).toHaveBeenCalled());
+    expect(await screen.findByRole("button", { name: "会话：↳ 默认会话，1 轮" })).not.toBeNull();
+  });
+
   it("选中详情文字后可以引用追问，并把引用写进草稿", async () => {
     seed();
     const onOpen = vi.fn();

@@ -9,7 +9,7 @@ import {
   saveConversations,
   type ConversationMeta,
 } from "../conversations";
-import { createBranch } from "./branch";
+import { forkBranch } from "./branch";
 import { autoLayout, type Camera, type Point } from "./layout";
 import { MapCanvas, type FitCommand } from "./MapCanvas";
 import {
@@ -17,6 +17,8 @@ import {
   convNodeId,
   visibleConversations,
   type ConversationNode,
+  type MapNode,
+  type TurnNode,
 } from "./model";
 import { loadMapState, mapStateKey, saveMapState, type MapState } from "./mapState";
 import { TurnDetail } from "./TurnDetail";
@@ -337,9 +339,9 @@ export function SessionMap({
     onOpenConversation(project.path, meta.id);
   };
 
-  const branchSelected = () => {
-    if (!project || selectedNode?.kind !== "turn") return;
-    const result = createBranch(project, selectedNode.conversationId, selectedNode.id);
+  const branchAt = async (conversationId: string, turnId: string) => {
+    if (!project) return;
+    const result = await forkBranch(project, conversationId, turnId);
     if (!result) {
       onToast?.("这一轮暂时不能分支");
       return;
@@ -347,8 +349,33 @@ export function SessionMap({
     bump();
     const first = result.turns[0];
     setSelected(first ? first.id : convNodeId(result.conversationId));
-    onToast?.("已创建分支；首条消息会附带分支前的上下文摘要");
+    onToast?.(
+      result.native
+        ? "已创建原生分支；父会话到这一轮的上下文会被完整继承"
+        : "已创建分支；首条消息会附带分支前的上下文摘要",
+    );
     onOpenConversation(project.path, result.conversationId);
+  };
+
+  const branchSelected = () => {
+    if (selectedNode?.kind !== "turn") return;
+    void branchAt(selectedNode.conversationId, selectedNode.id);
+  };
+
+  /** 会话卡上的分支：从最后一条已完成的回答切开。 */
+  const branchConversation = (node: ConversationNode) => {
+    const lastDone = [...node.turns].reverse().find((turn) => turn.assistant?.done && !turn.orphan);
+    if (!lastDone) {
+      onToast?.("这段会话还没有完成的回答，暂时不能分支");
+      return;
+    }
+    void branchAt(node.conversationId, lastDone.id);
+  };
+
+  /** 轮次卡上的分支：必须是有完整回答、且不是孤立回复的一轮。 */
+  const branchTurn = (node: TurnNode) => {
+    if (!node.turn.assistant?.done || node.turn.orphan) return;
+    void branchAt(node.conversationId, node.id);
   };
 
   const quoteIntoChat = (text: string) => {
@@ -368,17 +395,23 @@ export function SessionMap({
     onOpenConversation(project.path, conversationId);
   };
 
+  const archiveConversation = (node: MapNode) => {
+    updateMeta(node.conversationId, { archived: !node.meta.archived });
+  };
+
+  const focusConversation = (conversationId: string) => {
+    setMapState((state) => ({
+      ...state,
+      focused: state.focused === conversationId ? null : conversationId,
+    }));
+  };
+
   const archiveSelected = () => {
-    if (!selectedNode) return;
-    updateMeta(selectedNode.conversationId, { archived: !selectedNode.meta.archived });
+    if (selectedNode) archiveConversation(selectedNode);
   };
 
   const focusSelected = () => {
-    if (!selectedNode) return;
-    setMapState((state) => ({
-      ...state,
-      focused: state.focused === selectedNode.conversationId ? null : selectedNode.conversationId,
-    }));
+    if (selectedNode) focusConversation(selectedNode.conversationId);
   };
 
   if (!project) {
@@ -472,10 +505,16 @@ export function SessionMap({
             onCameraChange={changeCamera}
             selected={selected}
             activeConversationId={data.active}
+            focusedConversationId={mapState.focused}
             collapsed={collapsed}
             onSelect={setSelected}
             onToggleCollapse={toggleCollapse}
             onMoveNode={moveNode}
+            onOpenCard={(node) => onOpenConversation(project.path, node.conversationId)}
+            onFocusCard={(node) => focusConversation(node.conversationId)}
+            onArchiveCard={archiveConversation}
+            onBranchCard={branchConversation}
+            onBranchTurn={branchTurn}
             fitCommand={fitCommand}
           />
           {selectedNode?.kind === "turn" ? (

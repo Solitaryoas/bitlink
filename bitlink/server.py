@@ -1090,6 +1090,87 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                     pass
             return
 
+        def _chat_fork(self):
+            """原生分支：在父会话的指定轮次处复制 dsh 日志前缀，登记新的指挥会话。
+
+            与前端「摘要模拟」分支不同，这里产出的是一条真正的 seeded dsh 会话，
+            后续 --session-id 恢复时会把父会话历史当作继承前缀，上下文完整一致。
+            """
+            allowed, reason = self._write_allowed()
+            if not allowed:
+                return self._send(403, {"error": "write.forbidden", "detail": reason})
+            try:
+                payload = self._read_body()
+            except ValueError as exc:
+                return self._send(400, {"error": str(exc)})
+            project = self._find_project(payload.get("project") or "")
+            if project is None:
+                return self._send(
+                    400, {"error": "project.required", "detail": "缺少或无法识别 project"}
+                )
+            parent_conv = payload.get("parent_conversation_id")
+            new_conv = payload.get("conversation_id")
+            if not isinstance(parent_conv, str) or not isinstance(new_conv, str) or not new_conv:
+                return self._send(
+                    400,
+                    {"error": "fork.bad_request", "detail": "需要 parent_conversation_id 与新的 conversation_id"},
+                )
+            at_turn = payload.get("at_turn")
+            if at_turn is not None and (
+                isinstance(at_turn, bool) or not isinstance(at_turn, int) or at_turn < 1
+            ):
+                return self._send(
+                    400, {"error": "fork.bad_turn", "detail": "at_turn 必须是正整数（1 起的轮次）"}
+                )
+            cwd = payload.get("cwd") or project["path"]
+            if not isinstance(cwd, str) or not cwd.strip() or not os.path.isdir(cwd):
+                return self._send(400, {"error": "cwd.invalid", "detail": "cwd 必须是存在的目录"})
+            if not _cwd_allowed(project, cwd):
+                return self._send(
+                    400, {"error": "cwd.forbidden", "detail": "cwd 只能是项目仓库或其 worktree"}
+                )
+
+            parent_session = self._chat_sessions.get(
+                (chat_module.conversation_key(cwd), parent_conv)
+            )
+            if not parent_session:
+                return self._send(
+                    409,
+                    {
+                        "error": "fork.no_parent_session",
+                        "detail": "父会话还没有 dsh 会话，无法原生分支",
+                    },
+                )
+            from bitlink import sessionfork as sessionfork_module
+
+            new_session = chat_module.new_session_id()
+            try:
+                info = sessionfork_module.fork_session(
+                    parent_session, new_session, at_turn=at_turn, cwd=cwd
+                )
+            except sessionfork_module.ForkError as exc:
+                return self._send(409, {"error": exc.code, "detail": exc.message})
+            except OSError as exc:
+                return self._send(409, {"error": "fork.io", "detail": str(exc)})
+            self._chat_sessions[(chat_module.conversation_key(cwd), new_conv)] = new_session
+            try:
+                store.upsert_conversation(
+                    new_session, project["path"], cwd, project["name"], source="chat",
+                    conversation_id=new_conv,
+                )
+            except Exception:  # noqa: BLE001 - 登记失败不影响分支本身
+                pass
+            return self._send(
+                200,
+                {
+                    "session_id": new_session,
+                    "parent_session_id": parent_session,
+                    "conversation_id": new_conv,
+                    "boundary": info.get("boundary"),
+                    "cwd": info.get("cwd") or cwd,
+                },
+            )
+
         def _chat_stop(self):
             """停止指定项目的一轮对话；只结束对应 turn 的 dsh 进程树。
 
@@ -1170,6 +1251,8 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 return self._create_todo()
             if path == "/api/chat":
                 return self._chat()
+            if path == "/api/chat/fork":
+                return self._chat_fork()
             if path == "/api/chat/stop":
                 return self._chat_stop()
             if path == "/api/chat/upload":

@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ProjectEntry } from "../../lib/api";
 import { loadStoredChat, saveStoredChat, type ChatMessage } from "../chatStorage";
 import { loadConversations } from "../conversations";
-import { createBranch, summarizeBranch } from "./branch";
+import { createBranch, forkBranch, summarizeBranch } from "./branch";
 import { extractTurns, turnNodeId } from "./model";
 
 const project = { data_dir: "D:/data/demo", path: "D:/demo", name: "demo", tasks: [] } as unknown as ProjectEntry;
@@ -82,5 +82,53 @@ describe("createBranch", () => {
   it("分支点不存在时返回空，不写坏数据", () => {
     expect(createBranch(project, "", "turn::nope")).toBeNull();
     expect(createBranch(project, "missing", turnNodeId("", "u1"))).toBeNull();
+  });
+});
+
+describe("forkBranch", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    saveStoredChat(project, "", {
+      messages: parentMessages(),
+      draft: "",
+      attachments: [],
+      queue: [],
+    });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("后端原生 fork 成功时不注入摘要，只复制展示用消息", async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true }) as Response);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await forkBranch(project, "", turnNodeId("", "u1"));
+    expect(result).not.toBeNull();
+    expect(result!.native).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/chat/fork",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          project: project.data_dir,
+          parent_conversation_id: "",
+          conversation_id: result!.conversationId,
+          at_turn: 1,
+        }),
+      }),
+    );
+    const stored = loadStoredChat(project, result!.conversationId);
+    expect(stored.contextSeed).toBeUndefined();
+    expect(stored.messages).toHaveLength(2);
+  });
+
+  it("原生 fork 不可用时回退到摘要分支", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false }) as Response));
+
+    const result = await forkBranch(project, "", turnNodeId("", "u1"));
+    expect(result).not.toBeNull();
+    expect(result!.native).toBeUndefined();
+    const stored = loadStoredChat(project, result!.conversationId);
+    expect(stored.contextSeed).toContain("《默认会话》第 1 轮");
   });
 });

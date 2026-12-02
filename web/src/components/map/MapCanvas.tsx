@@ -12,7 +12,7 @@ import {
   zoomAt,
 } from "./layout";
 import { ConversationCard, TurnCard } from "./MapCard";
-import type { MapGraph, MapNode } from "./model";
+import type { ConversationNode, MapGraph, MapNode, TurnNode } from "./model";
 
 /**
  * 画布：一个 transform 世界层 + 绝对定位卡片 + SVG 连线。
@@ -64,10 +64,16 @@ export function MapCanvas({
   onCameraChange,
   selected,
   activeConversationId,
+  focusedConversationId,
   collapsed,
   onSelect,
   onToggleCollapse,
   onMoveNode,
+  onOpenCard,
+  onFocusCard,
+  onArchiveCard,
+  onBranchCard,
+  onBranchTurn,
   fitCommand,
 }: {
   graph: MapGraph;
@@ -77,10 +83,16 @@ export function MapCanvas({
   onCameraChange: (camera: Camera) => void;
   selected: string | null;
   activeConversationId: string;
+  focusedConversationId: string | null;
   collapsed: Set<string>;
   onSelect: (nodeId: string | null) => void;
   onToggleCollapse: (nodeId: string) => void;
   onMoveNode: (nodeId: string, point: Point) => void;
+  onOpenCard: (node: ConversationNode) => void;
+  onFocusCard: (node: ConversationNode) => void;
+  onArchiveCard: (node: ConversationNode) => void;
+  onBranchCard: (node: ConversationNode) => void;
+  onBranchTurn: (node: TurnNode) => void;
   fitCommand: FitCommand | null;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -141,6 +153,12 @@ export function MapCanvas({
     if (event.button !== 0 && event.pointerType === "mouse") return;
     const node = containerRef.current;
     if (!node) return;
+    const target = event.target as HTMLElement | null;
+    // 画布上的按钮（缩放、适配、卡片折叠）交给按钮自己处理：
+    // 提前返回，避免指针捕获把后续 click 重定向到画布上。
+    if (target?.closest("button")) return;
+    // 拖拽平移时不要触发文本选择：否则会划过左上角提示条、选中文字并弹出浏览器菜单。
+    event.preventDefault();
     pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     node.setPointerCapture(event.pointerId);
     if (pointersRef.current.size === 2) {
@@ -154,7 +172,6 @@ export function MapCanvas({
       dragRef.current = null;
       return;
     }
-    const target = event.target as HTMLElement | null;
     const card = target?.closest("[data-map-card]") as HTMLElement | null;
     const nodeId = card?.dataset.mapCard;
     if (nodeId && positions[nodeId]) {
@@ -253,10 +270,11 @@ export function MapCanvas({
       onPointerMove={pointerMove}
       onPointerUp={endPointer}
       onPointerCancel={endPointer}
+      onContextMenu={(event) => event.preventDefault()}
       onDoubleClick={(event) => {
         if (!(event.target as HTMLElement).closest("[data-map-card]")) fitAll();
       }}
-      className="relative min-h-0 flex-1 cursor-grab touch-none overflow-hidden bg-[color:var(--color-surface)] active:cursor-grabbing"
+      className="relative min-h-0 flex-1 cursor-grab touch-none overflow-hidden bg-[color:var(--color-surface)] select-none active:cursor-grabbing"
     >
       <div
         className="absolute origin-top-left"
@@ -290,10 +308,15 @@ export function MapCanvas({
               position={positions[node.id] ?? { x: 0, y: 0 }}
               selected={selected === node.id}
               active={activeConversationId === node.conversationId}
+              focused={focusedConversationId === node.conversationId}
               collapsed={collapsed.has(node.id)}
               hasChildren={branchChildren.has(node.id)}
               onSelect={() => onSelect(node.id)}
               onToggleCollapse={() => onToggleCollapse(node.id)}
+              onOpen={() => onOpenCard(node)}
+              onFocus={() => onFocusCard(node)}
+              onArchive={() => onArchiveCard(node)}
+              onBranch={() => onBranchCard(node)}
             />
           ) : (
             <TurnCard
@@ -305,6 +328,7 @@ export function MapCanvas({
               hasChildren={branchChildren.has(node.id)}
               onSelect={() => onSelect(node.id)}
               onToggleCollapse={() => onToggleCollapse(node.id)}
+              onBranch={() => onBranchTurn(node)}
             />
           ),
         )}

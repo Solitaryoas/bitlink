@@ -20,6 +20,18 @@ export interface BranchResult {
   messages: ChatMessage[];
   turns: Turn[];
   seed: string;
+  /** true 表示这条分支是后端 dsh 原生 fork，而不是复制消息 + 摘要种子。 */
+  native?: boolean;
+}
+
+interface BranchPlan {
+  list: ConversationMeta[];
+  meta: ConversationMeta;
+  messages: ChatMessage[];
+  seed: string;
+  conversationId: string;
+  /** 目标轮次在 dsh 会话里的 1 起编号；孤立回复不占 dsh 轮次。 */
+  dshTurn: number;
 }
 
 const MAX_SUMMARY_TURNS = 8;
@@ -77,11 +89,11 @@ function copyMessage(message: ChatMessage): ChatMessage {
   };
 }
 
-export function createBranch(
+function planBranch(
   project: ProjectEntry | null,
   parentId: string,
   turnId: string,
-): BranchResult | null {
+): BranchPlan | null {
   if (!project) return null;
   const { list } = loadConversations(project);
   const parent = list.find((item) => item.id === parentId);
@@ -109,28 +121,85 @@ export function createBranch(
     lastUsedAt: now,
     branchFrom: { conversationId: parentId, turnId: target.id, at: now },
   };
-  const messages = cut.map(copyMessage);
-  const seed = summarizeBranch(parent.title, turns, targetIndex);
+  return {
+    list,
+    meta,
+    messages: cut.map(copyMessage),
+    seed: summarizeBranch(parent.title, turns, targetIndex),
+    conversationId,
+    dshTurn: turns.slice(0, targetIndex + 1).filter((turn) => !turn.orphan).length,
+  };
+}
 
-  saveConversations(project, [...list, meta], conversationId);
-  saveStoredChat(project, conversationId, {
-    messages,
+function publishBranch(
+  project: ProjectEntry,
+  plan: BranchPlan,
+  mode: "native" | "seed",
+): BranchResult {
+  const native = mode === "native";
+  saveConversations(project, [...plan.list, plan.meta], plan.conversationId);
+  saveStoredChat(project, plan.conversationId, {
+    messages: plan.messages,
     draft: "",
     attachments: [],
     queue: [],
-    contextSeed: seed,
+    ...(native ? {} : { contextSeed: plan.seed }),
   });
   try {
     window.dispatchEvent(new Event("bitlink:conversations"));
   } catch {
     /* 事件派发失败不影响已写入的数据 */
   }
-
   return {
-    conversationId,
-    meta,
-    messages,
-    turns: extractTurns(conversationId, messages),
-    seed,
+    conversationId: plan.conversationId,
+    meta: plan.meta,
+    messages: plan.messages,
+    turns: extractTurns(plan.conversationId, plan.messages),
+    seed: native ? "" : plan.seed,
+    ...(native ? { native: true } : {}),
   };
+}
+
+export function createBranch(
+  project: ProjectEntry | null,
+  parentId: string,
+  turnId: string,
+): BranchResult | null {
+  if (!project) return null;
+  const plan = planBranch(project, parentId, turnId);
+  if (!plan) return null;
+  return publishBranch(project, plan, "seed");
+}
+
+/**
+ * 优先后端 dsh 原生 fork：请求成功时新会话直接继承父会话到目标轮次的完整日志，
+ * 不再注入摘要；后端没有父会话（例如旧数据或服务刚重启且从未对话）时，
+ * 回退到原来的「复制消息 + 摘要种子」方案。
+ */
+export async function forkBranch(
+  project: ProjectEntry | null,
+  parentId: string,
+  turnId: string,
+): Promise<BranchResult | null> {
+  if (!project) return null;
+  const plan = planBranch(project, parentId, turnId);
+  if (!plan) return null;
+  let native = false;
+  try {
+    const response = await fetch("/api/chat/fork", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        project: project.data_dir,
+        parent_conversation_id: parentId,
+        conversation_id: plan.conversationId,
+        at_turn: plan.dshTurn,
+      }),
+    });
+    native = response.ok;
+  } catch {
+    native = false;
+  }
+  if (!native) return createBranch(project, parentId, turnId);
+  return publishBranch(project, plan, "native");
 }
