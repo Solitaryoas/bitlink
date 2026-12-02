@@ -183,12 +183,15 @@ describe("App 工作区状态", () => {
     expect(window.location.search).toContain("view=repos");
   });
 
-  it("顶栏地图入口进入会话地图，隐藏右侧面板并持久化 view", () => {
+  it("顶栏地图入口进入会话地图，右侧开关保留并改为抽屉面板", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "地图" }));
     expect(screen.getByTestId("session-map")).toBeTruthy();
     expect(window.location.search).toContain("view=map");
+    // 地图没有内联右栏，但顶栏开关不能消失；点开是浮层抽屉。
     expect(screen.queryByTestId("right-sidebar")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "展开右侧面板" }));
+    expect(screen.getByTestId("right-sidebar")).toBeTruthy();
   });
 
   it("顶栏可以收起左侧栏并记住选择", () => {

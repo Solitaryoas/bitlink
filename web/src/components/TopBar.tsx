@@ -141,7 +141,7 @@ function ThemeToggle() {
       title={`主题：${MODE_LABEL[mode]}（点击切换）`}
       className={cn(iconButton, "hidden md:grid")}
     >
-      <Icon size={15} strokeWidth={1.8} aria-hidden />
+      <Icon size={14} strokeWidth={2} aria-hidden />
     </button>
   );
 }
@@ -216,7 +216,7 @@ export function TopBar({
         aria-expanded={mobileSidebarOpen}
         className={cn(iconButton, "md:hidden")}
       >
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <rect x="3" y="4" width="18" height="16" rx="2" />
           <path d="M9 4v16" />
         </svg>
@@ -236,11 +236,11 @@ export function TopBar({
       {/* 项目状态徽标：项目切换改由侧栏文件夹完成 */}
       <div className="flex min-w-0 shrink-0 items-center gap-1.5">
         <span className="hidden w-[76px] shrink-0 justify-center sm:flex">
-          {project ? <Badge tone="neutral">{project.tasks.length} 张卡</Badge> : null}
+          {project ? <Badge tone="neutral" size="sm">{project.tasks.length} 张卡</Badge> : null}
         </span>
 
         <span className="hidden w-[84px] shrink-0 justify-center lg:flex">
-          {project && doneCount > 0 ? <Badge tone="green">完成 {doneCount}</Badge> : null}
+          {project && doneCount > 0 ? <Badge tone="green" size="sm">完成 {doneCount}</Badge> : null}
         </span>
 
         <span
@@ -261,7 +261,7 @@ export function TopBar({
         aria-label="搜索任务"
         className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center gap-2 rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-1.5 text-ui text-[color:var(--color-faint)] transition-colors hover:border-[color:var(--color-edge-2)] hover:text-[color:var(--color-muted)] sm:mx-auto sm:w-[240px] sm:justify-start sm:px-2.5"
       >
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
         <span className="hidden flex-1 text-left sm:inline">搜索</span>
         <kbd className="hidden rounded-[4px] border border-[color:var(--color-edge)] px-1 text-micro sm:inline">Ctrl K</kbd>
       </button>
@@ -300,7 +300,7 @@ export function TopBar({
               notifyState === "on" && "text-[color:var(--color-accent)]",
             )}
           >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
               <path d="M10.3 20a2 2 0 0 0 3.4 0" />
             </svg>
@@ -316,7 +316,7 @@ export function TopBar({
           aria-pressed={leftOpen}
           className={cn(iconButton, "hidden md:grid")}
         >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <rect x="3" y="4" width="18" height="16" rx="2" />
             <path d="M9 4v16" />
           </svg>
@@ -332,7 +332,7 @@ export function TopBar({
               aria-pressed={rightOpen}
               className={iconButton}
             >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <rect x="3" y="4" width="18" height="16" rx="2" />
                 <path d="M15 4v16" />
               </svg>
@@ -347,7 +347,7 @@ export function TopBar({
               aria-label="打开右侧面板"
               className={iconButton}
             >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <rect x="3" y="4" width="18" height="16" rx="2" />
                 <path d="M15 4v16" />
               </svg>

@@ -9,6 +9,7 @@ import { FileIcon, FolderIcon } from "./FileIcon";
 import { DiffText } from "./git/DiffText";
 import { GitPanel } from "./git/GitPanel";
 import { Badge, type Tone } from "./ui/badge";
+import { Select } from "./ui/select";
 import { Markdown } from "./Markdown";
 import { cn, formatTime } from "../lib/utils";
 
@@ -89,26 +90,34 @@ function WorkspaceSelect({
 }) {
   const options = useMemo(
     () => [
-      { path: project.path, label: "项目根目录" },
+      {
+        value: project.path,
+        label: "项目根目录",
+        title: project.path,
+        icon: <FolderIcon size={14} />,
+      },
       ...(project.tasks ?? [])
         .filter((task) => Boolean(task.worktree_path))
-        .map((task) => ({ path: task.worktree_path as string, label: task.title })),
+        .map((task) => ({
+          value: task.worktree_path as string,
+          label: task.title,
+          title: task.worktree_path as string,
+          icon: <GitBranch className="size-3.5 text-[color:var(--color-muted)]" strokeWidth={2} aria-hidden />,
+        })),
     ],
     [project],
   );
   return (
-    <select
-      aria-label="选择右侧面板的工作区"
+    <Select
+      ariaLabel="选择右侧面板的工作区"
       value={target}
-      onChange={(event) => onChange(event.target.value)}
-      className="min-w-0 flex-1 truncate rounded-[6px] bg-transparent px-1 py-0.5 text-ui font-medium text-[color:var(--color-ink)] outline-none transition-colors hover:bg-[color:var(--color-hover)] focus-visible:bg-[color:var(--color-hover)]"
-    >
-      {options.map((option) => (
-        <option key={option.path} value={option.path} title={option.path}>
-          {option.label}
-        </option>
-      ))}
-    </select>
+      onChange={onChange}
+      options={options}
+      variant="ghost"
+      size="ui"
+      className="min-w-0 flex-1 justify-start font-medium"
+      menuClassName="min-w-[240px]"
+    />
   );
 }
 
@@ -190,7 +199,7 @@ function ChangesPanel({ project, target }: { project: ProjectEntry; target: stri
                   className="flex w-full items-center gap-2 px-2 py-1.5 text-left transition-colors hover:bg-[color:var(--color-hover)]"
                 >
                   <Badge tone={codeTone(change)}>{codeLabel(change)}</Badge>
-                  <FileIcon path={change.path} size={13} />
+                  <FileIcon path={change.path} size={14} />
                   <span className="min-w-0 shrink-0 truncate text-ui text-[color:var(--color-ink)]" title={change.path}>
                     {name}
                   </span>
@@ -604,10 +613,7 @@ export function RightSidebar({
 
       <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-[color:var(--color-edge)] px-2">
         {project ? (
-          <>
-            <FolderIcon size={14} />
-            <WorkspaceSelect project={project} target={target ?? project.path} onChange={selectTarget} />
-          </>
+          <WorkspaceSelect project={project} target={target ?? project.path} onChange={selectTarget} />
         ) : (
           <span className="min-w-0 flex-1 truncate text-meta text-[color:var(--color-faint)]">没有可展示的项目</span>
         )}

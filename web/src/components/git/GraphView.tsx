@@ -441,7 +441,7 @@ export function GraphOverlay({
                           >
                             {file.status}
                           </span>
-                          <FileIcon path={file.path} size={13} />
+                          <FileIcon path={file.path} size={14} />
                           <span className="min-w-0 truncate text-ui text-[color:var(--color-ink)]">
                             {name}
                           </span>

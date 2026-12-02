@@ -6,6 +6,8 @@ import { useTaskDetail, useTaskDiff, useTaskEvents, useTaskLive, useTaskReport }
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { CopyButton } from "./ui/copy-button";
+import { Select } from "./ui/select";
+import { FileIcon } from "./FileIcon";
 import { STATUS_META, verdictTone } from "./TaskCard";
 import { formatBlockReason, formatDuration, formatPhase, formatTime, parseBlockedBy } from "../lib/utils";
 import {
@@ -683,31 +685,37 @@ function ReviewPanel({
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-title font-medium text-[color:var(--color-ink)]">改动 diff</h3>
           {attempts.length > 0 && (
-            <select
-              aria-label="选择尝试"
-              value={attemptNo ?? ""}
-              onChange={(event) => setAttemptNo(Number(event.target.value))}
-              className="h-7 rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 text-ui text-[color:var(--color-ink)] outline-none"
-            >
-              {attempts.map((item) => (
-                <option key={item.attempt_no} value={item.attempt_no}>
-                  第 {item.attempt_no} 次 · {formatPhase(item.phase)}
-                </option>
-              ))}
-            </select>
+            <Select
+              ariaLabel="选择尝试"
+              value={String(attemptNo ?? "")}
+              onChange={(next) => setAttemptNo(Number(next))}
+              variant="outlined"
+              size="ui"
+              options={attempts.map((item) => ({
+                value: String(item.attempt_no),
+                label: `第 ${item.attempt_no} 次 · ${formatPhase(item.phase)}`,
+              }))}
+            />
           )}
           {compact && files.length > 1 && (
-            <select
-              aria-label="选择 diff 文件"
+            <Select
+              ariaLabel="选择 diff 文件"
               value={selectedFile ?? ""}
-              onChange={(event) => setSelectedFile(event.target.value || null)}
-              className="h-7 max-w-[180px] rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 text-ui text-[color:var(--color-ink)] outline-none"
-            >
-              <option value="">全部文件（{files.length}）</option>
-              {files.map((file) => (
-                <option key={file.path} value={file.path}>{file.path}</option>
-              ))}
-            </select>
+              onChange={(next) => setSelectedFile(next || null)}
+              variant="outlined"
+              size="ui"
+              maxWidth={220}
+              menuClassName="min-w-[260px]"
+              options={[
+                { value: "", label: `全部文件（${files.length}）` },
+                ...files.map((file) => ({
+                  value: file.path,
+                  label: file.path,
+                  title: file.path,
+                  icon: <FileIcon path={file.path} size={14} />,
+                })),
+              ]}
+            />
           )}
           <div className="ml-auto flex items-center gap-2">
             {comments.length > 0 && (

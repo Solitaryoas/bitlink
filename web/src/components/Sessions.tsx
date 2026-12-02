@@ -103,7 +103,7 @@ function Section({
     <section className="min-w-0">
       <div className="mb-2 flex flex-wrap items-baseline gap-2 px-0.5">
         <h3 className="text-title font-semibold text-[color:var(--color-ink)]">{title}</h3>
-        <Badge tone="neutral">{count}</Badge>
+        <Badge tone="neutral" size="sm">{count}</Badge>
         {hint && <span className="text-ui text-[color:var(--color-faint)]">{hint}</span>}
       </div>
       {children}

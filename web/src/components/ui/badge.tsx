@@ -23,16 +23,27 @@ const tones = {
 
 export type Tone = keyof typeof tones;
 
+/*
+ * 两档尺寸：md 用于状态文案，sm 用于纯数字计数。
+ * 计数徽章必须比同级标题小一档，避免 20px 胶囊压在 12/13px 文字旁边显得突兀。
+ */
+const sizes = {
+  md: "h-5 px-2 text-meta",
+  sm: "h-[18px] px-1.5 text-micro",
+} as const;
+
 export function Badge({
   tone = "neutral",
+  size = "md",
   className,
   ...props
-}: HTMLAttributes<HTMLSpanElement> & { tone?: Tone }) {
+}: HTMLAttributes<HTMLSpanElement> & { tone?: Tone; size?: keyof typeof sizes }) {
   return (
     <span
       className={cn(
         // shrink-0 + nowrap：窄屏下同一行有可截断标题时，徽章不能被压成竖排两行
-        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-meta font-medium ring-1 ring-inset tabular-nums",
+        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full font-medium ring-1 ring-inset tabular-nums",
+        sizes[size],
         tones[tone],
         className,
       )}

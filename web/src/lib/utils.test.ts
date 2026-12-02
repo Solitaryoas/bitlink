@@ -1,12 +1,25 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  cn,
   formatBlockReason,
   formatPhase,
   formatRelativeTime,
   formatTime,
   parseBlockedBy,
 } from "./utils";
+
+describe("cn", () => {
+  it("自定义字号不会被同元素的文字颜色顶掉", () => {
+    const merged = cn("text-micro", "text-[color:var(--color-muted)]");
+    expect(merged).toContain("text-micro");
+    expect(merged).toContain("text-[color:var(--color-muted)]");
+  });
+
+  it("同组字号仍按后者覆盖", () => {
+    expect(cn("text-meta", "text-micro")).toBe("text-micro");
+  });
+});
 
 describe("parseBlockedBy", () => {
   it("兼容 JSON 数组与 worker 的 dependency:<id> 文本", () => {

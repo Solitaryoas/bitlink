@@ -218,7 +218,7 @@ export function TodoMenu({
         )}
       >
         <span className="relative flex shrink-0 items-center">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M4 6h10M4 12h10M4 18h7" />
             <path d="m17 6 2 2 3-4" opacity="0.9" />
           </svg>
@@ -267,7 +267,7 @@ export function TodoMenu({
                 title="AI 管家（待办模块唯一的管理会话）"
                 className="grid size-6 place-items-center rounded-[4px] text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
               >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                   <path d="M12 3.5 13.7 8.3 18.5 10 13.7 11.7 12 16.5 10.3 11.7 5.5 10 10.3 8.3z" />
                   <path d="M18.5 15.5 19.2 17.3 21 18 19.2 18.7 18.5 20.5 17.8 18.7 16 18 17.8 17.3z" />
                 </svg>
@@ -285,7 +285,7 @@ export function TodoMenu({
                     : "text-[color:var(--color-faint)] hover:text-[color:var(--color-ink)]",
                 )}
               >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill={pinned ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill={pinned ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                   <path d="M9 4h6l-1 5 3 3v2H7v-2l3-3z" />
                   <path d="M12 14v6" />
                 </svg>
@@ -347,7 +347,7 @@ export function TodoMenu({
                           : "border-[color:var(--color-edge-2)] text-transparent hover:border-[color:var(--color-accent)]",
                       )}
                     >
-                      <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                         <path d="m5 12 4 4 10-10" />
                       </svg>
                     </button>
@@ -380,7 +380,7 @@ export function TodoMenu({
                       title="删除"
                       className="grid size-5 shrink-0 place-items-center rounded-[4px] text-[color:var(--color-faint)] opacity-0 transition-opacity hover:bg-[color:var(--color-panel)] hover:text-[color:var(--color-danger)] focus-visible:opacity-100 group-hover:opacity-100"
                     >
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
                         <path d="M6 6l12 12M18 6 6 18" />
                       </svg>
                     </button>

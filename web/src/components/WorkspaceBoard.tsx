@@ -49,7 +49,7 @@ function rememberGroupMode(mode: GroupMode) {
 
 function FolderIcon() {
   return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z" />
     </svg>
   );
@@ -205,7 +205,7 @@ export function WorkspaceBoard({
                       <span className="text-ui font-medium text-[color:var(--color-ink)]">
                         {column.label}
                       </span>
-                      <Badge tone="neutral">{items.length}</Badge>
+                      <Badge tone="neutral" size="sm">{items.length}</Badge>
                     </div>
                     {column.hint && (
                       <p className="text-meta text-[color:var(--color-faint)]">{column.hint}</p>

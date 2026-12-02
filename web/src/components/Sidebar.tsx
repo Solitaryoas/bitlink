@@ -135,7 +135,7 @@ export function Sidebar({
           aria-label="新建项目"
           className="grid size-7 place-items-center rounded-full text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
         >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <path d="M12 5v14M5 12h14" />
           </svg>
         </button>
@@ -223,7 +223,7 @@ export function Sidebar({
                           viewBox="0 0 24 24"
                           fill="none"
                           stroke="currentColor"
-                          strokeWidth="1.7"
+                          strokeWidth="1.8"
                           strokeLinecap="round"
                           strokeLinejoin="round"
                           aria-hidden
@@ -283,7 +283,7 @@ export function Sidebar({
                           title="新建任务"
                           className="grid size-5 place-items-center rounded-[4px] text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-panel)] hover:text-[color:var(--color-ink)]"
                         >
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                             <circle cx="12" cy="12" r="8.5" />
                             <path d="M12 8.5v7M8.5 12h7" />
                           </svg>
@@ -301,7 +301,7 @@ export function Sidebar({
                             viewBox="0 0 24 24"
                             fill="none"
                             stroke="currentColor"
-                            strokeWidth="2.4"
+                            strokeWidth="2"
                             strokeLinecap="round"
                             strokeLinejoin="round"
                             aria-hidden
@@ -365,7 +365,7 @@ export function Sidebar({
                                   <span className="text-meta font-medium text-[color:var(--color-muted)]">
                                     {group.label}
                                   </span>
-                                  <Badge tone="neutral">{items.length}</Badge>
+                                  <Badge tone="neutral" size="sm">{items.length}</Badge>
                                 </div>
                                 <ul className="space-y-1">
                                   {items.map((task) => (
@@ -401,7 +401,7 @@ export function Sidebar({
                               viewBox="0 0 24 24"
                               fill="none"
                               stroke="currentColor"
-                              strokeWidth="2.4"
+                              strokeWidth="2"
                               strokeLinecap="round"
                               strokeLinejoin="round"
                               aria-hidden
@@ -410,7 +410,7 @@ export function Sidebar({
                               <path d="m9 6 6 6-6 6" />
                             </svg>
                             <span className="min-w-0 flex-1 truncate">其他任务</span>
-                            <Badge tone="neutral">{otherTasks.length}</Badge>
+                            <Badge tone="neutral" size="sm">{otherTasks.length}</Badge>
                           </button>
                           {othersOpen && (
                             <ul className="mt-1 space-y-1">
@@ -488,7 +488,7 @@ function TaskCardItem({
         )}
         {/* 左侧任务图标 */}
         <span className="shrink-0 text-[color:var(--color-muted)]">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <rect x="4" y="4" width="16" height="16" rx="2.5" />
             <path d="M8 9h8M8 13h5" />
           </svg>
@@ -528,7 +528,7 @@ function TaskCardItem({
             title="打开工作区会话"
             className="grid size-6 shrink-0 place-items-center rounded-[4px] text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-panel)] hover:text-[color:var(--color-ink)]"
           >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
             </svg>
           </button>

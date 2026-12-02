@@ -45,7 +45,7 @@ describe("Chat 输入法", () => {
     }));
 
     render(<Chat project={project} />);
-    await screen.findByRole("option", { name: "Model A" });
+    await screen.findByText("Model A");
     const box = screen.getByRole("textbox", { name: "消息" }) as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "nihao" } });
     fireEvent.keyDown(box, { key: "Enter", code: "Enter", isComposing: true });
@@ -81,7 +81,7 @@ describe("Chat 空态起手式", () => {
     }));
 
     render(<Chat project={project} />);
-    await screen.findByRole("option", { name: "Model A" });
+    await screen.findByText("Model A");
     fireEvent.click(screen.getByRole("button", { name: "解释这个项目的目录结构" }));
 
     const box = screen.getByRole("textbox", { name: "消息" }) as HTMLTextAreaElement;
@@ -127,7 +127,7 @@ describe("Chat 派发任务", () => {
     }));
 
     render(<Chat project={project} />);
-    await screen.findByRole("option", { name: "Model A" });
+    await screen.findByText("Model A");
     fireEvent.click(screen.getByRole("button", { name: "派发任务" }));
     expect(screen.getByText("只建任务卡，不会自动执行；需要另开 bitlink worker")).not.toBeNull();
     fireEvent.change(screen.getByRole("textbox", { name: "消息" }), { target: { value: "拆一个登录修复任务" } });
@@ -298,7 +298,7 @@ describe("Chat 消息队列", () => {
     }));
 
     render(<Chat project={project} />);
-    await screen.findByRole("option", { name: "Model A" });
+    await screen.findByText("Model A");
     fireEvent.change(screen.getByRole("textbox", { name: "消息" }), { target: { value: "第一条" } });
     fireEvent.click(screen.getByRole("button", { name: "发送" }));
     await screen.findByText("正在 运行命令");

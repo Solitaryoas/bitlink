@@ -177,7 +177,7 @@ export function Inbox({
               ].join(" ")}
             >
               {TAB_LABELS[key]}
-              {counts[key] > 0 && <Badge tone={active ? "accent" : "neutral"}>{counts[key]}</Badge>}
+              {counts[key] > 0 && <Badge tone={active ? "accent" : "neutral"} size="sm">{counts[key]}</Badge>}
             </button>
           );
         })}

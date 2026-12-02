@@ -703,7 +703,7 @@ export function GitPanel({ project, target }: { project: ProjectEntry; target: s
             >
               {statusLetter(change)}
             </span>
-            <FileIcon path={change.path} size={13} />
+            <FileIcon path={change.path} size={14} />
             <span className="min-w-0 truncate text-ui text-[color:var(--color-ink)]">{name}</span>
             {dir && (
               <span className="min-w-0 flex-1 truncate font-mono text-meta text-[color:var(--color-faint)]">

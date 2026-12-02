@@ -6,6 +6,7 @@ import { cn } from "../lib/utils";
 import type { ProjectEntry } from "../lib/api";
 import { Button } from "./ui/button";
 import { CopyButton } from "./ui/copy-button";
+import { Select } from "./ui/select";
 import { Markdown } from "./Markdown";
 import {
   loadStoredChat,
@@ -774,7 +775,7 @@ export function Chat({
             disabled={uploading}
             title="添加附件（图片 / 文件）"
             aria-label="添加附件"
-            className="grid size-7 shrink-0 place-items-center rounded-full border border-[color:var(--color-edge)] text-[15px] leading-none text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)] disabled:opacity-50"
+            className="grid size-7 shrink-0 place-items-center rounded-full border border-[color:var(--color-edge)] text-body leading-none text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)] disabled:opacity-50"
           >
             ＋
           </button>
@@ -801,35 +802,25 @@ export function Chat({
 
           {mode === "chat" && (
             <>
-              <label className="inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-meta text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)]">
-                <select
-                  aria-label="模型"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  className="max-w-[160px] cursor-pointer bg-transparent text-meta text-[color:var(--color-ink)] outline-none"
-                >
-                  {(options?.models ?? (model ? [{ id: model, label: model, default: true }] : [])).map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <Select
+                ariaLabel="模型"
+                value={model}
+                onChange={setModel}
+                maxWidth={180}
+                menuClassName="min-w-[220px]"
+                options={(options?.models ?? (model ? [{ id: model, label: model, default: true }] : [])).map(
+                  (m) => ({ value: m.id, label: m.label }),
+                )}
+              />
 
-              <label className="inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-meta text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)]">
-                <select
-                  aria-label="权限模式"
-                  value={permission}
-                  onChange={(e) => setPermission(e.target.value)}
-                  className="cursor-pointer bg-transparent text-meta text-[color:var(--color-ink)] outline-none"
-                >
-                  {(options?.permission_modes ?? ["read-only", "workspace-write", "danger-full-access"]).map((m) => (
-                    <option key={m} value={m}>
-                      {PERMISSION_LABEL[m] ?? m}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <Select
+                ariaLabel="权限模式"
+                value={permission}
+                onChange={setPermission}
+                options={(options?.permission_modes ?? ["read-only", "workspace-write", "danger-full-access"]).map(
+                  (m) => ({ value: m, label: PERMISSION_LABEL[m] ?? m }),
+                )}
+              />
             </>
           )}
 
@@ -881,7 +872,7 @@ export function Chat({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex min-h-full flex-col items-center justify-center gap-8 px-6 py-10">
           <div className="bl-enter flex flex-col items-center gap-4 text-center">
-            <div className="grid size-10 place-items-center rounded-[12px] bg-[color:var(--color-accent)] text-[17px] font-bold text-[color:var(--color-accent-ink)]">
+            <div className="grid size-10 place-items-center rounded-[12px] bg-[color:var(--color-accent)] text-lg font-bold text-[color:var(--color-accent-ink)]">
               B
             </div>
             <h1 className="bl-serif m-0 text-display text-[color:var(--color-ink)]">{greeting}</h1>

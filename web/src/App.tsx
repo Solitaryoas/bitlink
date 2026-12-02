@@ -607,10 +607,14 @@ export default function App() {
         onOpenTodoManager={openTodoManager}
         leftOpen={leftOpen}
         onToggleLeft={() => setLeftOpen((open) => !open)}
-        rightOpen={rightOpen}
-        onToggleRight={() => setRightOpen((open) => !open)}
+        rightOpen={view === "map" ? rightDrawerOpen : rightOpen}
+        onToggleRight={() => {
+          // 地图画布右侧已被会话详情占用：顶栏开关改为打开浮层抽屉，按钮不再消失。
+          if (view === "map") setRightDrawerOpen((open) => !open);
+          else setRightOpen((open) => !open);
+        }}
         onOpenRightDrawer={() => setRightDrawerOpen(true)}
-        showRightToggle={view !== "map"}
+        showRightToggle
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -714,9 +718,9 @@ export default function App() {
         </div>
       </div>
 
-      {/* 窄屏右侧面板抽屉：桌面常驻，lg 以下由顶栏按钮按需打开。 */}
-      {project && rightDrawerOpen && view !== "map" && (
-        <div className="fixed inset-0 z-40 lg:hidden">
+      {/* 窄屏右侧面板抽屉；地图视图没有内联面板，任何宽度都用抽屉。 */}
+      {project && rightDrawerOpen && (
+        <div className={`fixed inset-0 z-40 ${view !== "map" ? "lg:hidden" : ""}`}>
           <button
             type="button"
             aria-label="关闭右侧面板"

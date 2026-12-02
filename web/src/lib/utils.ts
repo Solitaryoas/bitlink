@@ -1,5 +1,20 @@
 import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
+
+/*
+ * 自定义字号（text-micro/meta/ui/...）不在 tailwind-merge 的默认字号表里，
+ * 会被当成文字颜色，与同元素的 text-[color:...] 冲突后整条字号被丢掉。
+ * 这里把它们声明为字号，避免 Badge 等组件继承外层 15px 正文大小。
+ */
+const twMerge = extendTailwindMerge({
+  extend: {
+    classGroups: {
+      "font-size": [
+        { text: ["micro", "meta", "ui", "title", "body", "lg", "heading", "display"] },
+      ],
+    },
+  },
+});
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
