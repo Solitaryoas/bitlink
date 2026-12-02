@@ -112,6 +112,21 @@ describe("SessionMap", () => {
     expect(await screen.findByRole("button", { name: "会话：↳ 默认会话，1 轮" })).not.toBeNull();
   });
 
+  it("折叠会话轮次后只剩摘要卡，展开恢复轮次卡", async () => {
+    seed();
+    render(<SessionMap project={project} onOpenConversation={vi.fn()} />);
+
+    await screen.findByRole("button", { name: "会话：默认会话，1 轮" });
+    expect(screen.getByRole("button", { name: /^第 1 轮：/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "折叠轮次" }));
+
+    expect(screen.queryByRole("button", { name: /^第 1 轮：/ })).toBeNull();
+    expect(screen.getByText("1 轮已折叠")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "展开 1 轮" }));
+    expect(await screen.findByRole("button", { name: /^第 1 轮：/ })).toBeTruthy();
+  });
+
   it("选中详情文字后可以引用追问，并把引用写进草稿", async () => {
     seed();
     const onOpen = vi.fn();

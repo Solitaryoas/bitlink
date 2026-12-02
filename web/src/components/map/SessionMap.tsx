@@ -203,7 +203,6 @@ export function SessionMap({
   }, [project?.data_dir, revision]);
 
   const graph = useMemo(() => buildGraph(data.conversations, data.messages), [data]);
-  const positions = useMemo(() => autoLayout(graph, mapState.positions), [graph, mapState.positions]);
   const visible = useMemo(
     () => visibleConversations(graph, {
       focused: mapState.focused,
@@ -211,6 +210,11 @@ export function SessionMap({
       showArchived: mapState.showArchived,
     }),
     [graph, mapState.focused, mapState.collapsed, mapState.showArchived],
+  );
+  const folded = useMemo(() => new Set(mapState.folded), [mapState.folded]);
+  const positions = useMemo(
+    () => autoLayout(graph, mapState.positions, { visible, folded }),
+    [graph, mapState.positions, visible, folded],
   );
   const collapsed = useMemo(() => new Set(mapState.collapsed), [mapState.collapsed]);
   const selectedNode = selected ? graph.byId.get(selected) ?? null : null;
@@ -315,6 +319,16 @@ export function SessionMap({
       collapsed: state.collapsed.includes(nodeId)
         ? state.collapsed.filter((item) => item !== nodeId)
         : [...state.collapsed, nodeId],
+    }));
+  }, []);
+
+  /** 折叠/展开某条会话的轮次：折叠后只剩一张摘要卡，布局自动磁吸上移。 */
+  const toggleFold = useCallback((conversationId: string) => {
+    setMapState((state) => ({
+      ...state,
+      folded: state.folded.includes(conversationId)
+        ? state.folded.filter((item) => item !== conversationId)
+        : [...state.folded, conversationId],
     }));
   }, []);
 
@@ -507,8 +521,10 @@ export function SessionMap({
             activeConversationId={data.active}
             focusedConversationId={mapState.focused}
             collapsed={collapsed}
+            folded={folded}
             onSelect={setSelected}
             onToggleCollapse={toggleCollapse}
+            onToggleFold={toggleFold}
             onMoveNode={moveNode}
             onOpenCard={(node) => onOpenConversation(project.path, node.conversationId)}
             onFocusCard={(node) => focusConversation(node.conversationId)}

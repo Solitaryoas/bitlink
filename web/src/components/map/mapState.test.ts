@@ -16,6 +16,7 @@ describe("mapState", () => {
       camera: { x: 12, y: 34, scale: 1.5 },
       positions: { "conv:default": { x: 8, y: 9 } },
       collapsed: ["conv:default"],
+      folded: ["conv:default"],
       focused: "conv:default",
       showArchived: true,
     });
@@ -24,9 +25,25 @@ describe("mapState", () => {
       camera: { x: 12, y: 34, scale: 1.5 },
       positions: { "conv:default": { x: 8, y: 9 } },
       collapsed: ["conv:default"],
+      folded: ["conv:default"],
       focused: "conv:default",
       showArchived: true,
     });
+  });
+
+  it("旧状态没有 folded 时回退为空", () => {
+    window.localStorage.setItem(
+      mapStateKey(project),
+      JSON.stringify({
+        version: 1,
+        camera: { x: 0, y: 0, scale: 1 },
+        positions: {},
+        collapsed: [],
+        focused: null,
+        showArchived: false,
+      }),
+    );
+    expect(loadMapState(project).folded).toEqual([]);
   });
 
   it("坏 JSON 与错误版本回退默认值", () => {
@@ -47,6 +64,7 @@ describe("mapState", () => {
           bad: { x: Number.NaN, y: 0 },
         } as never,
         collapsed: ["keep", "drop"],
+        folded: ["keep", "drop"],
         focused: "drop",
         showArchived: false,
       },
@@ -54,6 +72,7 @@ describe("mapState", () => {
     );
     expect(pruned.positions).toEqual({ keep: { x: 1, y: 2 } });
     expect(pruned.collapsed).toEqual(["keep"]);
+    expect(pruned.folded).toEqual(["keep"]);
     expect(pruned.focused).toBeNull();
     expect(pruned.camera.scale).toBe(2);
   });

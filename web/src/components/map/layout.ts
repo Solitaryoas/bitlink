@@ -8,6 +8,8 @@ import type { MapGraph } from "./model";
 export const CARD_W = 260;
 export const HEADER_H = 60;
 export const TURN_H = 84;
+/** 折叠轮次后的摘要卡高度：磁吸成一薄层，不再占满每轮 84px。 */
+export const FOLD_H = 40;
 export const LANE_GAP = 96;
 export const ROW_GAP = 16;
 export const CONV_GAP = 48;
@@ -54,11 +56,21 @@ export function clampScale(scale: number) {
 
 /**
  * 按会话深度分泳道，泳道内自上而下排会话头与轮次。
- * 已有坐标优先保留；只给缺失节点补位，并让游标越过已有卡片，避免新节点压住旧节点。
+ * 已有坐标优先保留（只来自用户拖拽）；只给缺失节点补位，并让游标越过已有卡片。
+ *
+ * `visible` 用于跳过已归档/被折叠/聚焦外的会话：它们不占画布空间，避免留下大间隙。
+ * `folded` 里的会话只排一张折叠摘要卡，轮次为展开时再恢复。
  */
-export function autoLayout(graph: MapGraph, existing: Record<string, Point> = {}): Record<string, Point> {
+export function autoLayout(
+  graph: MapGraph,
+  existing: Record<string, Point> = {},
+  options: { visible?: Set<string>; folded?: Set<string> } = {},
+): Record<string, Point> {
   const placed: Record<string, Point> = {};
   const cursorY: number[] = [];
+  const visible = options.visible;
+  const folded = options.folded ?? new Set<string>();
+  const isVisible = (conversationId: string) => !visible || visible.has(conversationId);
 
   const laneX = (depth: number) => depth * (CARD_W + LANE_GAP);
   const readCursor = (depth: number) => cursorY[depth] ?? 0;
@@ -69,26 +81,35 @@ export function autoLayout(graph: MapGraph, existing: Record<string, Point> = {}
   const placeConversation = (nodeId: string) => {
     const node = graph.byId.get(nodeId);
     if (!node || node.kind !== "conversation") return;
+    if (!isVisible(node.conversationId)) return;
     const x = laneX(node.depth);
     const headerExisting = existing[node.id];
     const headerY = headerExisting ? headerExisting.y : readCursor(node.depth);
     placed[node.id] = { x: headerExisting?.x ?? x, y: headerY };
     cursorY[node.depth] = Math.max(readCursor(node.depth), headerY + HEADER_H + ROW_GAP);
 
+    const isFolded = folded.has(node.conversationId) && node.turns.length > 0;
+    const foldY = headerY + HEADER_H + ROW_GAP;
     let previousBottom = headerY + HEADER_H;
-    for (const turn of node.turns) {
-      const turnExisting = existing[turn.id];
-      const y = turnExisting ? turnExisting.y : readCursor(node.depth);
-      placed[turn.id] = { x: turnExisting?.x ?? x, y };
-      cursorY[node.depth] = Math.max(readCursor(node.depth), y + TURN_H + ROW_GAP);
-      previousBottom = Math.max(previousBottom, y + TURN_H);
+    if (isFolded) {
+      previousBottom = foldY + FOLD_H;
+      cursorY[node.depth] = Math.max(readCursor(node.depth), previousBottom + ROW_GAP);
+    } else {
+      for (const turn of node.turns) {
+        const turnExisting = existing[turn.id];
+        const y = turnExisting ? turnExisting.y : readCursor(node.depth);
+        placed[turn.id] = { x: turnExisting?.x ?? x, y };
+        cursorY[node.depth] = Math.max(readCursor(node.depth), y + TURN_H + ROW_GAP);
+        previousBottom = Math.max(previousBottom, y + TURN_H);
+      }
     }
     bumpCursor(node.depth, previousBottom);
 
-    // 子会话从分支轮次处向右生长；同一深度有多个子会话时继续往下叠。
+    // 子会话从分支轮次处向右生长；轮次被折叠时改从折叠摘要卡下方分叉。
     for (const child of graph.conversations.filter((item) => item.meta.branchFrom?.conversationId === node.conversationId)) {
+      if (!isVisible(child.conversationId)) continue;
       const branchY = child.meta.branchFrom
-        ? (placed[child.meta.branchFrom.turnId]?.y ?? headerY + HEADER_H)
+        ? (placed[child.meta.branchFrom.turnId]?.y ?? (isFolded ? previousBottom : headerY + HEADER_H))
         : readCursor(child.depth);
       cursorY[child.depth] = Math.max(readCursor(child.depth), branchY);
       placeConversation(child.id);
@@ -96,19 +117,22 @@ export function autoLayout(graph: MapGraph, existing: Record<string, Point> = {}
   };
 
   const roots = graph.conversations.filter((item) => {
+    if (!isVisible(item.conversationId)) return false;
     const parentId = item.meta.branchFrom?.conversationId;
     return parentId === undefined || !graph.byId.has(`conv:${parentId || "default"}`) || parentId === item.conversationId;
   });
   for (const root of roots) placeConversation(root.id);
   // 环或缺失父节点兜底：没排到的会话放到零深度末尾。
   for (const conversation of graph.conversations) {
-    if (placed[conversation.id]) continue;
+    if (placed[conversation.id] || !isVisible(conversation.conversationId)) continue;
     cursorY[conversation.depth] = readCursor(conversation.depth);
     placeConversation(conversation.id);
   }
 
   // 兜底：图里有但布局没覆盖的节点（理论上不会发生）放到原点，避免 undefined。
   for (const node of graph.nodes) {
+    if (!isVisible(node.conversationId)) continue;
+    if (node.kind === "turn" && folded.has(node.conversationId)) continue;
     if (!placed[node.id]) placed[node.id] = { x: laneX(node.depth), y: readCursor(node.depth) };
   }
   return placed;

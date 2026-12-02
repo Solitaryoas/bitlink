@@ -5,8 +5,10 @@ import type { ConversationMeta } from "../conversations";
 import { buildGraph, turnNodeId } from "./model";
 import {
   CARD_W,
+  FOLD_H,
   HEADER_H,
   LANE_GAP,
+  ROW_GAP,
   TURN_H,
   autoLayout,
   boundsOf,
@@ -81,6 +83,43 @@ describe("autoLayout", () => {
     const positions = autoLayout(graph);
     const aBottom = positions["conv:a"].y + HEADER_H + TURN_H;
     expect(positions["conv:b"].y).toBeGreaterThanOrEqual(aBottom);
+  });
+
+  it("隐藏的会话不占布局空间，归档后不会留下大间隙", () => {
+    const a = meta("a", { createdAt: 1 });
+    const b = meta("b", { createdAt: 2 });
+    const graph = buildGraph([a, b], {
+      a: [message("user", "u1", "a"), message("assistant", "a1", "答 a")],
+      b: [message("user", "u2", "b"), message("assistant", "a2", "答 b")],
+    });
+    const full = autoLayout(graph);
+    const onlyB = autoLayout(graph, {}, { visible: new Set(["b"]) });
+    expect(onlyB["conv:a"]).toBeUndefined();
+    expect(onlyB[turnNodeId("a", "u1")]).toBeUndefined();
+    // b 从顶部开始，而不是接着隐藏的 a 继续往下排。
+    expect(onlyB["conv:b"].y).toBe(0);
+    expect(onlyB[turnNodeId("b", "u2")].y).toBe(HEADER_H + ROW_GAP);
+    expect(full["conv:b"].y).toBeGreaterThan(onlyB["conv:b"].y);
+  });
+
+  it("折叠轮次后只占一张摘要卡，后续会话磁吸上移", () => {
+    const a = meta("a", { createdAt: 1 });
+    const b = meta("b", { createdAt: 2 });
+    const graph = buildGraph([a, b], {
+      a: [
+        message("user", "u1", "a1"),
+        message("assistant", "a1", "答 a1"),
+        message("user", "u2", "a2"),
+        message("assistant", "a2", "答 a2"),
+      ],
+      b: [message("user", "u3", "b")],
+    });
+    const normal = autoLayout(graph);
+    const folded = autoLayout(graph, {}, { folded: new Set(["a"]) });
+    expect(folded[turnNodeId("a", "u1")]).toBeUndefined();
+    expect(folded[turnNodeId("a", "u2")]).toBeUndefined();
+    expect(folded["conv:b"].y).toBeLessThan(normal["conv:b"].y);
+    expect(folded["conv:b"].y).toBeGreaterThanOrEqual(HEADER_H + ROW_GAP + FOLD_H);
   });
 });
 

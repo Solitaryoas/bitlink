@@ -1,8 +1,10 @@
-import { useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef } from "react";
 
 import { cn } from "../../lib/utils";
 import {
   CARD_W,
+  HEADER_H,
+  ROW_GAP,
   boundsOf,
   fitBounds,
   nodeHeight,
@@ -11,8 +13,8 @@ import {
   type Point,
   zoomAt,
 } from "./layout";
-import { ConversationCard, TurnCard } from "./MapCard";
-import type { ConversationNode, MapGraph, MapNode, TurnNode } from "./model";
+import { ConversationCard, FoldedTurnsCard, TurnCard } from "./MapCard";
+import { convNodeId, type ConversationNode, type MapGraph, type MapNode, type TurnNode } from "./model";
 
 /**
  * 画布：一个 transform 世界层 + 绝对定位卡片 + SVG 连线。
@@ -66,8 +68,10 @@ export function MapCanvas({
   activeConversationId,
   focusedConversationId,
   collapsed,
+  folded,
   onSelect,
   onToggleCollapse,
+  onToggleFold,
   onMoveNode,
   onOpenCard,
   onFocusCard,
@@ -85,8 +89,10 @@ export function MapCanvas({
   activeConversationId: string;
   focusedConversationId: string | null;
   collapsed: Set<string>;
+  folded: Set<string>;
   onSelect: (nodeId: string | null) => void;
   onToggleCollapse: (nodeId: string) => void;
+  onToggleFold: (conversationId: string) => void;
   onMoveNode: (nodeId: string, point: Point) => void;
   onOpenCard: (node: ConversationNode) => void;
   onFocusCard: (node: ConversationNode) => void;
@@ -245,14 +251,30 @@ export function MapCanvas({
     onCameraChange(zoomAt(camera, { x: rect.width / 2, y: rect.height / 2 }, scale));
   };
 
-  const visibleNodes = graph.nodes.filter((node) => visibleNodeIds.has(node.id));
-  const visibleEdges = graph.edges.filter((edge) => {
-    const from = graph.byId.get(edge.from);
-    const to = graph.byId.get(edge.to);
-    return Boolean(
-      from && to && visible.has(from.conversationId) && visible.has(to.conversationId),
-    );
+  const visibleNodes = graph.nodes.filter((node) => {
+    if (!visibleNodeIds.has(node.id)) return false;
+    // 折叠轮次的会话只画摘要卡，轮次卡与连线都不出现。
+    if (node.kind === "turn" && folded.has(node.conversationId)) return false;
+    return true;
   });
+  const visibleEdges = graph.edges
+    .filter((edge) => {
+      const from = graph.byId.get(edge.from);
+      const to = graph.byId.get(edge.to);
+      return Boolean(
+        from && to && visible.has(from.conversationId) && visible.has(to.conversationId),
+      );
+    })
+    .map((edge) => {
+      if (edge.kind !== "branch") return edge;
+      const from = graph.byId.get(edge.from);
+      // 分支源轮次被折叠：连线改挂到会话卡，避免分支线直接消失。
+      if (from?.kind === "turn" && folded.has(from.conversationId)) {
+        return { ...edge, from: convNodeId(from.conversationId) };
+      }
+      return edge;
+    })
+    .filter((edge) => Boolean(positions[edge.from] && positions[edge.to]));
   const branchChildren = new Set<string>();
   for (const node of graph.conversations) {
     const branch = node.meta.branchFrom;
@@ -300,38 +322,53 @@ export function MapCanvas({
             );
           })}
         </svg>
-        {visibleNodes.map((node) =>
-          node.kind === "conversation" ? (
-            <ConversationCard
-              key={node.id}
-              node={node}
-              position={positions[node.id] ?? { x: 0, y: 0 }}
-              selected={selected === node.id}
-              active={activeConversationId === node.conversationId}
-              focused={focusedConversationId === node.conversationId}
-              collapsed={collapsed.has(node.id)}
-              hasChildren={branchChildren.has(node.id)}
-              onSelect={() => onSelect(node.id)}
-              onToggleCollapse={() => onToggleCollapse(node.id)}
-              onOpen={() => onOpenCard(node)}
-              onFocus={() => onFocusCard(node)}
-              onArchive={() => onArchiveCard(node)}
-              onBranch={() => onBranchCard(node)}
-            />
-          ) : (
-            <TurnCard
-              key={node.id}
-              node={node}
-              position={positions[node.id] ?? { x: 0, y: 0 }}
-              selected={selected === node.id}
-              collapsed={collapsed.has(node.id)}
-              hasChildren={branchChildren.has(node.id)}
-              onSelect={() => onSelect(node.id)}
-              onToggleCollapse={() => onToggleCollapse(node.id)}
-              onBranch={() => onBranchTurn(node)}
-            />
-          ),
-        )}
+        {visibleNodes.map((node) => {
+          if (node.kind !== "conversation") {
+            return (
+              <TurnCard
+                key={node.id}
+                node={node}
+                position={positions[node.id] ?? { x: 0, y: 0 }}
+                selected={selected === node.id}
+                collapsed={collapsed.has(node.id)}
+                hasChildren={branchChildren.has(node.id)}
+                onSelect={() => onSelect(node.id)}
+                onToggleCollapse={() => onToggleCollapse(node.id)}
+                onBranch={() => onBranchTurn(node)}
+              />
+            );
+          }
+          const nodeFolded = folded.has(node.conversationId) && node.turns.length > 0;
+          const position = positions[node.id] ?? { x: 0, y: 0 };
+          return (
+            <Fragment key={node.id}>
+              <ConversationCard
+                node={node}
+                position={position}
+                selected={selected === node.id}
+                active={activeConversationId === node.conversationId}
+                focused={focusedConversationId === node.conversationId}
+                collapsed={collapsed.has(node.id)}
+                hasChildren={branchChildren.has(node.id)}
+                folded={nodeFolded}
+                onSelect={() => onSelect(node.id)}
+                onToggleCollapse={() => onToggleCollapse(node.id)}
+                onToggleFold={() => onToggleFold(node.conversationId)}
+                onOpen={() => onOpenCard(node)}
+                onFocus={() => onFocusCard(node)}
+                onArchive={() => onArchiveCard(node)}
+                onBranch={() => onBranchCard(node)}
+              />
+              {nodeFolded && (
+                <FoldedTurnsCard
+                  node={node}
+                  position={{ x: position.x, y: position.y + HEADER_H + ROW_GAP }}
+                  onExpand={() => onToggleFold(node.conversationId)}
+                />
+              )}
+            </Fragment>
+          );
+        })}
       </div>
 
       <div className="absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded-[10px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)]/95 p-1 shadow-card backdrop-blur">

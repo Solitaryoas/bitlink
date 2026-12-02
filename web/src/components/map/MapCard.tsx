@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import { Archive, ArchiveRestore, ExternalLink, Focus, GitBranch } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronsDown, ChevronsUp, ExternalLink, Focus, GitBranch, Layers } from "lucide-react";
 
 import { cn } from "../../lib/utils";
-import { CARD_W, HEADER_H, TURN_H, type Point } from "./layout";
+import { CARD_W, FOLD_H, HEADER_H, TURN_H, type Point } from "./layout";
 import type { ConversationNode, TurnNode, TurnStatus } from "./model";
 
 /**
@@ -125,6 +125,8 @@ export function ConversationCard({
   onFocus,
   onArchive,
   onBranch,
+  folded,
+  onToggleFold,
 }: {
   node: ConversationNode;
   position: Point;
@@ -139,6 +141,8 @@ export function ConversationCard({
   onFocus: () => void;
   onArchive: () => void;
   onBranch: () => void;
+  folded: boolean;
+  onToggleFold: () => void;
 }) {
   const { meta, turns } = node;
   const pending = turns.filter((turn) => turn.status === "streaming" || turn.status === "queued").length;
@@ -186,6 +190,13 @@ export function ConversationCard({
             <GitBranch className="size-3.5" strokeWidth={2} aria-hidden />
           </CardAction>
         )}
+        {turns.length > 0 && (
+          <CardAction label={folded ? "展开轮次" : "折叠轮次"} onClick={onToggleFold}>
+            {folded
+              ? <ChevronsDown className="size-3.5" strokeWidth={2} aria-hidden />
+              : <ChevronsUp className="size-3.5" strokeWidth={2} aria-hidden />}
+          </CardAction>
+        )}
       </div>
 
       <div className="flex items-center gap-1.5 pl-1">
@@ -201,6 +212,46 @@ export function ConversationCard({
         {pending > 0 && <span className="text-[color:var(--color-accent)]">· {pending} 条进行中</span>}
       </div>
       {hasChildren && <CollapseButton collapsed={collapsed} onToggle={onToggleCollapse} label="分支" />}
+    </div>
+  );
+}
+
+/**
+ * 折叠后的轮次摘要卡：磁吸成一张薄卡，占位从 N×84px 收到 40px；
+ * 点「展开 N 轮」恢复轮次卡（含用户手动拖过的坐标）。
+ */
+export function FoldedTurnsCard({
+  node,
+  position,
+  onExpand,
+}: {
+  node: ConversationNode;
+  position: Point;
+  onExpand: () => void;
+}) {
+  const pending = node.turns.filter((turn) => turn.status === "streaming" || turn.status === "queued").length;
+  return (
+    <div
+      style={{ left: position.x, top: position.y, width: CARD_W, height: FOLD_H }}
+      className="absolute flex items-center gap-2 rounded-[10px] border border-dashed border-[color:var(--color-edge-2)] bg-[color:var(--color-panel)]/80 px-3 text-micro text-[color:var(--color-muted)]"
+    >
+      <Layers className="size-3.5 shrink-0" strokeWidth={2} aria-hidden />
+      <span className="min-w-0 truncate">
+        {node.turns.length} 轮已折叠
+        {pending > 0 ? ` · ${pending} 条进行中` : ""}
+      </span>
+      <button
+        type="button"
+        aria-label={`展开 ${node.turns.length} 轮`}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          onExpand();
+        }}
+        className="ml-auto shrink-0 rounded-[5px] px-1.5 py-0.5 text-micro font-medium text-[color:var(--color-accent-deep)] transition-colors hover:bg-[color:var(--color-accent-tint)]"
+      >
+        展开
+      </button>
     </div>
   );
 }
