@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 
 import type { ProjectEntry, SessionRecent, Task } from "../lib/api";
 import {
@@ -54,6 +55,13 @@ function FolderIcon() {
   );
 }
 
+function dotClass(key: string): string {
+  if (key === "running" || key === "review") return "bl-dot-running";
+  if (key === "attention" || key === "failed" || key === "blocked") return "bl-dot-error";
+  if (key === "idle" || key === "done") return "bl-dot-ready";
+  return "size-2 rounded-full bg-[color:var(--color-faint)]";
+}
+
 /**
  * 对话模块的工作区看板：每个工作区是一张任务的 worktree。
  *
@@ -75,6 +83,7 @@ export function WorkspaceBoard({
 }) {
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<GroupMode>(readGroupMode);
+  const reduce = useReducedMotion();
   const workspaces = useMemo(() => buildWorkspaces(projects), [projects]);
 
   const filtered = useMemo(() => {
@@ -118,8 +127,8 @@ export function WorkspaceBoard({
     <div className="bl-no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-4 py-3">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0">
-          <h1 className="text-[15px] font-semibold text-[color:var(--color-ink)]">工作区</h1>
-          <p className="mt-0.5 text-[12px] text-[color:var(--color-muted)]">
+          <h1 className="text-lg font-semibold text-[color:var(--color-ink)]">工作区</h1>
+          <p className="mt-0.5 text-ui text-[color:var(--color-muted)]">
             每个工作区是一张任务的 worktree；点文件夹打开该 worktree 的调度会话，点子会话打开任务执行记录。
           </p>
         </div>
@@ -128,12 +137,12 @@ export function WorkspaceBoard({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="搜索任务、worktree 或项目…"
-          className="ml-auto h-7 w-[220px] max-w-full rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 text-[12px] text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)] focus:border-[color:var(--color-accent)]/50"
+          className="ml-auto h-7 w-[220px] max-w-full rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 text-ui text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)] focus:border-[color:var(--color-accent)]/50"
         />
         <div
           role="group"
           aria-label="看板分组方式"
-          className="flex items-center gap-0.5 rounded-[6px] border border-[color:var(--color-edge)] p-0.5"
+          className="flex items-center gap-0.5 rounded-[8px] border border-[color:var(--color-edge)] p-0.5"
         >
           {([
             ["flow", "流程", "按流程状态：运行中 / 空闲 / 异常"],
@@ -146,7 +155,7 @@ export function WorkspaceBoard({
               aria-pressed={mode === key}
               title={hint}
               className={[
-                "rounded-[4px] px-2 py-[3px] text-[11px] transition-colors",
+                "rounded-[6px] px-2 py-[3px] text-meta transition-colors",
                 mode === key
                   ? "bg-[color:var(--color-hover)] font-medium text-[color:var(--color-ink)]"
                   : "text-[color:var(--color-faint)] hover:text-[color:var(--color-muted)]",
@@ -156,7 +165,7 @@ export function WorkspaceBoard({
             </button>
           ))}
         </div>
-        <span className="text-[12px] tabular-nums text-[color:var(--color-faint)]">
+        <span className="text-meta tabular-nums text-[color:var(--color-faint)]">
           {filtered.length} 个
         </span>
       </div>
@@ -164,8 +173,8 @@ export function WorkspaceBoard({
       {workspaces.length === 0 ? (
         <div className="mt-3 grid flex-1 place-items-center rounded-[12px] border border-dashed border-[color:var(--color-edge)] px-4 py-10 text-center">
           <div>
-            <p className="text-[13px] font-medium text-[color:var(--color-ink)]">还没有任务 worktree</p>
-            <p className="mt-1 text-[12px] text-[color:var(--color-muted)]">
+            <p className="text-ui font-medium text-[color:var(--color-ink)]">还没有任务 worktree</p>
+            <p className="mt-1 text-ui text-[color:var(--color-muted)]">
               任务进入准备阶段、创建 worktree 后，这里会出现对应工作区。
             </p>
           </div>
@@ -185,30 +194,28 @@ export function WorkspaceBoard({
                 key={column.key}
                 data-testid={`ws-col-${column.key}`}
                 className={[
-                  "flex min-w-0 flex-col rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-2 md:min-h-0",
+                  "flex min-w-0 flex-col rounded-[12px] bg-[color:var(--color-panel-2)] p-2 md:min-h-0",
                   mode === "status" ? "w-[240px] shrink-0" : "",
                 ].join(" ")}
               >
                 <header className="flex items-start gap-2 px-1 py-0.5">
-                  <span className={`mt-1.5 size-2 shrink-0 rounded-full ${column.dot}`} />
+                  <span className={`mt-1.5 shrink-0 ${dotClass(column.key)}`} />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[12px] font-medium text-[color:var(--color-ink)]">
+                      <span className="text-ui font-medium text-[color:var(--color-ink)]">
                         {column.label}
                       </span>
-                      <span className="rounded-full bg-[color:var(--color-hover)] px-1.5 text-[11px] tabular-nums text-[color:var(--color-muted)]">
-                        {items.length}
-                      </span>
+                      <Badge tone="neutral">{items.length}</Badge>
                     </div>
                     {column.hint && (
-                      <p className="text-[11px] text-[color:var(--color-faint)]">{column.hint}</p>
+                      <p className="text-meta text-[color:var(--color-faint)]">{column.hint}</p>
                     )}
                   </div>
                 </header>
 
                 <div className="mt-1.5 space-y-2 px-0.5 pb-1 md:min-h-0 md:flex-1 md:overflow-y-auto">
                   {items.length === 0 ? (
-                    <p className="rounded-[8px] border border-dashed border-[color:var(--color-edge)] px-2 py-5 text-center text-[12px] text-[color:var(--color-faint)]">
+                    <p className="rounded-[8px] border border-dashed border-[color:var(--color-edge)] px-2 py-5 text-center text-ui text-[color:var(--color-faint)]">
                       {query ? "没有匹配的工作区" : "这一组暂时为空"}
                     </p>
                   ) : (
@@ -218,33 +225,34 @@ export function WorkspaceBoard({
                       const meta = STATUS_META[task.status];
                       const commit = task.commit_sha ? task.commit_sha.slice(0, 8) : "";
                       return (
-                        <article
+                        <motion.article
                           key={`${project.path}:${task.id}`}
+                          initial={reduce ? false : { opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                           className={[
-                            "min-w-0 overflow-hidden rounded-[10px] border bg-[color:var(--color-panel)]",
-                            active
-                              ? "border-[color:var(--color-accent)]/50 ring-1 ring-[color:var(--color-accent)]/25"
-                              : "border-[color:var(--color-edge)]",
+                            "bl-card min-w-0 overflow-hidden",
+                            active ? "ring-1 ring-[color:var(--color-accent)]/40" : "",
                           ].join(" ")}
                         >
                           <button
                             type="button"
                             onClick={() => onOpenWorkspace(project, task)}
-                            className="w-full min-w-0 rounded-t-[10px] px-2.5 py-2 text-left transition-colors hover:bg-[color:var(--color-hover)]"
+                            className="w-full min-w-0 rounded-t-[12px] px-2.5 py-2 text-left transition-colors hover:bg-[color:var(--color-hover)]"
                           >
                             <div className="flex items-start gap-2">
                               <span className="mt-0.5 shrink-0 text-[color:var(--color-muted)]">
                                 <FolderIcon />
                               </span>
                               <div className="min-w-0 flex-1">
-                                <div className="line-clamp-2 text-[13px] font-medium leading-5 text-[color:var(--color-ink)]">
+                                <div className="line-clamp-2 text-title font-medium leading-5 text-[color:var(--color-ink)]">
                                   {task.title}
                                 </div>
-                                <div className="mt-0.5 truncate text-[11px] text-[color:var(--color-faint)]" title={path}>
+                                <div className="mt-0.5 truncate text-meta text-[color:var(--color-faint)]" title={path}>
                                   {path}
                                 </div>
                               </div>
-                              <span className="shrink-0 text-[11px] text-[color:var(--color-faint)]">
+                              <span className="shrink-0 text-meta text-[color:var(--color-faint)]">
                                 打开会话 →
                               </span>
                             </div>
@@ -252,25 +260,25 @@ export function WorkspaceBoard({
                               <Badge tone={meta.tone}>{meta.label}</Badge>
                               <Badge tone="neutral">{task.attempt_count}/{task.max_attempts} 次</Badge>
                               {task.priority ? <Badge tone="violet">P{task.priority}</Badge> : null}
-                              <span className="truncate text-[11px] text-[color:var(--color-faint)]" title={project.name}>
+                              <span className="truncate text-meta text-[color:var(--color-faint)]" title={project.name}>
                                 {project.name}
                               </span>
                               {task.branch && (
-                                <span className="truncate text-[11px] text-[color:var(--color-faint)]" title={task.branch}>
+                                <span className="truncate text-meta text-[color:var(--color-faint)]" title={task.branch}>
                                   {task.branch}
                                 </span>
                               )}
-                              {commit && <span className="text-[11px] text-[color:var(--color-faint)]">@{commit}</span>}
+                              {commit && <span className="text-meta text-[color:var(--color-faint)]">@{commit}</span>}
                             </div>
                           </button>
 
                           <div className="border-t border-[color:var(--color-edge)] px-2.5 py-2">
-                            <div className="flex items-center justify-between text-[11px] text-[color:var(--color-faint)]">
+                            <div className="flex items-center justify-between text-meta text-[color:var(--color-faint)]">
                               <span>子会话</span>
                               <span className="tabular-nums">{sessions.length}</span>
                             </div>
                             {sessions.length === 0 ? (
-                              <p className="mt-1 text-[11px] text-[color:var(--color-faint)]">
+                              <p className="mt-1 text-meta text-[color:var(--color-faint)]">
                                 还没有子会话
                               </p>
                             ) : (
@@ -280,18 +288,18 @@ export function WorkspaceBoard({
                                     <button
                                       type="button"
                                       onClick={() => onOpenTask(project, task.id)}
-                                      className="w-full min-w-0 rounded-[6px] px-1.5 py-1 text-left transition-colors hover:bg-[color:var(--color-hover)]"
+                                      className="w-full min-w-0 rounded-[8px] px-1.5 py-1 text-left transition-colors hover:bg-[color:var(--color-hover)]"
                                     >
                                       <div className="flex items-center gap-1.5">
-                                        <span className={`size-1.5 shrink-0 rounded-full ${STATUS_META[session.status].dot}`} />
-                                        <span className="min-w-0 flex-1 truncate text-[12px] text-[color:var(--color-ink)]">
+                                        <span className={`size-1.5 shrink-0 rounded-full ${dotClass(session.status)}`} />
+                                        <span className="min-w-0 flex-1 truncate text-ui text-[color:var(--color-ink)]">
                                           {formatPhase(session.phase)}
                                         </span>
                                         <Badge tone={session.kind === "review" ? "violet" : "neutral"}>
                                           {session.kind === "review" ? "复审" : "执行"}
                                         </Badge>
                                       </div>
-                                      <div className="mt-0.5 flex items-center gap-2 pl-3 text-[11px] text-[color:var(--color-faint)]">
+                                      <div className="mt-0.5 flex items-center gap-2 pl-3 text-meta text-[color:var(--color-faint)]">
                                         <span>{STATUS_META[session.status].label}</span>
                                         <span>第 {session.attemptNo} 次</span>
                                         {session.at && <span>{formatRelativeTime(session.at)}</span>}
@@ -301,14 +309,14 @@ export function WorkspaceBoard({
                                   </li>
                                 ))}
                                 {sessions.length > 4 && (
-                                  <li className="px-1.5 pt-0.5 text-[11px] text-[color:var(--color-faint)]">
+                                  <li className="px-1.5 pt-0.5 text-meta text-[color:var(--color-faint)]">
                                     还有 {sessions.length - 4} 个会话
                                   </li>
                                 )}
                               </ul>
                             )}
                           </div>
-                        </article>
+                        </motion.article>
                       );
                     })
                   )}

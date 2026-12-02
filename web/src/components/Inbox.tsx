@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 
 import type { ProjectEntry, Task } from "../lib/api";
 import { asksForAttention, inboxOf } from "../lib/inbox";
@@ -57,23 +58,27 @@ function TaskRow({
   trailing?: React.ReactNode;
 }) {
   const meta = STATUS_META[task.status];
+  const reduce = useReducedMotion();
   return (
-    <li
+    <motion.li
+      initial={reduce ? false : { opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
       className={[
         "flex items-center gap-2 rounded-[10px] border px-3 py-2",
         active
-          ? "border-[color:var(--color-accent)]/55 bg-[color:var(--color-accent-tint)] dark:bg-[color:color-mix(in_srgb,var(--color-accent)_15%,transparent)]"
+          ? "border-[color:var(--color-accent)]/55 bg-[color:var(--color-accent-tint)]"
           : "border-[color:var(--color-edge)] bg-[color:var(--color-panel)]",
       ].join(" ")}
     >
       <button type="button" onClick={() => onOpen(task)} className="min-w-0 flex-1 text-left">
         <div className="flex items-center gap-1.5">
           <Badge tone={meta?.tone ?? "neutral"}>{meta?.label ?? task.status}</Badge>
-          <span className="truncate text-[13px] font-medium text-[color:var(--color-ink)]">
+          <span className="truncate text-title font-medium text-[color:var(--color-ink)]">
             {task.title}
           </span>
         </div>
-        <p className="mt-1 line-clamp-2 text-[12px] text-[color:var(--color-muted)]">
+        <p className="mt-1 line-clamp-2 text-ui text-[color:var(--color-muted)]">
           {asksForAttention(task)}
           {task.last_summary ? ` · ${task.last_summary}` : ""}
         </p>
@@ -81,13 +86,13 @@ function TaskRow({
       <div className="flex shrink-0 items-center gap-2">
         <span
           title={formatTime(task.updated_at)}
-          className="text-[12px] text-[color:var(--color-faint)]"
+          className="text-meta text-[color:var(--color-faint)]"
         >
           {formatRelativeTime(task.updated_at)}
         </span>
         {trailing}
       </div>
-    </li>
+    </motion.li>
   );
 }
 
@@ -165,7 +170,7 @@ export function Inbox({
               type="button"
               onClick={() => setTab(key)}
               className={[
-                "-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-[14px] font-medium transition-colors",
+                "-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-body font-medium transition-colors",
                 active
                   ? "border-[color:var(--color-accent)] text-[color:var(--color-ink)]"
                   : "border-transparent text-[color:var(--color-muted)] hover:text-[color:var(--color-ink)]",
@@ -180,7 +185,7 @@ export function Inbox({
 
       <div className="flex-1 overflow-y-auto px-4 py-3">
         {shown.length === 0 ? (
-          <p className="py-10 text-center text-[13px] text-[color:var(--color-muted)]">这里没有内容</p>
+          <p className="py-10 text-center text-ui text-[color:var(--color-muted)]">这里没有内容</p>
         ) : (
           <ul className="space-y-2">
             {shown.map((task) => (
@@ -197,7 +202,7 @@ export function Inbox({
                         event.stopPropagation();
                         snooze(task.id);
                       }}
-                      className="rounded px-1.5 py-0.5 text-[12px] text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
+                      className="rounded-[6px] px-1.5 py-0.5 text-meta text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
                       title="稍后再说"
                     >
                       稍后
@@ -209,7 +214,7 @@ export function Inbox({
                         event.stopPropagation();
                         unsnooze(task.id);
                       }}
-                      className="rounded px-1.5 py-0.5 text-[12px] text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
+                      className="rounded-[6px] px-1.5 py-0.5 text-meta text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
                       title="移回收件箱"
                     >
                       移回

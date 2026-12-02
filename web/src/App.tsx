@@ -142,7 +142,7 @@ function WorkspacePlaceholder({ state, onRetry }: { state: ConnectionState; onRe
     return (
       <div className="grid flex-1 place-items-center px-4 text-center">
         <div className="flex flex-col items-center gap-3">
-          <p className="text-[13px] text-[color:var(--color-muted)]">
+          <p className="text-ui text-[color:var(--color-muted)]">
             无法连接看板服务，项目列表没有加载出来。
           </p>
           <Button variant="default" onClick={onRetry}>重连</Button>
@@ -152,16 +152,13 @@ function WorkspacePlaceholder({ state, onRetry }: { state: ConnectionState; onRe
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 py-3" aria-busy="true" aria-live="polite">
-      <div className="flex items-center gap-2 text-[13px] text-[color:var(--color-muted)]">
-        <span className="size-1.5 rounded-full bg-[color:var(--color-accent)] animate-pulse" />
+      <div className="flex items-center gap-2 text-ui text-[color:var(--color-muted)]">
+        <span className="size-1.5 rounded-full bg-[color:var(--color-accent)] bl-pulse" />
         正在读取项目…
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {[0, 1, 2].map((item) => (
-          <div
-            key={item}
-            className="h-32 animate-pulse rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)]"
-          />
+          <div key={item} className="bl-skeleton h-32" />
         ))}
       </div>
     </div>
@@ -195,35 +192,31 @@ function StatsPage({ project }: { project: ProjectEntry | null }) {
     : "";
   return (
     <section className="px-4 pb-4 pt-1">
-      <h1 className="mb-3 text-[15px] font-semibold text-[color:var(--color-ink)]">统计</h1>
+      <h1 className="mb-3 text-lg font-semibold text-[color:var(--color-ink)]">统计</h1>
       {!project ? (
-        <p className="py-4 text-[13px] text-[color:var(--color-muted)]">没有可展示的项目</p>
+        <p className="py-4 text-ui text-[color:var(--color-muted)]">没有可展示的项目</p>
       ) : !stats ? (
-        <p className="py-4 text-[13px] text-[color:var(--color-muted)]">暂无统计（库未初始化或不可读）</p>
+        <p className="py-4 text-ui text-[color:var(--color-muted)]">暂无统计（库未初始化或不可读）</p>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
             {cards.map((card) => (
-              <div
-                key={card.label}
-                className="rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-3 py-2"
-                title={card.hint}
-              >
-                <div className="text-[11px] text-[color:var(--color-muted)]">{card.label}</div>
-                <div className="mt-0.5 text-[18px] font-semibold leading-tight tabular-nums text-[color:var(--color-ink)]">
+              <div key={card.label} className="bl-card px-3 py-2" title={card.hint}>
+                <div className="text-meta text-[color:var(--color-muted)]">{card.label}</div>
+                <div className="mt-0.5 text-heading font-semibold leading-tight tabular-nums text-[color:var(--color-ink)]">
                   {card.value}
                 </div>
                 {card.hint && (
-                  <div className="mt-0.5 truncate text-[11px] tabular-nums text-[color:var(--color-faint)]">
+                  <div className="mt-0.5 truncate text-meta tabular-nums text-[color:var(--color-faint)]">
                     {card.hint}
                   </div>
                 )}
               </div>
             ))}
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[color:var(--color-faint)]">
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-[color:var(--color-faint)]">
             <span>静态闸门 {stats.static_reviews}</span>
-            <span className={stats.unsandboxed_executions > 0 ? "text-rose-600 dark:text-rose-300" : ""}>
+            <span className={stats.unsandboxed_executions > 0 ? "text-[color:var(--color-danger)]" : ""}>
               无沙箱执行 {stats.unsandboxed_executions}
             </span>
             <span className="min-w-0 truncate" title={rejectReasons}>打回归因 {rejectReasons}</span>
@@ -238,7 +231,7 @@ function StatsPage({ project }: { project: ProjectEntry | null }) {
 function SettingsPage({ project }: { project: ProjectEntry | null }) {
   if (!project) {
     return (
-      <div className="grid flex-1 place-items-center text-[13px] text-[color:var(--color-muted)]">
+      <div className="grid flex-1 place-items-center text-ui text-[color:var(--color-muted)]">
         没有可展示的项目
       </div>
     );
@@ -250,7 +243,7 @@ function SettingsPage({ project }: { project: ProjectEntry | null }) {
   ];
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-1">
-      <div className="max-w-[640px] overflow-hidden rounded-[16px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)]">
+      <div className="bl-card max-w-[640px] overflow-hidden">
         {rows.map((row, index) => (
           <div
             key={row.label}
@@ -259,16 +252,16 @@ function SettingsPage({ project }: { project: ProjectEntry | null }) {
               index > 0 ? "border-t border-[color:var(--color-edge)]" : "",
             ].join(" ")}
           >
-            <span className="w-[88px] shrink-0 text-[12px] text-[color:var(--color-muted)]">
+            <span className="w-[88px] shrink-0 text-meta text-[color:var(--color-muted)]">
               {row.label}
             </span>
-            <span className="min-w-0 break-all font-mono text-[12px] text-[color:var(--color-ink)]">
+            <span className="min-w-0 break-all font-mono text-meta text-[color:var(--color-ink)]">
               {row.value}
             </span>
           </div>
         ))}
       </div>
-      <p className="mt-3 max-w-[640px] text-[12px] leading-5 text-[color:var(--color-faint)]">
+      <p className="mt-3 max-w-[640px] text-meta leading-5 text-[color:var(--color-faint)]">
         本页只读。配置改 <code className="bl-inline-code">config.json</code>，用{" "}
         <code className="bl-inline-code">bitlink serve</code> 重启生效。
       </p>
@@ -622,7 +615,7 @@ export default function App() {
         <div className="flex min-w-0 flex-1">
           <div className="flex min-w-0 flex-1 flex-col">
             {project?.error && (
-              <div className="border-b border-rose-500/30 bg-rose-500/10 px-4 py-2 text-[12px] text-rose-600 dark:text-rose-300">
+              <div className="border-b border-[color:var(--color-danger)]/30 bg-[color:var(--color-danger-tint)] px-4 py-2 text-meta text-[color:var(--color-danger)]">
                 项目 {project.name} 的数据库读不出来：{project.error}
               </div>
             )}
@@ -650,7 +643,7 @@ export default function App() {
                 ) : project ? (
                   <Inbox project={project} selectedId={selectedTaskId} onOpen={openTask} />
                 ) : (
-                  <div className="grid h-full place-items-center text-[13px] text-[color:var(--color-muted)]">没有可展示的项目</div>
+                  <div className="grid h-full place-items-center text-ui text-[color:var(--color-muted)]">没有可展示的项目</div>
                 )}
               </div>
             )}
@@ -702,7 +695,7 @@ export default function App() {
             onClick={() => setRightDrawerOpen(false)}
             className="absolute inset-0 bg-black/35 backdrop-blur-[1px]"
           />
-          <div className="absolute inset-y-0 right-0 flex w-[340px] max-w-[88vw] shadow-[0_0_32px_rgba(20,20,19,0.18)]">
+          <div className="absolute inset-y-0 right-0 flex w-[340px] max-w-[88vw] shadow-popover">
             <RightSidebar
               project={project}
               activeTaskId={chatTarget?.kind === "worktree" ? chatTarget.taskId : selectedTaskId}
@@ -719,16 +712,16 @@ export default function App() {
       <div
         data-testid="scheduler-chat-panel"
         className={[
-          "fixed inset-0 z-40 flex-col overflow-hidden border-[color:var(--color-edge)] bg-[color:var(--color-surface)] shadow-[0_0_32px_rgba(20,20,19,0.18)] lg:bottom-0 lg:left-auto lg:right-0 lg:top-10 lg:w-[640px] lg:max-w-[58vw] lg:border-l",
+          "fixed inset-0 z-40 flex-col overflow-hidden border-[color:var(--color-edge)] bg-[color:var(--color-surface)] shadow-popover lg:bottom-0 lg:left-auto lg:right-0 lg:top-10 lg:w-[640px] lg:max-w-[58vw] lg:border-l",
           chatTarget ? "flex" : "hidden",
         ].join(" ")}
       >
         <header className="flex h-10 shrink-0 items-center gap-2 border-b border-[color:var(--color-edge)] px-3">
           <div className="min-w-0">
-            <div className="truncate text-[12px] font-medium text-[color:var(--color-ink)]">{chatTitle}</div>
+            <div className="truncate text-ui font-medium text-[color:var(--color-ink)]">{chatTitle}</div>
             {chatTarget?.kind === "worktree" ? (
               <div
-                className="flex min-w-0 items-center gap-2 text-[11px] text-[color:var(--color-faint)]"
+                className="flex min-w-0 items-center gap-2 text-meta text-[color:var(--color-faint)]"
                 title={chatTarget.worktreePath}
               >
                 <span className="truncate font-mono">{chatTarget.worktreePath}</span>
@@ -737,18 +730,18 @@ export default function App() {
                 )}
               </div>
             ) : chatTarget?.kind === "todo" ? (
-              <div className="truncate text-[11px] text-[color:var(--color-faint)]">待办会话 · 交给 AI 执行</div>
+              <div className="truncate text-meta text-[color:var(--color-faint)]">待办会话 · 交给 AI 执行</div>
             ) : chatTarget?.kind === "todoManager" ? (
-              <div className="truncate text-[11px] text-[color:var(--color-faint)]">待办管理会话 · 统一管理所有待办</div>
+              <div className="truncate text-meta text-[color:var(--color-faint)]">待办管理会话 · 统一管理所有待办</div>
             ) : (
-              <div className="text-[11px] text-[color:var(--color-faint)]">调度会话</div>
+              <div className="text-meta text-[color:var(--color-faint)]">调度会话</div>
             )}
           </div>
           <button
             type="button"
             onClick={() => setChatTarget(null)}
             aria-label="关闭调度会话"
-            className="ml-auto rounded-[4px] px-2 py-1 text-[16px] leading-none text-[color:var(--color-faint)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
+            className="ml-auto rounded-[8px] px-2 py-1 text-lg leading-none text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
           >
             ×
           </button>
@@ -845,7 +838,7 @@ export default function App() {
             onClick={() => setMobileSidebarOpen(false)}
             className="absolute inset-0 bg-black/35 backdrop-blur-[1px]"
           />
-          <div className="relative h-full w-[268px] max-w-[calc(100vw-24px)] shadow-[12px_0_32px_rgba(20,20,19,0.16)]">
+          <div className="relative h-full w-[268px] max-w-[calc(100vw-24px)] shadow-popover">
             <Sidebar
               projects={projects}
               activePath={project?.path ?? null}
@@ -863,9 +856,9 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-4 left-1/2 z-50 flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-start gap-3 rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-4 py-2.5 shadow-[0_4px_18px_rgba(20,20,19,0.12)]"
+          className="bl-popover bl-fade-in fixed bottom-4 left-1/2 z-50 flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-start gap-3 px-4 py-2.5"
         >
-          <span className="text-[12px] leading-5 text-[color:var(--color-ink)]">{toast}</span>
+          <span className="text-ui leading-5 text-[color:var(--color-ink)]">{toast}</span>
           <button
             type="button"
             onClick={() => setToast("")}

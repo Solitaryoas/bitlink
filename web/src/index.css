@@ -1,87 +1,244 @@
 @import "tailwindcss";
 
 /*
- * 设计令牌 · 参照 DSH（DeepSeek Harness）dsh-claude-style 插件的 Claude 卡
- * docs/STYLE.md（node_modules/dsh-claude-style/docs/STYLE.md）。
+ * 设计令牌 · 对齐 Claude Design System（CDS）
+ * 来源：D:\DevRepository\open-claude-ui\code-examples\cds-theme.css（MIT）
  *
- * Claude 卡的种子：accent #d97757（陶土橙）、浅画布 #ffffff、深画布 #191919、
- * 浅文字 #161616、深文字 #fdfdfd；侧栏浅 #fafafa / 深 #1f1f1f，读者气泡浅
- * #f4f2f3。其余阶梯（border/ink/hover）按卡的 tone 规则给出：永不纯黑、永不冷灰，
- * accent 只落在主按钮与加载点阵上，占比不到 10%。
+ * 与旧版的差异：
+ * - 深色不再只靠 prefers-color-scheme，改由 html.dark 驱动，默认跟随系统，
+ *   顶栏提供「浅色 / 深色 / 跟随系统」三态切换（lib/theme.ts）。
+ * - 表面从两级扩到四级（surface-0 画布 → surface-3 最高浮层），卡片是白面浮在暖画布上。
+ * - 边框改成半透明反相色，深浅两套自动反相；圆角统一到 control 8 / panel 10 /
+ *   card 12 / bubble 18 / pill 999。
+ * - 字号整体上移一档（元信息 12、UI 13、标题 14、正文 15）。
+ * - 动效令牌统一为 120/200/300ms + 三条贝塞尔，供 CSS 与 framer-motion 共用。
  *
- * 语义名沿用旧代码（surface/panel/panel-2/edge/ink/muted/faint/accent/
- * accent-ink），只换值；暗色靠 prefers-color-scheme，组件不写 dark: 分支。
+ * 兼容：旧组件里 158 处 var(--color-*) 与 dark: 分支保持可用，
+ * 旧变量名全部保留为 CDS 令牌的别名。
  */
 
-@theme {
-  /* —— 浅色（Claude 卡）—— */
-  --color-surface: #ffffff;      /* canvas */
-  --color-panel: #ffffff;        /* card / surface-1 */
-  --color-panel-2: #fafafa;      /* sidebar / 次级面 */
-  --color-edge: #e9e9e9;         /* border-l1 */
-  --color-edge-2: #dedede;       /* border-l2 */
-  --color-ink: #161616;          /* primary label */
-  --color-muted: #70696b;        /* secondary label */
-  --color-faint: #7a7376;        /* tertiary label，对白底 4.6:1 */
-  --color-accent: #d97757;
-  --color-accent-hover: #c46343;
-  /* 实心按钮与浅色底上的 accent 文字需要更深一档才过 AA */
-  --color-accent-strong: #b45a3a;
-  --color-accent-strong-hover: #9d4c30;
-  --color-accent-deep: #8f4529;
-  --color-accent-ink: #ffffff;   /* on-accent */
-  --color-accent-tint: #f6ded7;
-  --color-hover: #f4f4f4;        /* hover-plate */
-  --color-bubble: #f0eeed;       /* reader bubble */
-  --color-code-bg: #f6f5f4;      /* 代码块底 */
-  --color-code-ink: #161616;
-  --color-focus-ring: rgba(20, 20, 19, 0.45);
-  --color-link: #184f95;         /* markdown 链接，与 accent 无关 */
-}
+@custom-variant dark (&:where(.dark, .dark *));
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    /* —— 深色（Claude 卡）—— 边框是半透明白高光，这里取等效色值 */
-    --color-surface: #191919;
-    --color-panel: #232323;
-    --color-panel-2: #1f1f1f;
-    --color-edge: #303030;
-    --color-edge-2: #424242;
-    --color-ink: #fdfdfd;
-    --color-muted: #beb6b8;
-    --color-faint: #9c9395;
-    --color-accent: #d97757;
-    --color-accent-hover: #eb9170;
-    --color-accent-strong: #b45a3a;
-    --color-accent-strong-hover: #9d4c30;
-    --color-accent-deep: #f0a184;
-    --color-accent-ink: #fbfbfb;
-    --color-accent-tint: #48261b;
-    --color-hover: #323232;
-    --color-bubble: #2b2b2b;
-    --color-code-bg: #212121;
-    --color-code-ink: #fdfdfd;
-    --color-focus-ring: rgba(250, 249, 245, 0.6);
-    --color-link: #8ab4f8;
-  }
-}
-
+/* —— CDS 基础令牌：浅色 —— */
 :root {
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 16px;
+  color-scheme: light;
+
+  /* 表面阶梯 */
+  --bl-surface-0: #f9f9f7;
+  --bl-surface-1: #fcfcfb;
+  --bl-surface-2: #ffffff;
+  --bl-surface-3: #ffffff;
+  --bl-popover: #ffffff;
+
+  /* 文字 */
+  --bl-text-1: #0b0b0b;
+  --bl-text-2: #52514e;
+  --bl-text-3: #898781;
+
+  /* 边框（半透明，深色下自动反相） */
+  --bl-border-1: rgba(11, 11, 11, 0.1);
+  --bl-border-2: rgba(11, 11, 11, 0.2);
+  --bl-border-3: rgba(11, 11, 11, 0.35);
+
+  /* 品牌陶土橙 */
+  --bl-clay: #d97757;
+  --bl-clay-hover: #cc5a36;
+  --bl-clay-light: #fbf3ef;
+  --bl-clay-strong: #c6613f;
+  --bl-clay-strong-hover: #a94f31;
+  --bl-clay-deep: #96482c;
+  --bl-on-clay: #ffffff;
+
+  /* 状态 */
+  --bl-success: #15803d;
+  --bl-success-bg: #ecfdf3;
+  --bl-warning: #a16207;
+  --bl-warning-bg: #fffbeb;
+  --bl-danger: #dc2626;
+  --bl-danger-bg: #fef2f2;
+  --bl-info: #4f46e5;
+  --bl-info-bg: #eef2ff;
+
+  /* 交互底板与内容面 */
+  --bl-hover: #f1efec;
+  --bl-active: #e9e6e1;
+  --bl-bubble: #f0eeea;
+  --bl-code-bg: #f6f5f2;
+  --bl-code-ink: #1a1a18;
+  --bl-link: #184f95;
+  --bl-focus-ring: rgba(11, 11, 11, 0.35);
+
+  /* 阴影 */
+  --bl-shadow-sm: 0 1px 2px rgba(11, 11, 11, 0.05);
+  --bl-shadow-card: 0 1px 2px rgba(11, 11, 11, 0.04), 0 2px 8px rgba(11, 11, 11, 0.04);
+  --bl-shadow-popover: 0 6px 24px rgba(11, 11, 11, 0.1), 0 0 0 1px rgba(11, 11, 11, 0.06);
+  --bl-shadow-composer: 0 2px 8px rgba(20, 20, 19, 0.05);
+  --bl-shadow-composer-focus: 0 4px 18px rgba(20, 20, 19, 0.1),
+    0 0 0 3px rgba(217, 119, 87, 0.14);
+
+  /* 圆角矩阵 */
+  --bl-radius-control: 8px;
+  --bl-radius-panel: 10px;
+  --bl-radius-card: 12px;
+  --bl-radius-surface: 16px;
+  --bl-radius-bubble: 18px;
+
+  /* 动效 */
+  --bl-dur-fast: 120ms;
+  --bl-dur-base: 200ms;
+  --bl-dur-slow: 300ms;
+  --bl-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --bl-ease-enter: cubic-bezier(0.34, 1.3, 0.64, 1);
+  --bl-ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* —— CDS 基础令牌：深色 —— */
+.dark {
+  color-scheme: dark;
+
+  --bl-surface-0: #0b0b0b;
+  --bl-surface-1: #151515;
+  --bl-surface-2: #1a1a19;
+  --bl-surface-3: #20201f;
+  --bl-popover: #2c2c2a;
+
+  --bl-text-1: #f0efec;
+  --bl-text-2: #c3c2b7;
+  --bl-text-3: #898781;
+
+  --bl-border-1: rgba(240, 239, 236, 0.12);
+  --bl-border-2: rgba(240, 239, 236, 0.2);
+  --bl-border-3: rgba(240, 239, 236, 0.32);
+
+  --bl-clay: #d97757;
+  --bl-clay-hover: #e08264;
+  --bl-clay-light: #2a1b15;
+  --bl-clay-strong: #c6613f;
+  --bl-clay-strong-hover: #d97757;
+  --bl-clay-deep: #f0a184;
+  --bl-on-clay: #ffffff;
+
+  --bl-success: #4ade80;
+  --bl-success-bg: rgba(74, 222, 128, 0.12);
+  --bl-warning: #fbbf24;
+  --bl-warning-bg: rgba(251, 191, 36, 0.12);
+  --bl-danger: #f87171;
+  --bl-danger-bg: rgba(248, 113, 113, 0.12);
+  --bl-info: #a5b4fc;
+  --bl-info-bg: rgba(165, 180, 252, 0.12);
+
+  --bl-hover: #222220;
+  --bl-active: #2a2a27;
+  --bl-bubble: #262624;
+  --bl-code-bg: #161615;
+  --bl-code-ink: #eceae5;
+  --bl-link: #8ab4f8;
+  --bl-focus-ring: rgba(240, 239, 236, 0.45);
+
+  --bl-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --bl-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 8px rgba(0, 0, 0, 0.25);
+  --bl-shadow-popover: 0 6px 24px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(240, 239, 236, 0.08);
+  --bl-shadow-composer: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --bl-shadow-composer-focus: 0 4px 18px rgba(0, 0, 0, 0.45),
+    0 0 0 3px rgba(217, 119, 87, 0.22);
+}
+
+/* —— Tailwind 主题映射 —— 
+ * 值写成 var(--bl-*)，深浅切换在运行时解析，utilities 自动跟随 .dark。
+ */
+@theme {
+  --color-surface: var(--bl-surface-0);
+  --color-panel: var(--bl-surface-2);
+  --color-panel-2: var(--bl-surface-1);
+  --color-panel-3: var(--bl-surface-3);
+  --color-popover: var(--bl-popover);
+
+  --color-edge: var(--bl-border-1);
+  --color-edge-2: var(--bl-border-2);
+  --color-edge-3: var(--bl-border-3);
+
+  --color-ink: var(--bl-text-1);
+  --color-muted: var(--bl-text-2);
+  --color-faint: var(--bl-text-3);
+
+  --color-accent: var(--bl-clay);
+  --color-accent-hover: var(--bl-clay-hover);
+  --color-accent-strong: var(--bl-clay-strong);
+  --color-accent-strong-hover: var(--bl-clay-strong-hover);
+  --color-accent-deep: var(--bl-clay-deep);
+  --color-accent-ink: var(--bl-on-clay);
+  --color-accent-tint: var(--bl-clay-light);
+
+  --color-success: var(--bl-success);
+  --color-success-tint: var(--bl-success-bg);
+  --color-warning: var(--bl-warning);
+  --color-warning-tint: var(--bl-warning-bg);
+  --color-danger: var(--bl-danger);
+  --color-danger-tint: var(--bl-danger-bg);
+  --color-info: var(--bl-info);
+  --color-info-tint: var(--bl-info-bg);
+
+  --color-hover: var(--bl-hover);
+  --color-active: var(--bl-active);
+  --color-bubble: var(--bl-bubble);
+  --color-code-bg: var(--bl-code-bg);
+  --color-code-ink: var(--bl-code-ink);
+  --color-focus-ring: var(--bl-focus-ring);
+  --color-link: var(--bl-link);
+
+  /* 字号阶梯：元信息 12 / UI 13 / 标题 14 / 正文 15 / 小标题 20 / 展示 30 */
+  --text-micro: 11px;
+  --text-micro--line-height: 14px;
+  --text-meta: 12px;
+  --text-meta--line-height: 16px;
+  --text-ui: 13px;
+  --text-ui--line-height: 18px;
+  --text-title: 14px;
+  --text-title--line-height: 20px;
+  --text-body: 15px;
+  --text-body--line-height: 23px;
+  --text-lg: 16px;
+  --text-lg--line-height: 24px;
+  --text-heading: 20px;
+  --text-heading--line-height: 28px;
+  --text-display: 30px;
+  --text-display--line-height: 38px;
+
+  /* 圆角 */
+  --radius-control: var(--bl-radius-control);
+  --radius-panel: var(--bl-radius-panel);
+  --radius-card: var(--bl-radius-card);
+  --radius-surface: var(--bl-radius-surface);
+  --radius-bubble: var(--bl-radius-bubble);
+
+  /* 阴影 */
+  --shadow-sm: var(--bl-shadow-sm);
+  --shadow-card: var(--bl-shadow-card);
+  --shadow-popover: var(--bl-shadow-popover);
+  --shadow-composer: var(--bl-shadow-composer);
+  --shadow-composer-focus: var(--bl-shadow-composer-focus);
+
+  /* 动效 */
+  --ease-out: var(--bl-ease-out);
+  --ease-enter: var(--bl-ease-enter);
+  --ease-spring: var(--bl-ease-spring);
+  --duration-fast: var(--bl-dur-fast);
+  --duration-base: var(--bl-dur-base);
+  --duration-slow: var(--bl-dur-slow);
+
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
   --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Consolas, monospace;
-  /* 展示字：只给空态问候这类编辑语，正文与 chrome 仍是 sans */
-  --font-serif: Georgia, "Times New Roman", "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", SimSun, serif;
+  --font-serif: Georgia, "Times New Roman", "Songti SC", "Noto Serif CJK SC",
+    "Source Han Serif SC", SimSun, serif;
+}
 
-  /* 动效（STYLE.md「Motion」）：enter 给消息长入行，open 给卡片展开 */
-  --ease-enter: cubic-bezier(0.34, 1.3, 0.64, 1);
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+/* 旧代码引用的非主题变量 */
+:root {
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: var(--bl-radius-surface);
   --dur-enter: 320ms;
   --dur-open: 250ms;
-
-  /* composer 上沿的渐变带高度；transcript 底部留白取同一值 */
   --bl-composer-fade-h: 48px;
 }
 
@@ -93,90 +250,110 @@ body,
 
 body {
   margin: 0;
-  background: var(--color-surface);
-  color: var(--color-ink);
+  background: var(--bl-surface-0);
+  color: var(--bl-text-1);
   font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 15px;
+  line-height: 1.53;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
-/* 选中色：平台蓝，与品牌 accent 无关（STYLE.md「Text selection」） */
-::selection {
-  background: color-mix(in srgb, #2a78d6 28%, transparent);
-}
-
-/* 细滚动条，跟随令牌 */
+/* 滚动条跟随令牌，深色下自动反相 */
 * {
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--color-faint) 55%, transparent) transparent;
+  scrollbar-color: color-mix(in srgb, var(--bl-text-3) 55%, transparent) transparent;
 }
 *::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
 *::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-faint) 50%, transparent);
+  background: color-mix(in srgb, var(--bl-text-3) 50%, transparent);
   border-radius: 9999px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--color-muted) 70%, transparent);
+  background: color-mix(in srgb, var(--bl-text-2) 70%, transparent);
   background-clip: content-box;
 }
 *::-webkit-scrollbar-track {
   background: transparent;
 }
 
-/* 键盘焦点：自定义按钮、下拉与搜索输入统一 2px 焦点环；textarea 由 composer 的
- * focus-within 和打回框的 focus:border 自行表达，不再叠一圈。 */
+::selection {
+  background: color-mix(in srgb, var(--bl-clay) 26%, transparent);
+}
+
 button:focus-visible,
 a:focus-visible,
 select:focus-visible,
 input:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
+  outline: 2px solid var(--bl-focus-ring);
   outline-offset: 2px;
 }
 
-/* 展示字 */
+/* —— 语义工具类 —— */
+
+/* 发丝边：inset 环，不占布局，深浅自适应 */
+.bl-hairline {
+  box-shadow: inset 0 0 0 1px var(--bl-border-1);
+}
+.bl-hairline-strong {
+  box-shadow: inset 0 0 0 1px var(--bl-border-2);
+}
+
+/* 卡片：白面浮在暖画布上 + 发丝边 + 极轻投影 */
+.bl-card {
+  background: var(--bl-surface-2);
+  border-radius: var(--bl-radius-card);
+  box-shadow: inset 0 0 0 1px var(--bl-border-1), var(--bl-shadow-card);
+}
+
+/* 浮层：菜单、气泡、下拉 */
+.bl-popover {
+  background: var(--bl-popover);
+  border-radius: var(--bl-radius-panel);
+  box-shadow: inset 0 0 0 1px var(--bl-border-1), var(--bl-shadow-popover);
+}
+
 .bl-serif {
   font-family: var(--font-serif);
   font-weight: 400;
   letter-spacing: -0.015em;
 }
 
-/*
- * 对话滚动体：关掉浏览器自带的 scroll anchoring，避免它和 rAF 跟随写入
- * 互相抢 scrollTop；overscroll  containment 防止滚到头后把整页带着动。
- */
 .bl-transcript {
   overflow-anchor: none;
   overscroll-behavior: contain;
 }
 
-/* 代码块（对话与详情共用）：暖灰底 + 0.5px 发丝边，浅暗同构 */
+/* 滚动边缘渐隐：配合支持 animation-timeline 的浏览器自动跟随滚动 */
+.bl-scroll-fade {
+  mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%);
+  mask-size: 100% 100%;
+}
+
 .bl-code {
-  background: var(--color-code-bg);
-  color: var(--color-code-ink);
-  border: 0.5px solid var(--color-edge);
+  background: var(--bl-code-bg);
+  color: var(--bl-code-ink);
+  border: 1px solid var(--bl-border-1);
   border-radius: var(--radius-md);
   font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: 12.5px;
+  line-height: 1.65;
   overflow-x: auto;
 }
 .bl-inline-code {
-  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
-  border-radius: var(--radius-sm);
-  padding: 0.1em 0.35em;
+  background: color-mix(in srgb, var(--bl-text-1) 7%, transparent);
+  border-radius: 5px;
+  padding: 0.12em 0.36em;
   font-family: var(--font-mono);
   font-size: 0.92em;
 }
 
-/* 流式光标 */
 .bl-caret::after {
   content: "";
   display: inline-block;
@@ -184,7 +361,7 @@ input:focus-visible,
   height: 1.05em;
   margin-left: 2px;
   vertical-align: -0.15em;
-  background: var(--color-accent);
+  background: var(--bl-clay);
   border-radius: 1px;
   animation: bl-blink 1s steps(2, start) infinite;
 }
@@ -194,7 +371,6 @@ input:focus-visible,
   }
 }
 
-/* 消息长入行：rise 12px + 轻 blur，只在挂载时播一次 */
 @keyframes bl-enter {
   from {
     opacity: 0;
@@ -208,10 +384,9 @@ input:focus-visible,
   }
 }
 .bl-enter {
-  animation: bl-enter var(--dur-enter) var(--ease-enter) both;
+  animation: bl-enter var(--dur-enter) var(--bl-ease-enter) both;
 }
 
-/* 轻淡入：等待行换成首批正文这类「内容首次出现」的时刻 */
 .bl-fade-in {
   animation: bl-fade-in 240ms ease-out both;
 }
@@ -224,7 +399,6 @@ input:focus-visible,
   }
 }
 
-/* 可滚动但不显示滚动条：侧栏工作区等常驻列表需要更干净的边缘 */
 .bl-no-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -233,7 +407,6 @@ input:focus-visible,
   display: none;
 }
 
-/* 等待行点阵：accent 色三点弹跳压扁（STYLE.md「Waiting line」） */
 .bl-dots {
   display: inline-flex;
   align-items: center;
@@ -244,7 +417,7 @@ input:focus-visible,
   width: 5px;
   height: 5px;
   border-radius: 9999px;
-  background: var(--color-accent);
+  background: var(--bl-clay);
   animation: bl-dot 1200ms ease-in-out infinite;
 }
 .bl-dots > span:nth-child(2) {
@@ -267,7 +440,6 @@ input:focus-visible,
   }
 }
 
-/* 等待行文字：高光带每 1500ms 扫过一次，底色保持次级墨色 */
 @keyframes bl-sheen {
   from {
     background-position: 200% 0;
@@ -279,9 +451,9 @@ input:focus-visible,
 .bl-shimmer-text {
   background-image: linear-gradient(
     100deg,
-    var(--color-muted) 30%,
-    var(--color-ink) 50%,
-    var(--color-muted) 70%
+    var(--bl-text-2) 30%,
+    var(--bl-text-1) 50%,
+    var(--bl-text-2) 70%
   );
   background-size: 200% 100%;
   -webkit-background-clip: text;
@@ -290,17 +462,12 @@ input:focus-visible,
   animation: bl-sheen 1500ms steps(48, end) infinite;
 }
 
-/*
- * 工具行长入：grid 行高从 0fr 展开到 1fr + 淡入，只在新行挂载时播一次。
- * 用 grid-template-rows 而非 max-height，展开/收起都按真实内容高度过渡，
- * 不会出现「先快后停」或「先停后缩」的假动画。内层 overflow:hidden 负责裁切。
- */
 .bl-row {
   display: grid;
   grid-template-rows: 1fr;
 }
 .bl-row-in {
-  animation: bl-row-in 260ms var(--ease-out) both;
+  animation: bl-row-in 260ms var(--bl-ease-out) both;
 }
 @keyframes bl-row-in {
   from {
@@ -317,10 +484,9 @@ input:focus-visible,
   overflow: hidden;
 }
 
-/* 过程卡 / 行详情的开合：grid 行高过渡，始终挂载，收起时淡出到 0 高 */
 .bl-collapse {
   display: grid;
-  transition: grid-template-rows var(--dur-open) var(--ease-out);
+  transition: grid-template-rows var(--dur-open) var(--bl-ease-out);
 }
 .bl-collapse[data-open="true"] {
   grid-template-rows: 1fr;
@@ -337,7 +503,6 @@ input:focus-visible,
   opacity: 0;
 }
 
-/* 进行中的流水线节点 / 实时圆点：缓慢呼吸，比 bl-blink 更安静 */
 @keyframes bl-pulse {
   0%,
   100% {
@@ -351,18 +516,57 @@ input:focus-visible,
   animation: bl-pulse 1400ms ease-in-out infinite;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .bl-pulse {
-    animation: none;
-  }
+/* 状态点：CDS 的呼吸陶土点与实时脉冲点 */
+.bl-dot-ready,
+.bl-dot-running,
+.bl-dot-error {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+}
+.bl-dot-ready {
+  background: var(--bl-success);
+}
+.bl-dot-running {
+  background: var(--bl-clay);
+  animation: bl-pulse 1200ms ease-in-out infinite;
+}
+.bl-dot-error {
+  background: var(--bl-danger);
 }
 
-/*
- * composer 座位（STYLE.md「Bottom edge」）：transcript 不靠阴影藏底，
- * 而是座位自持一条不透明 surface 横条，上沿再压一条渐变带盖住滚出来的最后一行。
- */
+/* 骨架屏：105° 扫光 */
+@keyframes bl-skeleton-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.bl-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--bl-text-1) 5%, transparent);
+  border-radius: var(--radius-md);
+}
+.bl-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    color-mix(in srgb, var(--bl-text-1) 7%, transparent) 45%,
+    transparent 70%
+  );
+  animation: bl-skeleton-sweep 1600ms ease-in-out infinite;
+}
+
 .bl-composer-seat {
-  background: var(--color-surface);
+  background: var(--bl-surface-0);
 }
 .bl-composer-seat::before {
   content: "";
@@ -372,27 +576,29 @@ input:focus-visible,
   bottom: 100%;
   height: var(--bl-composer-fade-h);
   pointer-events: none;
-  background: linear-gradient(to bottom, transparent, var(--color-surface));
+  background: linear-gradient(to bottom, transparent, var(--bl-surface-0));
 }
 
-/* composer 卡：聚焦时发丝边提一档 + 同色调 halo + 更深投影，accent 不参与描边 */
+/* composer 卡：聚焦时发丝边提一档 + 陶土 halo */
 .bl-composer {
-  box-shadow:
-    0 2px 8px rgba(20, 20, 19, 0.05),
-    0 0 0 0 transparent;
+  border-radius: var(--bl-radius-surface);
+  box-shadow: var(--bl-shadow-composer);
   transition:
     border-color 150ms ease,
     box-shadow 150ms ease;
 }
 .bl-composer:focus-within {
-  border-color: var(--color-edge-2);
-  box-shadow:
-    0 4px 18px rgba(20, 20, 19, 0.1),
-    0 1px 3px rgba(20, 20, 19, 0.05),
-    0 0 0 3px color-mix(in srgb, var(--color-focus-ring) 14%, transparent);
+  border-color: var(--bl-border-2);
+  box-shadow: var(--bl-shadow-composer-focus);
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .bl-pulse,
+  .bl-dot-running,
+  .bl-shimmer-text,
+  .bl-skeleton::after {
+    animation: none;
+  }
   *,
   *::before,
   *::after {

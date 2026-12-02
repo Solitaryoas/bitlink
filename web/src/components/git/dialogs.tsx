@@ -5,7 +5,7 @@ import { cn } from "../../lib/utils";
 
 function Overlay({ children }: { children: ReactNode }) {
   return (
-    <div className="fixed inset-0 z-[80] grid place-items-center bg-black/30 px-4 backdrop-blur-[1px]">
+    <div className="bl-fade-in fixed inset-0 z-[80] grid place-items-center bg-black/30 px-4 backdrop-blur-sm">
       {children}
     </div>
   );
@@ -57,11 +57,11 @@ export function PromptDialog({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-[380px] rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-4 shadow-[0_20px_50px_rgba(20,20,19,0.22)]"
+        className="bl-enter w-full max-w-[380px] rounded-[16px] bg-[color:var(--color-popover)] p-5 shadow-popover"
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <h3 className="text-[13px] font-semibold text-[color:var(--color-ink)]">{title}</h3>
-        {label && <p className="mt-1 text-[11px] text-[color:var(--color-faint)]">{label}</p>}
+        <h3 className="text-lg font-medium text-[color:var(--color-ink)]">{title}</h3>
+        {label && <p className="mt-1 text-meta text-[color:var(--color-faint)]">{label}</p>}
         <input
           ref={inputRef}
           value={value}
@@ -70,13 +70,13 @@ export function PromptDialog({
             if (event.key === "Enter") submit();
           }}
           placeholder={placeholder}
-          className="mt-3 h-8 w-full rounded-[6px] border border-[color:var(--color-edge-2)] bg-[color:var(--color-surface)] px-2 font-mono text-[12px] text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)] focus:border-[color:var(--color-accent)]"
+          className="mt-3 h-9 w-full rounded-[8px] border border-[color:var(--color-edge-2)] bg-[color:var(--color-panel-2)] px-2.5 font-mono text-ui text-[color:var(--color-ink)] outline-none transition-colors placeholder:text-[color:var(--color-faint)] focus:border-[color:var(--color-accent)]"
         />
         <div className="mt-4 flex justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="h-7 rounded-[6px] border border-[color:var(--color-edge-2)] px-3 text-[11px] text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)]"
+            className="h-8 rounded-[8px] border border-[color:var(--color-edge-2)] px-3 text-ui text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
           >
             取消
           </button>
@@ -84,7 +84,7 @@ export function PromptDialog({
             type="button"
             onClick={submit}
             disabled={!value.trim()}
-            className="h-7 rounded-[6px] bg-[color:var(--color-accent-strong)] px-3 text-[11px] font-semibold text-[color:var(--color-accent-ink)] hover:bg-[color:var(--color-accent-hover)] disabled:opacity-50"
+            className="h-8 rounded-[8px] bg-[color:var(--color-accent-strong)] px-3 text-ui font-medium text-[color:var(--color-accent-ink)] transition-colors hover:bg-[color:var(--color-accent-strong-hover)] disabled:opacity-50"
           >
             {submitLabel}
           </button>
@@ -123,18 +123,18 @@ export function ConfirmDialog({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-[380px] rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-4 shadow-[0_20px_50px_rgba(20,20,19,0.22)]"
+        className="bl-enter w-full max-w-[380px] rounded-[16px] bg-[color:var(--color-popover)] p-5 shadow-popover"
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <h3 className="text-[13px] font-semibold text-[color:var(--color-ink)]">{title}</h3>
-        <p className="mt-1.5 whitespace-pre-wrap text-[11.5px] leading-5 text-[color:var(--color-muted)]">
+        <h3 className="text-lg font-medium text-[color:var(--color-ink)]">{title}</h3>
+        <p className="mt-1.5 whitespace-pre-wrap text-ui leading-5 text-[color:var(--color-muted)]">
           {message}
         </p>
         <div className="mt-4 flex justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="h-7 rounded-[6px] border border-[color:var(--color-edge-2)] px-3 text-[11px] text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)]"
+            className="h-8 rounded-[8px] border border-[color:var(--color-edge-2)] px-3 text-ui text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
           >
             取消
           </button>
@@ -145,10 +145,10 @@ export function ConfirmDialog({
               onClose();
             }}
             className={cn(
-              "h-7 rounded-[6px] px-3 text-[11px] font-semibold text-white",
+              "h-8 rounded-[8px] px-3 text-ui font-medium transition-colors",
               danger
-                ? "bg-rose-600 hover:bg-rose-500"
-                : "bg-[color:var(--color-accent-strong)] hover:bg-[color:var(--color-accent-hover)]",
+                ? "bg-[color:var(--color-danger)] text-[color:var(--color-accent-ink)] hover:opacity-90"
+                : "bg-[color:var(--color-accent-strong)] text-[color:var(--color-accent-ink)] hover:bg-[color:var(--color-accent-strong-hover)]",
             )}
           >
             {confirmLabel}
@@ -179,23 +179,23 @@ export function OutputDialog({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="flex max-h-[70vh] w-full max-w-[620px] flex-col rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-3 shadow-[0_20px_50px_rgba(20,20,19,0.22)]"
+        className="bl-enter flex max-h-[70vh] w-full max-w-[620px] flex-col rounded-[16px] bg-[color:var(--color-popover)] p-4 shadow-popover"
       >
         <div className="flex items-center gap-2">
-          <h3 className="text-[13px] font-semibold text-[color:var(--color-ink)]">{title}</h3>
-          <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-[color:var(--color-faint)]">
+          <h3 className="text-lg font-medium text-[color:var(--color-ink)]">{title}</h3>
+          <span className="min-w-0 flex-1 truncate font-mono text-micro text-[color:var(--color-faint)]">
             {output?.argv.join(" ")}
           </span>
           <button
             type="button"
             onClick={onClose}
             aria-label="关闭"
-            className="grid size-6 place-items-center rounded-[4px] text-[color:var(--color-faint)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
+            className="grid size-7 place-items-center rounded-[6px] text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
           >
             <X className="size-3.5" strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
-        <pre className="mt-2 min-h-0 flex-1 overflow-auto whitespace-pre-wrap rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-code-bg)] p-3 font-mono text-[11px] leading-5 text-[color:var(--color-ink)]">
+        <pre className="bl-code mt-2 min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-3 text-meta leading-5 text-[color:var(--color-ink)]">
           {body}
         </pre>
       </div>

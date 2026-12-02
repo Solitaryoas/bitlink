@@ -1,6 +1,8 @@
 import type { ProjectEntry, Todo } from "../lib/api";
 import { cn } from "../lib/utils";
 import type { NotifyState } from "../lib/notifications";
+import { MODE_LABEL, useThemeMode } from "../lib/theme";
+import { Monitor, Moon, Sun } from "lucide-react";
 import { TodoMenu } from "./TodoMenu";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -113,7 +115,24 @@ const ENTRIES: Entry[] = [
 ];
 
 const iconButton =
-  "grid size-7 shrink-0 place-items-center rounded-[6px] text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]";
+  "grid size-7 shrink-0 place-items-center rounded-[8px] text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]";
+
+/** 三态主题开关：跟随系统 → 浅色 → 深色 循环 */
+function ThemeToggle() {
+  const { mode, cycle } = useThemeMode();
+  const Icon = mode === "light" ? Sun : mode === "dark" ? Moon : Monitor;
+  return (
+    <button
+      type="button"
+      onClick={cycle}
+      aria-label={`主题：${MODE_LABEL[mode]}，点击切换`}
+      title={`主题：${MODE_LABEL[mode]}（点击切换）`}
+      className={cn(iconButton, "hidden md:grid")}
+    >
+      <Icon size={15} strokeWidth={1.8} aria-hidden />
+    </button>
+  );
+}
 
 export function TopBar({
   view,
@@ -154,9 +173,9 @@ export function TopBar({
         }
         aria-current={active ? "page" : undefined}
         className={cn(
-          "inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] px-1.5 text-[12px] transition-colors",
+          "inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-ui transition-colors",
           active
-            ? "bg-[color:var(--color-hover)] text-[color:var(--color-ink)]"
+            ? "bg-[color:var(--color-accent-tint)] font-medium text-[color:var(--color-accent-deep)]"
             : "text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]",
         )}
       >
@@ -165,7 +184,7 @@ export function TopBar({
           {entry.view === "inbox" && inboxCount > 0 && (
             <span
               aria-hidden
-              className="absolute -right-1.5 -top-1.5 min-w-[14px] rounded-full bg-[color:var(--color-accent)] px-1 text-center text-[9px] font-medium leading-[14px] text-[color:var(--color-accent-ink)]"
+              className="absolute -right-1.5 -top-1.5 min-w-[14px] rounded-full bg-[color:var(--color-accent)] px-1 text-center text-micro font-medium leading-[14px] text-[color:var(--color-accent-ink)]"
             >
               {inboxCount > 99 ? "99+" : inboxCount}
             </span>
@@ -177,7 +196,7 @@ export function TopBar({
   };
 
   return (
-    <header className="flex h-10 shrink-0 items-center gap-2 border-b border-[color:var(--color-edge)] px-2 sm:px-4">
+    <header className="flex h-10 shrink-0 items-center gap-2 border-b border-[color:var(--color-edge)] bg-[color:var(--color-surface)] px-2 sm:px-4">
       <button
         type="button"
         onClick={onOpenMobileSidebar}
@@ -213,7 +232,7 @@ export function TopBar({
         </span>
 
         <span
-          className="hidden w-[200px] shrink-0 truncate text-[12px] text-[color:var(--color-muted)] 2xl:block"
+          className="hidden w-[200px] shrink-0 truncate text-meta text-[color:var(--color-muted)] 2xl:block"
           title={breadcrumb ?? undefined}
         >
           {breadcrumb ? (
@@ -228,11 +247,11 @@ export function TopBar({
         type="button"
         onClick={onOpenPalette}
         aria-label="搜索任务"
-        className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center gap-2 rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-1.5 text-[12px] text-[color:var(--color-faint)] transition-colors hover:border-[color:var(--color-edge-2)] hover:text-[color:var(--color-muted)] sm:mx-auto sm:w-[240px] sm:justify-start sm:px-2.5"
+        className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center gap-2 rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-1.5 text-ui text-[color:var(--color-faint)] transition-colors hover:border-[color:var(--color-edge-2)] hover:text-[color:var(--color-muted)] sm:mx-auto sm:w-[240px] sm:justify-start sm:px-2.5"
       >
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
         <span className="hidden flex-1 text-left sm:inline">搜索</span>
-        <kbd className="hidden rounded-[4px] border border-[color:var(--color-edge)] px-1 text-[12px] sm:inline">Ctrl K</kbd>
+        <kbd className="hidden rounded-[4px] border border-[color:var(--color-edge)] px-1 text-micro sm:inline">Ctrl K</kbd>
       </button>
 
       <div className="flex shrink-0 items-center gap-1.5 sm:ml-auto">
@@ -275,6 +294,8 @@ export function TopBar({
             </svg>
           </button>
         )}
+
+        <ThemeToggle />
 
         <button
           type="button"

@@ -28,12 +28,12 @@ const LIST_ITEM = /^(\s*)([-+*]|\d+[.)])\s+(.+)$/;
 const CJK = /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef\u3000-\u303f]/;
 
 const HEADING_CLASS: Record<number, string> = {
-  1: "text-[20px] font-semibold leading-7",
-  2: "text-[17px] font-semibold leading-6",
-  3: "text-[15px] font-semibold leading-6",
-  4: "text-[14px] font-semibold leading-6",
-  5: "text-[14px] font-medium leading-6",
-  6: "text-[13px] font-medium leading-6 text-[color:var(--color-muted)]",
+  1: "text-heading font-semibold",
+  2: "text-lg font-semibold",
+  3: "text-title font-semibold",
+  4: "text-title font-medium",
+  5: "text-ui font-medium",
+  6: "text-ui font-medium text-[color:var(--color-muted)]",
 };
 
 function inline(text: string): ReactNode[] {
@@ -251,7 +251,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
               <CopyButton
                 text={block.text}
                 label="复制"
-                className="absolute right-2 top-2 shadow-[0_1px_2px_rgba(20,20,19,0.06)]"
+                className="absolute right-2 top-2 shadow-sm"
               />
             </div>
           );
@@ -271,7 +271,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
           return (
             <blockquote
               key={index}
-              className="border-l-2 border-[color:var(--color-edge-2)] pl-3 text-[color:var(--color-muted)]"
+              className="border-l-2 border-[color:var(--color-accent)] pl-3 text-[color:var(--color-muted)]"
             >
               {inline(block.text)}
             </blockquote>
@@ -280,7 +280,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
         if (block.kind === "table") {
           return (
             <div key={index} className="overflow-x-auto">
-              <table className="w-full border-collapse text-[13px]">
+              <table className="w-full border-collapse text-ui">
                 <thead>
                   <tr>
                     {block.header.map((cell, cellIndex) => (

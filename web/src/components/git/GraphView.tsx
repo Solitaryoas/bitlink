@@ -13,7 +13,12 @@ import { FileIcon } from "../FileIcon";
 import { DiffText } from "./DiffText";
 import { GitIcon } from "./icons";
 
-const LANE_COLORS = ["var(--color-accent)", "#5b8def", "#4f9d76", "#a56bd8"];
+const LANE_COLORS = [
+  "var(--color-accent)",
+  "color-mix(in srgb, var(--color-muted) 70%, transparent)",
+  "var(--color-edge-2)",
+  "color-mix(in srgb, var(--color-muted) 45%, transparent)",
+];
 
 export interface GraphRow {
   commit: GitGraphCommit;
@@ -83,10 +88,10 @@ function refTone(ref: string) {
 }
 
 function commitStatusTone(status: string) {
-  if (status === "A") return "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
-  if (status === "D") return "bg-rose-500/10 text-rose-600 dark:text-rose-300";
-  if (status === "R") return "bg-violet-500/10 text-violet-600 dark:text-violet-300";
-  return "bg-amber-500/12 text-amber-700 dark:text-amber-300";
+  if (status === "A") return "bg-[color:var(--color-success-tint)] text-[color:var(--color-success)]";
+  if (status === "D") return "bg-[color:var(--color-danger-tint)] text-[color:var(--color-danger)]";
+  if (status === "R") return "bg-[color:var(--color-info-tint)] text-[color:var(--color-info)]";
+  return "bg-[color:var(--color-warning-tint)] text-[color:var(--color-warning)]";
 }
 
 export function RefPill({ text }: { text: string }) {
@@ -94,12 +99,12 @@ export function RefPill({ text }: { text: string }) {
   return (
     <span
       className={cn(
-        "inline-flex h-[16px] max-w-[180px] shrink-0 items-center gap-1 truncate rounded-full px-1.5 text-[9.5px] font-semibold",
+        "inline-flex h-4 max-w-[180px] shrink-0 items-center gap-1 truncate rounded-full px-1.5 text-micro font-medium",
         tone === "head"
           ? "bg-[color:var(--color-accent-tint)] text-[color:var(--color-accent-deep)]"
           : tone === "tag"
-            ? "bg-amber-500/12 text-amber-700 dark:text-amber-300"
-            : "border border-[color:var(--color-edge)] bg-[color:var(--color-hover)] font-medium text-[color:var(--color-muted)]",
+            ? "bg-[color:var(--color-warning-tint)] text-[color:var(--color-warning)]"
+            : "border border-[color:var(--color-edge)] bg-[color:var(--color-hover)] text-[color:var(--color-muted)]",
       )}
       title={text}
     >
@@ -176,21 +181,21 @@ export function GraphOverlay({
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[color:var(--color-surface)]">
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[color:var(--color-edge)] px-3">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[color:var(--color-edge)] px-3">
         <button
           type="button"
           onClick={onClose}
           aria-label="返回 Git 面板"
-          className="grid size-6 place-items-center rounded-[4px] text-[color:var(--color-faint)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
+          className="grid size-7 place-items-center rounded-[6px] text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
         >
           <GitIcon name="arrow-left" />
         </button>
-        <span className="text-[13px] font-semibold text-[color:var(--color-ink)]">图形</span>
-        <span className="inline-flex h-5 items-center gap-1 rounded-full bg-[color:var(--color-accent-tint)] px-2 font-mono text-[10px] text-[color:var(--color-accent-deep)]">
+        <span className="text-ui font-medium text-[color:var(--color-ink)]">图形</span>
+        <span className="inline-flex h-5 items-center gap-1 rounded-full bg-[color:var(--color-accent-tint)] px-2 font-mono text-micro text-[color:var(--color-accent-deep)]">
           <GitIcon name="branch" className="size-3" />
           {data?.branch || status?.branch || "—"}
         </span>
-        <div className="flex items-center gap-0.5 rounded-[6px] bg-[color:var(--color-panel-2)] p-0.5">
+        <div className="flex items-center gap-0.5 rounded-full bg-[color:var(--color-panel-2)] p-0.5">
           {[
             { key: false, label: "当前分支" },
             { key: true, label: "全部分支" },
@@ -200,7 +205,7 @@ export function GraphOverlay({
               type="button"
               onClick={() => setAllBranches(item.key)}
               className={cn(
-                "rounded-[4px] px-2 py-1 text-[11px]",
+                "rounded-full px-2.5 py-0.5 text-ui transition-colors",
                 allBranches === item.key
                   ? "bg-[color:var(--color-panel)] text-[color:var(--color-ink)] shadow-sm"
                   : "text-[color:var(--color-muted)] hover:text-[color:var(--color-ink)]",
@@ -211,28 +216,28 @@ export function GraphOverlay({
           ))}
         </div>
         <span className="flex-1" />
-        <label className="hidden h-[26px] w-[240px] items-center gap-1.5 rounded-[6px] border border-[color:var(--color-edge-2)] bg-[color:var(--color-panel-2)] px-2 sm:flex">
+        <label className="hidden h-8 w-[240px] items-center gap-1.5 rounded-[8px] border border-[color:var(--color-edge-2)] bg-[color:var(--color-panel-2)] px-2 sm:flex">
           <GitIcon name="search" className="size-3.5 text-[color:var(--color-faint)]" />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="搜索提交、作者或 SHA"
             aria-label="搜索提交"
-            className="min-w-0 flex-1 bg-transparent text-[11px] text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)]"
+            className="min-w-0 flex-1 bg-transparent text-ui text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)]"
           />
         </label>
         <button
           type="button"
           onClick={refresh}
           aria-label="刷新图形"
-          className="grid size-6 place-items-center rounded-[4px] text-[color:var(--color-faint)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
+          className="grid size-7 place-items-center rounded-[6px] text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
         >
           <GitIcon name="refresh" className={loading ? "animate-spin" : undefined} />
         </button>
         <button
           type="button"
           onClick={onShowOutput}
-          className="h-6 rounded-[6px] border border-[color:var(--color-edge-2)] px-2 text-[11px] text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)]"
+          className="h-8 rounded-[8px] border border-[color:var(--color-edge-2)] px-2.5 text-ui text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
         >
           Git 输出
         </button>
@@ -241,19 +246,19 @@ export function GraphOverlay({
       <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1 overflow-y-auto">
           {error && (
-            <p className="m-3 rounded-[8px] bg-rose-500/10 px-3 py-2 text-[12px] text-rose-600 dark:text-rose-300">
+            <p className="m-3 rounded-[10px] bg-[color:var(--color-danger-tint)] px-3 py-2 text-meta text-[color:var(--color-danger)]">
               {error}
             </p>
           )}
           {loading && !data && (
             <div className="space-y-1 p-3">
               {[0, 1, 2, 3, 4].map((item) => (
-                <div key={item} className="h-9 animate-pulse rounded-[6px] bg-[color:var(--color-panel-2)]" />
+                <div key={item} className="bl-skeleton h-10" />
               ))}
             </div>
           )}
           {!loading && data && data.commits.length === 0 && (
-            <p className="px-3 py-10 text-center text-[12px] text-[color:var(--color-faint)]">
+            <p className="px-3 py-10 text-center text-meta text-[color:var(--color-muted)]">
               还没有提交。
             </p>
           )}
@@ -272,14 +277,14 @@ export function GraphOverlay({
                   }
                 }}
                 className={cn(
-                  "flex h-11 w-full cursor-pointer items-center gap-2 border-b border-[color:var(--color-edge)] px-2 text-left transition-colors hover:bg-[color:var(--color-hover)]",
-                  active && "bg-[color:var(--color-accent-tint)]/35",
+                  "flex h-12 w-full cursor-pointer items-center gap-2 border-b border-[color:var(--color-edge)] px-2 text-left transition-colors hover:bg-[color:var(--color-hover)]",
+                  active && "bg-[color:var(--color-accent-tint)]",
                 )}
               >
                 <span className="grid w-[58px] shrink-0 place-items-center">
                   <LaneCell row={row} height={44} />
                 </span>
-                <span className="min-w-0 flex-1 truncate text-[12px] text-[color:var(--color-ink)]">
+                <span className="min-w-0 flex-1 truncate text-ui text-[color:var(--color-ink)]">
                   {row.commit.subject}
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
@@ -287,15 +292,15 @@ export function GraphOverlay({
                     <RefPill key={ref} text={ref} />
                   ))}
                 </span>
-                <span className="flex w-[130px] shrink-0 items-center gap-1 truncate text-[10px] text-[color:var(--color-faint)]">
-                  <span className="grid size-4 shrink-0 place-items-center rounded-full bg-[color:var(--color-bubble)] text-[8px] font-bold text-[color:var(--color-muted)]">
+                <span className="flex w-[130px] shrink-0 items-center gap-1 truncate text-micro text-[color:var(--color-faint)]">
+                  <span className="grid size-4 shrink-0 place-items-center rounded-full bg-[color:var(--color-bubble)] text-micro font-medium text-[color:var(--color-muted)]">
                     {row.commit.author.slice(0, 1).toUpperCase()}
                   </span>
                   <span className="truncate">{row.commit.author}</span>
                   <span>·</span>
                   <span className="shrink-0">{row.commit.relative}</span>
                 </span>
-                <span className="w-[58px] shrink-0 font-mono text-[10px] text-[color:var(--color-faint)]">
+                <span className="w-[58px] shrink-0 font-mono text-micro text-[color:var(--color-faint)]">
                   {row.commit.short}
                 </span>
                 <button
@@ -305,7 +310,7 @@ export function GraphOverlay({
                     event.stopPropagation();
                     onMenu(event, row.commit.sha, row.commit);
                   }}
-                  className="grid size-5 shrink-0 place-items-center rounded-[4px] text-[color:var(--color-faint)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
+                  className="grid size-6 shrink-0 place-items-center rounded-[6px] text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
                 >
                   <GitIcon name="more" className="size-3.5" />
                 </button>
@@ -316,27 +321,27 @@ export function GraphOverlay({
 
         {current && (
           <aside className="hidden w-[304px] shrink-0 flex-col overflow-y-auto border-l border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-3.5 md:flex">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[color:var(--color-faint)]">
+            <div className="text-micro font-medium uppercase tracking-wide text-[color:var(--color-faint)]">
               提交
             </div>
-            <div className="mt-1.5 flex items-center gap-1.5 font-mono text-[12px] text-[color:var(--color-ink)]">
+            <div className="mt-1.5 flex items-center gap-1.5 font-mono text-meta text-[color:var(--color-ink)]">
               {current.short}
               <button
                 type="button"
                 onClick={() => onCopy(current.sha, "已复制提交 ID")}
                 aria-label="复制提交 ID"
-                className="grid size-5 place-items-center rounded-[4px] text-[color:var(--color-faint)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
+                className="grid size-5 place-items-center rounded-[6px] text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
               >
                 <GitIcon name="copy" className="size-3" />
               </button>
             </div>
-            <h3 className="mt-2 text-[13px] font-semibold leading-5 text-[color:var(--color-ink)]">
+            <h3 className="mt-2 text-title font-medium leading-5 text-[color:var(--color-ink)]">
               {current.subject}
             </h3>
-            <dl className="mt-3 grid grid-cols-[44px_1fr] gap-x-2 gap-y-1.5 text-[11px]">
+            <dl className="mt-3 grid grid-cols-[44px_1fr] gap-x-2 gap-y-1.5 text-ui">
               <dt className="text-[color:var(--color-faint)]">作者</dt>
               <dd className="m-0 flex items-center gap-1.5 text-[color:var(--color-ink)]">
-                <span className="grid size-4 place-items-center rounded-full bg-[color:var(--color-bubble)] text-[8px] font-bold text-[color:var(--color-muted)]">
+                <span className="grid size-4 place-items-center rounded-full bg-[color:var(--color-bubble)] text-micro font-medium text-[color:var(--color-muted)]">
                   {current.author.slice(0, 1).toUpperCase()}
                 </span>
                 {current.author}
@@ -344,7 +349,7 @@ export function GraphOverlay({
               <dt className="text-[color:var(--color-faint)]">时间</dt>
               <dd className="m-0 text-[color:var(--color-ink)]">{current.relative}</dd>
               <dt className="text-[color:var(--color-faint)]">父提交</dt>
-              <dd className="m-0 truncate font-mono text-[10.5px] text-[color:var(--color-ink)]">
+              <dd className="m-0 truncate font-mono text-meta text-[color:var(--color-ink)]">
                 {current.parents[0]?.slice(0, 7) || "—"}
               </dd>
               <dt className="text-[color:var(--color-faint)]">引用</dt>
@@ -360,14 +365,14 @@ export function GraphOverlay({
                 onClick={() => {
                   void Promise.resolve(onRun("branch_checkout_detached", { sha: current.sha })).then(refresh);
                 }}
-                className="h-[26px] rounded-[6px] bg-[color:var(--color-accent-strong)] px-2.5 text-[11px] font-semibold text-[color:var(--color-accent-ink)] hover:bg-[color:var(--color-accent-hover)]"
+                className="h-8 rounded-[8px] bg-[color:var(--color-accent-strong)] px-3 text-ui font-medium text-[color:var(--color-accent-ink)] transition-colors hover:bg-[color:var(--color-accent-strong-hover)]"
               >
                 签出
               </button>
               <button
                 type="button"
                 onClick={() => onBranch(current.sha)}
-                className="h-[26px] rounded-[6px] border border-[color:var(--color-edge-2)] px-2.5 text-[11px] text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)]"
+                className="h-8 rounded-[8px] border border-[color:var(--color-edge-2)] px-3 text-ui text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
               >
                 创建分支
               </button>
@@ -376,18 +381,18 @@ export function GraphOverlay({
                 onClick={() => {
                   void Promise.resolve(onRun("cherry_pick", { sha: current.sha })).then(refresh);
                 }}
-                className="h-[26px] rounded-[6px] border border-[color:var(--color-edge-2)] px-2.5 text-[11px] text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)]"
+                className="h-8 rounded-[8px] border border-[color:var(--color-edge-2)] px-3 text-ui text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
               >
                 挑拣
               </button>
             </div>
             <div className="mt-3 border-t border-[color:var(--color-edge)] pt-2.5">
               <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[color:var(--color-faint)]">
+                <span className="text-micro font-medium uppercase tracking-wide text-[color:var(--color-faint)]">
                   更改的文件
                 </span>
                 {detail.data && (
-                  <span className="font-mono text-[10px] text-[color:var(--color-faint)]">
+                  <span className="font-mono text-micro text-[color:var(--color-faint)]">
                     {detail.data.files.length} · +{detail.data.total_additions} −
                     {detail.data.total_deletions}
                   </span>
@@ -397,20 +402,20 @@ export function GraphOverlay({
               {detail.loading && !detail.data && (
                 <div className="mt-1.5 space-y-1">
                   {[0, 1, 2].map((item) => (
-                    <div key={item} className="h-6 animate-pulse rounded-[4px] bg-[color:var(--color-hover)]" />
+                    <div key={item} className="bl-skeleton h-7" />
                   ))}
                 </div>
               )}
               {detail.error && (
-                <p className="mt-1.5 text-[10.5px] text-rose-600 dark:text-rose-300">{detail.error}</p>
+                <p className="mt-1.5 text-meta text-[color:var(--color-danger)]">{detail.error}</p>
               )}
               {detail.data && detail.data.files.length === 0 && (
-                <p className="mt-1.5 text-[10.5px] text-[color:var(--color-faint)]">
+                <p className="mt-1.5 text-meta text-[color:var(--color-muted)]">
                   这个提交没有文件改动。
                 </p>
               )}
               {detail.data && detail.data.files.length > 0 && (
-                <div className="mt-1.5 overflow-hidden rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)]">
+                <div className="mt-1.5 overflow-hidden rounded-[10px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)]">
                   {detail.data.files.map((file) => {
                     const open = openFile === file.path;
                     const index = file.path.lastIndexOf("/");
@@ -426,34 +431,34 @@ export function GraphOverlay({
                           onClick={() => setOpenFile(open ? null : file.path)}
                           aria-expanded={open}
                           title={file.path}
-                          className="flex h-7 w-full items-center gap-1.5 px-1.5 text-left transition-colors hover:bg-[color:var(--color-hover)]"
+                          className="flex h-8 w-full items-center gap-1.5 px-1.5 text-left transition-colors hover:bg-[color:var(--color-hover)]"
                         >
                           <span
                             className={cn(
-                              "grid size-[15px] shrink-0 place-items-center rounded-[3px] font-mono text-[9px] font-bold",
+                              "grid size-4 shrink-0 place-items-center rounded-[4px] font-mono text-micro font-semibold",
                               commitStatusTone(file.status),
                             )}
                           >
                             {file.status}
                           </span>
                           <FileIcon path={file.path} size={13} />
-                          <span className="min-w-0 truncate text-[11px] text-[color:var(--color-ink)]">
+                          <span className="min-w-0 truncate text-ui text-[color:var(--color-ink)]">
                             {name}
                           </span>
                           {dir && (
-                            <span className="min-w-0 flex-1 truncate font-mono text-[9.5px] text-[color:var(--color-faint)]">
+                            <span className="min-w-0 flex-1 truncate font-mono text-meta text-[color:var(--color-faint)]">
                               {dir}
                             </span>
                           )}
                           <span className="ml-auto flex shrink-0 items-center gap-1">
                             {file.binary ? (
-                              <span className="text-[9.5px] text-[color:var(--color-faint)]">二进制</span>
+                              <span className="text-micro text-[color:var(--color-faint)]">二进制</span>
                             ) : (
                               <>
-                                <span className="font-mono text-[9.5px] tabular-nums text-emerald-600 dark:text-emerald-400">
+                                <span className="font-mono text-micro tabular-nums text-[color:var(--color-success)]">
                                   +{file.additions ?? 0}
                                 </span>
-                                <span className="font-mono text-[9.5px] tabular-nums text-rose-600 dark:text-rose-400">
+                                <span className="font-mono text-micro tabular-nums text-[color:var(--color-danger)]">
                                   −{file.deletions ?? 0}
                                 </span>
                               </>
@@ -463,10 +468,10 @@ export function GraphOverlay({
                         {open && (
                           <div className="border-t border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-2">
                             {fileDiff.loading && (
-                              <p className="text-[10.5px] text-[color:var(--color-muted)]">读取 diff…</p>
+                              <div className="bl-skeleton h-12" />
                             )}
                             {fileDiff.error && (
-                              <p className="text-[10.5px] text-rose-600 dark:text-rose-300">
+                              <p className="text-meta text-[color:var(--color-danger)]">
                                 {fileDiff.error}
                               </p>
                             )}
@@ -474,7 +479,7 @@ export function GraphOverlay({
                               <>
                                 <DiffText diff={fileDiff.data.diff} maxHeight={360} />
                                 {fileDiff.data.truncated && (
-                                  <p className="mt-1 text-[10px] text-[color:var(--color-faint)]">
+                                  <p className="mt-1 text-micro text-[color:var(--color-faint)]">
                                     diff 已截断。
                                   </p>
                                 )}

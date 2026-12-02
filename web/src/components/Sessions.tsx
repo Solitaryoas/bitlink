@@ -76,12 +76,12 @@ function StatusDot({ active }: { active: boolean }) {
   return (
     <span className="relative flex size-2.5 shrink-0">
       {active && (
-        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[color:var(--color-success)] opacity-60 bl-pulse" />
       )}
       <span
         className={cn(
           "relative inline-flex size-2.5 rounded-full",
-          active ? "bg-emerald-500" : "bg-[color:var(--color-edge-2)]",
+          active ? "bg-[color:var(--color-success)]" : "bg-[color:var(--color-edge-2)]",
         )}
       />
     </span>
@@ -102,9 +102,9 @@ function Section({
   return (
     <section className="min-w-0">
       <div className="mb-2 flex flex-wrap items-baseline gap-2 px-0.5">
-        <h3 className="text-[13px] font-semibold text-[color:var(--color-ink)]">{title}</h3>
+        <h3 className="text-title font-semibold text-[color:var(--color-ink)]">{title}</h3>
         <Badge tone="neutral">{count}</Badge>
-        {hint && <span className="text-[12px] text-[color:var(--color-faint)]">{hint}</span>}
+        {hint && <span className="text-ui text-[color:var(--color-faint)]">{hint}</span>}
       </div>
       {children}
     </section>
@@ -113,7 +113,7 @@ function Section({
 
 function EmptyRow({ children }: { children: ReactNode }) {
   return (
-    <div className="grid place-items-center rounded-[16px] border border-dashed border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-4 py-8 text-center text-[12px] leading-5 text-[color:var(--color-muted)]">
+    <div className="grid place-items-center rounded-[12px] border border-dashed border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] px-4 py-8 text-center text-ui leading-5 text-[color:var(--color-muted)]">
       {children}
     </div>
   );
@@ -123,7 +123,7 @@ function EmptyRow({ children }: { children: ReactNode }) {
 function SessionsSkeleton() {
   return (
     <div aria-busy="true" aria-live="polite">
-      <div className="mb-3 flex items-center gap-2 text-[12px] text-[color:var(--color-muted)]">
+      <div className="mb-3 flex items-center gap-2 text-ui text-[color:var(--color-muted)]">
         <span className="size-1.5 rounded-full bg-[color:var(--color-accent)] animate-pulse" />
         正在读取会话…
       </div>
@@ -164,13 +164,13 @@ function ConversationRow({
       <StatusDot active={active} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <span className="truncate text-[12px] font-medium text-[color:var(--color-ink)]">
+          <span className="truncate text-ui font-medium text-[color:var(--color-ink)]">
             {conversation.label || conversation.project_name || "未命名会话"}
           </span>
           <Badge tone={sourceTone}>{sourceLabel}</Badge>
           {active && <Badge tone="green">进行中</Badge>}
         </div>
-        <div className="mt-0.5 truncate text-[11px] text-[color:var(--color-faint)]">
+        <div className="mt-0.5 truncate text-meta text-[color:var(--color-faint)]">
           {conversation.project_name || "未知项目"} · 最近使用 {relativeTime(conversation.last_used_at)}
         </div>
       </div>
@@ -196,15 +196,15 @@ function ExecutionCard({
   const activity = activityHeadline(execution.pipeline?.activity);
   return (
     <article
-      className="flex flex-col rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-3"
+      className="bl-card flex flex-col p-3"
       title={execution.worktree_path ?? undefined}
     >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] font-semibold text-[color:var(--color-ink)]" title={execution.title}>
+          <div className="truncate text-title font-semibold text-[color:var(--color-ink)]" title={execution.title}>
             {execution.title || execution.task_id}
           </div>
-          <div className="mt-0.5 truncate text-[11px] text-[color:var(--color-faint)]">
+          <div className="mt-0.5 truncate text-meta text-[color:var(--color-faint)]">
             {execution.project_name} · 第 {execution.attempt_no} 次 ·{" "}
             {PHASE_LABEL[execution.phase] ?? execution.phase ?? "未知阶段"}
           </div>
@@ -217,7 +217,7 @@ function ExecutionCard({
         <div className="mt-2 rounded-[8px] bg-[color:var(--color-panel-2)] px-2 py-1.5" data-testid="execution-pipeline">
           <PipelineFlow pipeline={execution.pipeline} compact />
           {activity && (
-            <p className="mt-1 truncate text-[11px] text-[color:var(--color-muted)]" title={activity}>
+            <p className="mt-1 truncate text-meta text-[color:var(--color-muted)]" title={activity}>
               {activity}
             </p>
           )}
@@ -225,7 +225,7 @@ function ExecutionCard({
       )}
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[color:var(--color-faint)]">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-meta text-[color:var(--color-faint)]">
           <span>
             已运行{" "}
             <span className="tabular-nums text-[color:var(--color-ink)]">
@@ -265,25 +265,25 @@ function RecentRow({
     >
       <div className="min-w-0">
         <div className="flex items-center gap-1.5">
-          <span className="truncate text-[12px] font-medium text-[color:var(--color-ink)]">
+          <span className="truncate text-ui font-medium text-[color:var(--color-ink)]">
             {recent.title || recent.task_id}
           </span>
           <Badge tone={tone}>{TASK_LABEL[recent.status] ?? recent.status}</Badge>
         </div>
-        <div className="mt-0.5 truncate text-[11px] text-[color:var(--color-faint)]">
+        <div className="mt-0.5 truncate text-meta text-[color:var(--color-faint)]">
           {recent.project_name} · 第 {recent.attempt_no} 次 · {relativeTime(recent.ended_at)}
         </div>
         {/* 手机上隐藏了时长/判定两列，把这两项补进第二行，避免信息直接丢失 */}
-        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[color:var(--color-muted)] sm:hidden">
+        <div className="mt-0.5 flex items-center gap-1.5 text-meta text-[color:var(--color-muted)] sm:hidden">
           <span className="tabular-nums">{formatElapsed(recent.duration_seconds)}</span>
           <span className="text-[color:var(--color-faint)]">·</span>
           <span>{recent.review_verdict ?? "未给判定"}</span>
         </div>
       </div>
-      <span className="hidden text-[12px] tabular-nums text-[color:var(--color-muted)] sm:inline">
+      <span className="hidden text-ui tabular-nums text-[color:var(--color-muted)] sm:inline">
         {formatElapsed(recent.duration_seconds)}
       </span>
-      <span className="hidden text-[12px] text-[color:var(--color-faint)] sm:inline">
+      <span className="hidden text-ui text-[color:var(--color-faint)] sm:inline">
         {recent.review_verdict ?? "未给判定"}
       </span>
     </button>
@@ -300,7 +300,7 @@ function ManagerStrip({ manager }: { manager: ManagerSnapshot }) {
       : "未启动";
   const stateTone: Tone = manager.stale ? "amber" : manager.running ? "green" : "neutral";
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-3 py-2 text-[12px]">
+    <div className="bl-card mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-ui">
       <span className="font-medium text-[color:var(--color-ink)]">调度会话</span>
       <Badge tone={stateTone}>{stateLabel}</Badge>
       <span className="text-[color:var(--color-muted)]">
@@ -344,15 +344,15 @@ export function SessionsPage({
     <div className="border-t border-[color:var(--color-edge)] px-4 pb-8 pt-4">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 className="text-[15px] font-semibold text-[color:var(--color-ink)]">会话</h2>
-          <span className="text-[12px] text-[color:var(--color-muted)]">
+          <h2 className="text-lg font-semibold text-[color:var(--color-ink)]">会话</h2>
+          <span className="text-ui text-[color:var(--color-muted)]">
             常驻 {snapshot.conversations.length}
             {activeConversations > 0 ? `（${activeConversations} 进行中）` : ""} · 执行{" "}
             {snapshot.executions.length}
             {reviewing > 0 ? `（${reviewing} 复审）` : ""} · 待处理 {pendingMessages}
           </span>
         </div>
-        <div className="flex items-center gap-2 text-[12px] text-[color:var(--color-faint)]">
+        <div className="flex items-center gap-2 text-ui text-[color:var(--color-faint)]">
           <span className="hidden sm:inline">
             快照 {snapshot.generated_at ? formatTime(snapshot.generated_at) : "—"}
           </span>
@@ -366,10 +366,10 @@ export function SessionsPage({
         <SessionsSkeleton />
       ) : unavailable ? (
         <div
-          className="flex flex-col items-center gap-3 rounded-[16px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-4 py-12 text-center"
+          className="bl-card flex flex-col items-center gap-3 px-4 py-12 text-center"
           aria-live="polite"
         >
-          <p className="text-[13px] text-[color:var(--color-muted)]">
+          <p className="text-title text-[color:var(--color-muted)]">
             会话数据拉取失败，暂时没有可展示的快照。
           </p>
           <Button variant="default" onClick={refresh}>重试</Button>
@@ -377,7 +377,7 @@ export function SessionsPage({
       ) : (
         <>
           {state === "offline" && (
-            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-[12px] border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300">
+            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-[12px] border border-[color:var(--color-warning)]/30 bg-[color:var(--color-warning-tint)] px-3 py-2 text-ui text-[color:var(--color-warning)]">
               <span className="min-w-0 flex-1">
                 会话数据拉取失败，这里显示的是最后一次成功快照。
               </span>
@@ -386,7 +386,7 @@ export function SessionsPage({
           )}
 
           {snapshot.errors.length > 0 && (
-            <div className="mb-4 rounded-[12px] border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300">
+            <div className="mb-4 rounded-[12px] border border-[color:var(--color-warning)]/30 bg-[color:var(--color-warning-tint)] px-3 py-2 text-ui text-[color:var(--color-warning)]">
               {snapshot.errors.map((item) => `${item.project}: ${item.error}`).join(" · ")}
             </div>
           )}
@@ -398,7 +398,7 @@ export function SessionsPage({
               {snapshot.conversations.length === 0 ? (
                 <EmptyRow>还没有常驻会话。在「对话」页发一条消息，这里就会出现对应会话。</EmptyRow>
               ) : (
-                <div className="overflow-hidden rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)]">
+                <div className="bl-card overflow-hidden">
                   {snapshot.conversations.map((conversation, index) => (
                     <ConversationRow
                       key={`${conversation.source}:${conversation.session_id || conversation.project_path}:${index}`}
@@ -441,7 +441,7 @@ export function SessionsPage({
               {snapshot.recent.length === 0 ? (
                 <EmptyRow>还没有已结束的执行会话。</EmptyRow>
               ) : (
-                <div className="overflow-hidden rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)]">
+                <div className="bl-card overflow-hidden">
                   {snapshot.recent.slice(0, 8).map((recent) => (
                     <RecentRow
                       key={`${recent.project_path}:${recent.task_id}:${recent.attempt_no}`}

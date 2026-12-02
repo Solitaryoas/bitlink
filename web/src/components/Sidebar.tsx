@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ProjectEntry, Task } from "../lib/api";
 import { cn } from "../lib/utils";
 import { STATUS_META } from "./TaskCard";
+import { Badge } from "./ui/badge";
 
 /** 卡片排序：先看状态，再按最近更新倒序，异常与运行中排在前面。 */
 const STATUS_RANK: Record<Task["status"], number> = {
@@ -126,7 +127,7 @@ export function Sidebar({
   return (
     <aside className="flex h-full w-[268px] shrink-0 flex-col bg-[color:var(--color-panel-2)]">
       <div className="flex items-center justify-between px-4 pb-1 pt-4">
-        <span className="text-[15px] font-semibold tracking-tight text-[color:var(--color-ink)]">BitLink</span>
+        <span className="text-lg font-semibold tracking-tight text-[color:var(--color-ink)]">BitLink</span>
         <button
           type="button"
           onClick={onAddHint}
@@ -141,7 +142,7 @@ export function Sidebar({
       </div>
 
       <div className="flex items-center justify-between px-4 pb-1.5 pt-2">
-        <span className="text-[12px] font-medium text-[color:var(--color-faint)]">工作区</span>
+        <span className="text-meta font-medium text-[color:var(--color-faint)]">工作区</span>
         <button
           type="button"
           onClick={toggleAll}
@@ -162,20 +163,20 @@ export function Sidebar({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="搜索任务或项目…"
-          className="h-7 w-full rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 text-[12px] text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)] focus:border-[color:var(--color-accent)]/50"
+          className="h-7 w-full rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 text-ui text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)] focus:border-[color:var(--color-accent)]/50"
         />
       </div>
 
       <div className="bl-no-scrollbar min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {projects.length === 0 ? (
           <div className="mx-1 mt-1 rounded-[8px] border border-dashed border-[color:var(--color-edge)] px-3 py-4 text-center">
-            <p className="text-[12px] font-medium text-[color:var(--color-ink)]">还没有项目</p>
-            <p className="mt-1 text-[11px] leading-4 text-[color:var(--color-muted)]">
+            <p className="text-ui font-medium text-[color:var(--color-ink)]">还没有项目</p>
+            <p className="mt-1 text-meta leading-5 text-[color:var(--color-muted)]">
               在目标仓库运行 bitlink init 后，项目会出现在这里。
             </p>
           </div>
         ) : visibleProjects.length === 0 ? (
-          <p className="px-2 py-3 text-center text-[11px] text-[color:var(--color-faint)]">没有匹配的任务</p>
+          <p className="px-2 py-3 text-center text-meta text-[color:var(--color-faint)]">没有匹配的任务</p>
         ) : (
           <div className="space-y-1.5">
             {visibleProjects.map((project) => {
@@ -191,10 +192,16 @@ export function Sidebar({
                   <div className="relative">
                     <div
                       className={cn(
-                        "group/folder flex items-center gap-2 rounded-[8px] px-2 py-2 transition-colors hover:bg-[color:var(--color-hover)]",
+                        "group/folder relative flex items-center gap-2 rounded-[8px] px-2 py-2 transition-colors hover:bg-[color:var(--color-hover)]",
                         project.path === activePath && "bg-[color:var(--color-hover)]",
                       )}
                     >
+                      {project.path === activePath && (
+                        <span
+                          aria-hidden
+                          className="absolute left-0 top-1/2 h-4 w-1 -translate-y-1/2 rounded-full bg-[color:var(--color-accent)]"
+                        />
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -224,7 +231,7 @@ export function Sidebar({
                         >
                           <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
                         </svg>
-                        <span className="min-w-0 truncate text-[12px] font-medium text-[color:var(--color-ink)]">
+                        <span className="min-w-0 truncate text-ui font-medium text-[color:var(--color-ink)]">
                           {project.name}
                         </span>
                       </button>
@@ -236,9 +243,12 @@ export function Sidebar({
                       />
                       <span className="flex shrink-0 items-center gap-1.5">
                         <FolderStatusIcons tasks={worktreeTasks} size={18} />
-                        <span className="max-w-[34px] overflow-hidden whitespace-nowrap text-[11px] tabular-nums text-[color:var(--color-faint)] transition-[max-width,opacity] duration-200 ease-out group-hover/folder:max-w-0 group-hover/folder:opacity-0 group-focus-within/folder:max-w-0 group-focus-within/folder:opacity-0">
+                        <Badge
+                          tone="neutral"
+                          className="max-w-[48px] overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-200 ease-out group-hover/folder:max-w-0 group-hover/folder:opacity-0 group-focus-within/folder:max-w-0 group-focus-within/folder:opacity-0"
+                        >
                           {worktreeTasks.length}/{project.tasks.length}
-                        </span>
+                        </Badge>
                       </span>
 
                       {/* 悬浮时撑开的中间留白：把操作按钮顶到行最右侧 */}
@@ -308,7 +318,7 @@ export function Sidebar({
                         role="menu"
                         aria-label={`${project.name} 的项目菜单`}
                         data-folder-menu
-                        className="bl-fade-in absolute right-1 top-[calc(100%-4px)] z-30 w-[132px] rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] py-1 shadow-[0_8px_24px_rgba(20,20,19,0.14)]"
+                        className="bl-popover bl-fade-in absolute right-1 top-[calc(100%-4px)] z-30 w-[132px] py-1"
                       >
                         <button
                           type="button"
@@ -317,7 +327,7 @@ export function Sidebar({
                             onAddTask?.(project);
                             setMenuPath(null);
                           }}
-                          className="flex w-full items-center px-2.5 py-1.5 text-left text-[12px] text-[color:var(--color-ink)] transition-colors hover:bg-[color:var(--color-hover)]"
+                          className="flex w-full items-center px-2.5 py-1.5 text-left text-ui text-[color:var(--color-ink)] transition-colors hover:bg-[color:var(--color-hover)]"
                         >
                           新建任务
                         </button>
@@ -328,7 +338,7 @@ export function Sidebar({
                             toggleProject(project.path);
                             setMenuPath(null);
                           }}
-                          className="flex w-full items-center px-2.5 py-1.5 text-left text-[12px] text-[color:var(--color-ink)] transition-colors hover:bg-[color:var(--color-hover)]"
+                          className="flex w-full items-center px-2.5 py-1.5 text-left text-ui text-[color:var(--color-ink)] transition-colors hover:bg-[color:var(--color-hover)]"
                         >
                           {isCollapsed ? "展开文件夹" : "收起文件夹"}
                         </button>
@@ -339,9 +349,9 @@ export function Sidebar({
                   {!isCollapsed && (
                     <div className="bl-row bl-row-in">
                       <div className="bl-row-inner">
-                        <div className="mt-0.5 space-y-1 pl-[13px]">
+                        <div className="mt-0.5 ml-3 space-y-1 border-l border-[color:var(--color-edge)] pl-2.5">
                       {worktreeTasks.length === 0 ? (
-                        <p className="px-2 py-1 text-[11px] text-[color:var(--color-faint)]">
+                        <p className="px-2 py-1 text-meta text-[color:var(--color-faint)]">
                           {project.tasks.length === 0 ? "还没有任务卡" : "还没有工作区（未建 worktree）"}
                         </p>
                       ) : (
@@ -352,12 +362,10 @@ export function Sidebar({
                             return (
                               <section key={group.key} data-testid={`task-group-${group.key}`}>
                                 <div className="flex items-center gap-1.5 px-1.5 pb-0.5">
-                                  <span className="text-[11px] font-medium text-[color:var(--color-muted)]">
+                                  <span className="text-meta font-medium text-[color:var(--color-muted)]">
                                     {group.label}
                                   </span>
-                                  <span className="text-[11px] tabular-nums text-[color:var(--color-faint)]">
-                                    {items.length}
-                                  </span>
+                                  <Badge tone="neutral">{items.length}</Badge>
                                 </div>
                                 <ul className="space-y-1">
                                   {items.map((task) => (
@@ -385,7 +393,7 @@ export function Sidebar({
                               setShowOthers((prev) => ({ ...prev, [project.path]: !prev[project.path] }))
                             }
                             aria-expanded={othersOpen}
-                            className="flex w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[11px] text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-muted)]"
+                            className="flex w-full items-center gap-1.5 rounded-[8px] px-1.5 py-1 text-left text-meta text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-muted)]"
                           >
                             <svg
                               width="10"
@@ -402,7 +410,7 @@ export function Sidebar({
                               <path d="m9 6 6 6-6 6" />
                             </svg>
                             <span className="min-w-0 flex-1 truncate">其他任务</span>
-                            <span className="shrink-0 tabular-nums">{otherTasks.length}</span>
+                            <Badge tone="neutral">{otherTasks.length}</Badge>
                           </button>
                           {othersOpen && (
                             <ul className="mt-1 space-y-1">
@@ -432,7 +440,7 @@ export function Sidebar({
       </div>
 
       <div className="border-t border-[color:var(--color-edge)] px-4 py-3">
-        <p className="text-[12px] leading-4 text-[color:var(--color-faint)]">
+        <p className="text-meta leading-5 text-[color:var(--color-faint)]">
           文件夹是项目；点任务卡看详情，有 worktree 的卡可打开调度会话。
         </p>
       </div>
@@ -466,12 +474,18 @@ function TaskCardItem({
     <li>
       <div
         className={cn(
-          "group flex items-center gap-2 rounded-[8px] border px-2 py-2 transition-colors",
+          "group relative flex items-center gap-2 rounded-[10px] border px-2 py-2 transition-colors",
           active
             ? "border-[color:var(--color-accent)]/50 bg-[color:var(--color-hover)]"
             : "border-[color:var(--color-edge)] bg-[color:var(--color-panel)] hover:bg-[color:var(--color-hover)]",
         )}
       >
+        {active && (
+          <span
+            aria-hidden
+            className="absolute left-0 top-1/2 h-4 w-1 -translate-y-1/2 rounded-full bg-[color:var(--color-accent)]"
+          />
+        )}
         {/* 左侧任务图标 */}
         <span className="shrink-0 text-[color:var(--color-muted)]">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -487,7 +501,7 @@ function TaskCardItem({
           className="min-w-0 flex-1 text-left"
         >
           <span className="flex items-center gap-1.5">
-            <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[color:var(--color-ink)]">
+            <span className="min-w-0 flex-1 truncate text-ui font-medium text-[color:var(--color-ink)]">
               {task.title}
             </span>
             {active && <span className="size-1.5 shrink-0 rounded-full bg-[color:var(--color-accent)]" aria-label="当前工作区" />}
@@ -495,14 +509,14 @@ function TaskCardItem({
           <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
             {task.worktree_path ? (
               task.branch ? (
-                <span className="min-w-0 truncate font-mono text-[11px] text-[color:var(--color-faint)]" title={task.branch}>
+                <span className="min-w-0 truncate font-mono text-meta text-[color:var(--color-faint)]" title={task.branch}>
                   {task.branch}
                 </span>
               ) : (
-                <span className="truncate text-[11px] text-[color:var(--color-faint)]">worktree</span>
+                <span className="truncate text-meta text-[color:var(--color-faint)]">worktree</span>
               )
             ) : (
-              <span className="truncate text-[11px] text-[color:var(--color-faint)]">未建工作区</span>
+              <span className="truncate text-meta text-[color:var(--color-faint)]">未建工作区</span>
             )}
           </span>
         </button>
@@ -535,12 +549,12 @@ function TaskCardItem({
 
 const STATUS_COLOR: Record<Task["status"], string> = {
   running: "text-[color:var(--color-accent)]",
-  review: "text-violet-400",
-  failed: "text-rose-500",
-  blocked: "text-amber-500",
-  done: "text-emerald-600",
-  ready: "text-slate-400",
-  cancelled: "text-slate-400",
+  review: "text-[color:var(--color-info)]",
+  failed: "text-[color:var(--color-danger)]",
+  blocked: "text-[color:var(--color-warning)]",
+  done: "text-[color:var(--color-success)]",
+  ready: "text-[color:var(--color-faint)]",
+  cancelled: "text-[color:var(--color-faint)]",
 };
 
 /**
@@ -584,7 +598,7 @@ function FolderStatusIcons({ tasks, size = 18 }: { tasks: Task[]; size?: number 
         ))
       )}
       {more > 0 && (
-        <span className="ml-1 rounded-full border border-[color:var(--color-edge)] px-1 text-[10px] leading-4 text-[color:var(--color-faint)]">
+        <span className="ml-1 rounded-full border border-[color:var(--color-edge)] px-1 text-micro leading-4 text-[color:var(--color-faint)]">
           +{more}
         </span>
       )}

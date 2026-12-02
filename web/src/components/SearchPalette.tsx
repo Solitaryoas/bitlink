@@ -79,7 +79,7 @@ export function SearchPalette({
         role="dialog"
         aria-modal="true"
         aria-label="搜索任务"
-        className="w-[calc(100%-24px)] max-w-[560px] overflow-hidden rounded-[16px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] shadow-[0_12px_40px_rgba(20,20,19,0.20)]"
+        className="bl-popover bl-fade-in w-[calc(100%-24px)] max-w-[560px] overflow-hidden"
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
@@ -124,15 +124,15 @@ export function SearchPalette({
               }
             }}
             placeholder="搜索任务标题…"
-            className="w-full bg-transparent text-[14px] text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)]"
+            className="w-full bg-transparent text-body text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)]"
           />
-          <kbd className="rounded border border-[color:var(--color-edge)] px-1.5 py-0.5 text-[12px] text-[color:var(--color-faint)]">
+          <kbd className="rounded-[4px] border border-[color:var(--color-edge)] px-1.5 py-0.5 text-meta text-[color:var(--color-faint)]">
             Esc
           </kbd>
         </div>
         <ul className="max-h-[50vh] overflow-y-auto py-1">
           {results.length === 0 ? (
-            <li className="px-4 py-6 text-center text-[12px] text-[color:var(--color-muted)]">
+            <li className="px-4 py-6 text-center text-ui text-[color:var(--color-muted)]">
               没有匹配的任务
             </li>
           ) : (
@@ -143,14 +143,14 @@ export function SearchPalette({
                   onMouseEnter={() => setCursor(index)}
                   onClick={() => choose(index)}
                   className={[
-                    "flex w-full items-center gap-2 px-3.5 py-2 text-left text-[13px] transition-colors",
+                    "flex w-full items-center gap-2 px-3.5 py-2 text-left text-ui transition-colors",
                     index === cursor
-                      ? "bg-[color:var(--color-accent)]/12 text-[color:var(--color-ink)]"
-                      : "text-[color:var(--color-muted)]",
+                      ? "bg-[color:var(--color-accent-tint)] text-[color:var(--color-accent-deep)]"
+                      : "text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]",
                   ].join(" ")}
                 >
                   <span className="min-w-0 flex-1 truncate">{task.title}</span>
-                  <span className="shrink-0 text-[12px] text-[color:var(--color-faint)]">
+                  <span className="shrink-0 text-meta text-[color:var(--color-faint)]">
                     {project.name}
                   </span>
                 </button>

@@ -18,6 +18,7 @@ import {
 } from "../../lib/git";
 import { cn } from "../../lib/utils";
 import { FileIcon } from "../FileIcon";
+import { Badge } from "../ui/badge";
 import { ConfirmDialog, OutputDialog, PromptDialog } from "./dialogs";
 import { DiffText } from "./DiffText";
 import { GraphOverlay, LaneCell, layoutGraph } from "./GraphView";
@@ -88,13 +89,13 @@ function statusLetter(change: GitChange) {
 }
 
 function statusTone(change: GitChange) {
-  if (change.conflict) return "bg-rose-500/10 text-rose-600 dark:text-rose-300";
+  if (change.conflict) return "bg-[color:var(--color-danger-tint)] text-[color:var(--color-danger)]";
   if (change.untracked) return "bg-[color:var(--color-hover)] text-[color:var(--color-muted)]";
   const code = statusLetter(change);
-  if (code === "A") return "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
-  if (code === "D") return "bg-rose-500/10 text-rose-600 dark:text-rose-300";
-  if (code === "R") return "bg-violet-500/10 text-violet-600 dark:text-violet-300";
-  return "bg-amber-500/12 text-amber-700 dark:text-amber-300";
+  if (code === "A") return "bg-[color:var(--color-success-tint)] text-[color:var(--color-success)]";
+  if (code === "D") return "bg-[color:var(--color-danger-tint)] text-[color:var(--color-danger)]";
+  if (code === "R") return "bg-[color:var(--color-info-tint)] text-[color:var(--color-info)]";
+  return "bg-[color:var(--color-warning-tint)] text-[color:var(--color-warning)]";
 }
 
 function splitPath(change: GitChange) {
@@ -167,7 +168,7 @@ const ACTION_NOTICE: Record<string, string> = {
 };
 
 export function GitPanel({ project, target }: { project: ProjectEntry; target: string }) {
-  const { data, loading, error, refresh } = useGitStatus(project, target);
+  const { data, loading, error, refresh, refreshing } = useGitStatus(project, target);
   const [message, setMessage] = useState("");
   const [amend, setAmend] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -689,23 +690,23 @@ export function GitPanel({ project, target }: { project: ProjectEntry; target: s
       <div key={`${groupKey}:${change.path}`} className="border-t border-[color:var(--color-edge)] first:border-t-0">
         <div
           className={cn(
-            "group flex h-7 items-center gap-1.5 px-1.5 transition-colors hover:bg-[color:var(--color-hover)]",
-            state.conflict && "bg-amber-500/[0.07]",
+            "group flex h-8 items-center gap-1.5 px-1.5 transition-colors hover:bg-[color:var(--color-hover)]",
+            state.conflict && "bg-[color:var(--color-warning-tint)]",
           )}
         >
           <button type="button" onClick={toggle} className="flex min-w-0 flex-1 items-center gap-1.5 text-left" title={change.display_path ?? change.path}>
             <span
               className={cn(
-                "grid size-[15px] shrink-0 place-items-center rounded-[3px] font-mono text-[9px] font-bold",
+                "grid size-4 shrink-0 place-items-center rounded-[4px] font-mono text-micro font-semibold",
                 statusTone(change),
               )}
             >
               {statusLetter(change)}
             </span>
             <FileIcon path={change.path} size={13} />
-            <span className="min-w-0 truncate text-[11px] text-[color:var(--color-ink)]">{name}</span>
+            <span className="min-w-0 truncate text-ui text-[color:var(--color-ink)]">{name}</span>
             {dir && (
-              <span className="min-w-0 flex-1 truncate font-mono text-[9.5px] text-[color:var(--color-faint)]">
+              <span className="min-w-0 flex-1 truncate font-mono text-meta text-[color:var(--color-faint)]">
                 {dir}
               </span>
             )}
@@ -713,15 +714,15 @@ export function GitPanel({ project, target }: { project: ProjectEntry; target: s
 
           {counts ? (
             <span className="flex shrink-0 items-center gap-1 group-hover:hidden">
-              <span className="font-mono text-[9.5px] tabular-nums text-emerald-600 dark:text-emerald-400">
+              <span className="font-mono text-micro tabular-nums text-[color:var(--color-success)]">
                 +{counts.added ?? "?"}
               </span>
-              <span className="font-mono text-[9.5px] tabular-nums text-rose-600 dark:text-rose-400">
+              <span className="font-mono text-micro tabular-nums text-[color:var(--color-danger)]">
                 −{counts.deleted ?? "?"}
               </span>
             </span>
           ) : (
-            <span className="shrink-0 text-[9.5px] text-[color:var(--color-faint)] group-hover:hidden">新文件</span>
+            <span className="shrink-0 text-micro text-[color:var(--color-faint)] group-hover:hidden">新文件</span>
           )}
 
           <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
@@ -764,19 +765,19 @@ export function GitPanel({ project, target }: { project: ProjectEntry; target: s
         {expanded && (
           <div className="border-t border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-2">
             {diff.loading && (
-              <p className="text-[11px] text-[color:var(--color-muted)]">读取 diff…</p>
+              <div className="bl-skeleton h-12" />
             )}
             {diff.error && (
-              <p className="text-[11px] text-rose-600 dark:text-rose-300">{diff.error}</p>
+              <p className="text-meta text-[color:var(--color-danger)]">{diff.error}</p>
             )}
             {!diff.loading && !diff.error && diff.data && (
               <DiffText diff={diff.data.diff} maxHeight={320} />
             )}
             {!diff.loading && !diff.error && !diff.data && (
-              <p className="text-[11px] text-[color:var(--color-faint)]">没有可展示的 diff。</p>
+              <p className="text-meta text-[color:var(--color-muted)]">没有可展示的 diff。</p>
             )}
             {diff.data?.truncated && (
-              <p className="mt-1 text-[10px] text-[color:var(--color-faint)]">diff 已截断。</p>
+              <p className="mt-1 text-micro text-[color:var(--color-faint)]">diff 已截断。</p>
             )}
           </div>
         )}
@@ -794,22 +795,22 @@ export function GitPanel({ project, target }: { project: ProjectEntry; target: s
     const isCollapsed = collapsed[key];
     return (
       <section key={key} className="shrink-0">
-        <div className="flex h-6 items-center gap-1 text-[11px] font-semibold text-[color:var(--color-muted)]">
+        <div className="flex h-7 items-center gap-1 text-meta uppercase tracking-wide text-[color:var(--color-faint)]">
           <button
             type="button"
             onClick={() => toggleGroup(key)}
             aria-expanded={!isCollapsed}
-            className="flex min-w-0 items-center gap-1 rounded-[4px] px-0.5 hover:text-[color:var(--color-ink)]"
+            className="flex min-w-0 items-center gap-1 rounded-[6px] px-0.5 transition-colors hover:text-[color:var(--color-ink)]"
           >
             <GitIcon name={isCollapsed ? "chevron-right" : "chevron-down"} className="size-3" />
             <span>{label}</span>
-            <span className="font-medium tabular-nums text-[color:var(--color-faint)]">{items.length}</span>
+            <span className="font-mono font-medium tabular-nums text-[color:var(--color-faint)]">{items.length}</span>
           </button>
           <span className="flex-1" />
           {action}
         </div>
         {!isCollapsed && (
-          <div className="overflow-hidden rounded-[8px] border border-[color:var(--color-edge)]">
+          <div className="overflow-hidden rounded-[10px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)]">
             {items.map((change) => renderFile(change, key))}
           </div>
         )}
@@ -824,14 +825,14 @@ export function GitPanel({ project, target }: { project: ProjectEntry; target: s
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+      <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3">
         {(error || actionError) && (
-          <p className="rounded-[8px] bg-rose-500/10 px-3 py-2 text-[12px] text-rose-600 dark:text-rose-300">
+          <p className="rounded-[10px] bg-[color:var(--color-danger-tint)] px-3 py-2 text-meta text-[color:var(--color-danger)]">
             {actionError || error}
           </p>
         )}
         {notice && (
-          <p className="rounded-[8px] bg-emerald-500/10 px-3 py-1.5 text-[11px] text-emerald-700 dark:text-emerald-300">
+          <p className="rounded-[10px] bg-[color:var(--color-success-tint)] px-3 py-1.5 text-meta text-[color:var(--color-success)]">
             {notice}
           </p>
         )}
@@ -839,7 +840,7 @@ export function GitPanel({ project, target }: { project: ProjectEntry; target: s
         {loading && !data && (
           <div className="space-y-1.5">
             {[0, 1, 2, 3].map((item) => (
-              <div key={item} className="h-7 animate-pulse rounded-[6px] bg-[color:var(--color-panel-2)]" />
+              <div key={item} className="bl-skeleton h-8" />
             ))}
           </div>
         )}
@@ -852,48 +853,48 @@ export function GitPanel({ project, target }: { project: ProjectEntry; target: s
                 disabled={!hasRemote || busy !== null}
                 onClick={() => void run("push", { set_upstream: true })}
                 title={hasRemote ? "推送并设置 upstream" : "还没有配置远端"}
-                className="flex h-8 w-full items-center justify-center gap-1.5 rounded-[6px] bg-[color:var(--color-accent)] text-[12px] font-semibold text-[color:var(--color-accent-ink)] hover:bg-[color:var(--color-accent-hover)] disabled:cursor-not-allowed disabled:opacity-60"
+                className="flex h-8 w-full items-center justify-center gap-1.5 rounded-[8px] bg-[color:var(--color-accent-strong)] text-ui font-medium text-[color:var(--color-accent-ink)] transition-colors hover:bg-[color:var(--color-accent-strong-hover)] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <GitIcon name="cloud-up" className="size-3.5" />
                 发布分支
-                <span className="font-mono text-[10px] font-medium opacity-85">{data.branch}</span>
+                <span className="font-mono text-micro font-medium opacity-85">{data.branch}</span>
               </button>
             )}
 
-            <div className="flex h-7 items-center gap-1">
+            <div className="flex h-8 items-center gap-1.5">
               <GitIcon name="branch" className="size-3.5 text-[color:var(--color-muted)]" />
               <span
-                className="min-w-0 max-w-[150px] truncate font-mono text-[11px] font-medium text-[color:var(--color-ink)]"
+                className="min-w-0 max-w-[150px] truncate font-mono text-ui font-medium text-[color:var(--color-ink)]"
                 title={data.branch}
               >
                 {data.branch}
               </span>
               {!detached && (data.ahead ?? 0) > 0 && (
-                <span className="flex items-center gap-0.5 font-mono text-[10px] text-[color:var(--color-faint)]">
+                <Badge tone="neutral" className="gap-0.5 px-1.5 py-0 font-mono text-micro">
                   <GitIcon name="arrow-up" className="size-2.5" />
                   {data.ahead}
-                </span>
+                </Badge>
               )}
               {!detached && (data.behind ?? 0) > 0 && (
-                <span className="flex items-center gap-0.5 font-mono text-[10px] text-[color:var(--color-faint)]">
+                <Badge tone="neutral" className="gap-0.5 px-1.5 py-0 font-mono text-micro">
                   <GitIcon name="arrow-down" className="size-2.5" />
                   {data.behind}
-                </span>
+                </Badge>
               )}
-              {detached && <span className="rounded-full bg-violet-500/10 px-1.5 text-[9.5px] text-violet-600 dark:text-violet-300">已分离</span>}
+              {detached && <Badge tone="violet">已分离</Badge>}
               <span className="flex-1" />
               <IconButton
                 label={data.upstream ? "推送" : "发布分支"}
                 onClick={() => void run("push", { set_upstream: !data.upstream })}
                 icon={data.upstream ? "cloud" : "cloud-up"}
               />
-              <IconButton label="刷新" onClick={refresh} icon="refresh" className={loading ? "animate-spin" : undefined} />
+              <IconButton label="刷新" onClick={refresh} icon="refresh" className={refreshing ? "animate-spin" : undefined} />
               <IconButton label="提交" onClick={() => commitRef.current?.focus()} icon="check" />
               <IconButton label="更多分支操作" onClick={openBranchMenu} icon="more" />
             </div>
 
             {operation && (
-              <div className="rounded-[8px] bg-amber-500/12 px-2.5 py-2 text-[11px] text-amber-700 dark:text-amber-300">
+              <div className="rounded-[10px] bg-[color:var(--color-warning-tint)] px-2.5 py-2 text-meta text-[color:var(--color-warning)]">
                 <div className="flex items-center gap-1.5">
                   <GitIcon name="split" className="size-3.5" />
                   正在{operation.label}
@@ -935,12 +936,12 @@ export function GitPanel({ project, target }: { project: ProjectEntry; target: s
             )}
 
             {detached && (
-              <div className="rounded-[8px] bg-violet-500/10 px-2.5 py-2 text-[10.5px] leading-4 text-violet-700 dark:text-violet-300">
+              <div className="rounded-[10px] bg-[color:var(--color-info-tint)] px-2.5 py-2 text-meta leading-5 text-[color:var(--color-info)]">
                 当前不在任何分支上，提交前请先签出或创建分支。
               </div>
             )}
 
-            <div className={cn("space-y-1 rounded-[6px] border border-[color:var(--color-edge-2)] bg-[color:var(--color-panel)] px-2 pb-1 pt-1.5", detached && "opacity-70")}>
+            <div className={cn("space-y-1 rounded-[10px] border border-[color:var(--color-edge-2)] bg-[color:var(--color-panel)] px-2 pb-1.5 pt-2", detached && "opacity-70")}>
               <textarea
                 ref={commitRef}
                 value={message}
@@ -957,9 +958,9 @@ export function GitPanel({ project, target }: { project: ProjectEntry; target: s
                 }
                 aria-label="提交信息"
                 rows={3}
-                className="block w-full resize-none bg-transparent text-[12px] leading-5 text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)] disabled:cursor-not-allowed"
+                className="block w-full resize-none bg-transparent text-ui leading-5 text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)] disabled:cursor-not-allowed"
               />
-              <div className="flex items-center justify-between text-[10px] text-[color:var(--color-faint)]">
+              <div className="flex items-center justify-between text-micro text-[color:var(--color-faint)]">
                 <label className="flex cursor-pointer items-center gap-1">
                   <input
                     type="checkbox"
@@ -977,14 +978,14 @@ export function GitPanel({ project, target }: { project: ProjectEntry; target: s
               disabled={commitDisabled}
               onClick={() => void submitCommit()}
               aria-label="提交变更"
-              className="flex h-[30px] w-full items-center justify-center gap-1.5 rounded-[6px] bg-[color:var(--color-accent-strong)] text-[12px] font-semibold text-[color:var(--color-accent-ink)] transition-colors hover:bg-[color:var(--color-accent-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex h-8 w-full items-center justify-center gap-1.5 rounded-[8px] bg-[color:var(--color-accent-strong)] text-ui font-medium text-[color:var(--color-accent-ink)] transition-colors hover:bg-[color:var(--color-accent-strong-hover)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <GitIcon name="check" className="size-3.5" />
               {busy === "commit" ? "提交中…" : "提交"}
             </button>
 
             {changes.length === 0 && (
-              <p className="rounded-[8px] border border-dashed border-[color:var(--color-edge)] px-3 py-5 text-center text-[12px] text-[color:var(--color-faint)]">
+              <p className="rounded-[10px] border border-dashed border-[color:var(--color-edge)] px-3 py-6 text-center text-meta text-[color:var(--color-muted)]">
                 {data.commits.length === 0
                   ? "还没有提交，暂存文件后创建第一次提交。"
                   : "工作区没有未提交的改动。"}
@@ -1021,12 +1022,10 @@ export function GitPanel({ project, target }: { project: ProjectEntry; target: s
 
             {data.commits.length > 0 && (
               <div className="pt-1">
-                <div className="flex h-5 items-center gap-1 text-[11px] font-semibold text-[color:var(--color-muted)]">
+                <div className="flex h-7 items-center gap-1.5 text-meta uppercase tracking-wide text-[color:var(--color-faint)]">
                   <GitIcon name="commit" className="size-3.5" />
                   <span>图形</span>
-                  <span className="rounded-full bg-[color:var(--color-hover)] px-1.5 text-[9.5px] font-medium text-[color:var(--color-muted)]">
-                    当前分支
-                  </span>
+                  <Badge tone="accent">当前分支</Badge>
                   <span className="flex-1" />
                   <button
                     type="button"
@@ -1034,16 +1033,16 @@ export function GitPanel({ project, target }: { project: ProjectEntry; target: s
                       setGraphSha(null);
                       setGraphOpen(true);
                     }}
-                    className="text-[10px] font-medium text-[color:var(--color-accent-deep)] hover:underline"
+                    className="text-meta font-medium text-[color:var(--color-accent-deep)] transition-colors hover:underline"
                   >
                     展开
                   </button>
                 </div>
-                <div className="overflow-hidden rounded-[8px] border border-[color:var(--color-edge)]">
+                <div className="overflow-hidden rounded-[10px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)]">
                   {graphRows.map((row) => (
                     <div
                       key={row.commit.sha}
-                      className="flex h-8 items-center gap-1.5 border-t border-[color:var(--color-edge)] px-1.5 first:border-t-0 hover:bg-[color:var(--color-hover)]"
+                      className="flex h-9 items-center gap-1.5 border-t border-[color:var(--color-edge)] px-1.5 first:border-t-0 hover:bg-[color:var(--color-hover)]"
                     >
                       <LaneCell row={row} height={28} />
                       <button
@@ -1054,14 +1053,14 @@ export function GitPanel({ project, target }: { project: ProjectEntry; target: s
                         }}
                         className="min-w-0 flex-1 text-left"
                       >
-                        <span className="block truncate text-[11px] text-[color:var(--color-ink)]">
+                        <span className="block truncate text-ui text-[color:var(--color-ink)]">
                           {row.commit.subject}
                         </span>
-                        <span className="block truncate text-[9.5px] text-[color:var(--color-faint)]">
+                        <span className="block truncate text-micro text-[color:var(--color-faint)]">
                           {row.commit.author} · {row.commit.relative}
                         </span>
                       </button>
-                      <span className="shrink-0 font-mono text-[9.5px] text-[color:var(--color-faint)]">
+                      <span className="shrink-0 font-mono text-micro text-[color:var(--color-faint)]">
                         {row.commit.short}
                       </span>
                       <IconButton
@@ -1138,8 +1137,8 @@ function IconButton({
       aria-label={label}
       onClick={onClick}
       className={cn(
-        "grid size-[20px] place-items-center rounded-[4px] text-[color:var(--color-faint)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]",
-        danger && "hover:text-rose-600 dark:hover:text-rose-300",
+        "grid size-[22px] place-items-center rounded-[6px] text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]",
+        danger && "hover:bg-[color:var(--color-danger-tint)] hover:text-[color:var(--color-danger)]",
         className,
       )}
     >
@@ -1162,8 +1161,8 @@ function MiniButton({
       type="button"
       onClick={onClick}
       className={cn(
-        "h-5 rounded-[4px] border border-[color:var(--color-edge-2)] px-1.5 text-[10px] text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]",
-        danger && "text-rose-600 hover:text-rose-700 dark:text-rose-300",
+        "h-6 rounded-[6px] border border-[color:var(--color-edge-2)] px-2 text-meta text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]",
+        danger && "border-transparent text-[color:var(--color-danger)] hover:bg-[color:var(--color-danger-tint)]",
       )}
     >
       {label}

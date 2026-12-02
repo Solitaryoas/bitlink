@@ -13,7 +13,7 @@ import { cn } from "../lib/utils";
 const STATE_TONE: Record<PipelineState, { ring: string; fill: string; text: string; mark: string }> = {
   done: { ring: "border-[color:var(--color-accent)]", fill: "bg-[color:var(--color-accent)]", text: "text-[color:var(--color-ink)]", mark: "✓" },
   active: { ring: "border-[color:var(--color-accent)]", fill: "bg-[color:var(--color-accent-tint)]", text: "text-[color:var(--color-ink)]", mark: "" },
-  failed: { ring: "border-rose-400", fill: "bg-rose-400", text: "text-rose-700 dark:text-rose-300", mark: "×" },
+  failed: { ring: "border-[color:var(--color-danger)]", fill: "bg-[color:var(--color-danger)]", text: "text-[color:var(--color-danger)]", mark: "×" },
   skipped: { ring: "border-dashed border-[color:var(--color-edge-2)]", fill: "bg-transparent", text: "text-[color:var(--color-faint)]", mark: "–" },
   pending: { ring: "border-[color:var(--color-edge-2)]", fill: "bg-[color:var(--color-panel)]", text: "text-[color:var(--color-faint)]", mark: "" },
 };
@@ -65,7 +65,7 @@ function StageNode({ stage, compact }: { stage: PipelineStage; compact: boolean 
       <span
         aria-label={`${stage.label}：${STATE_LABEL[stage.state]}`}
         className={[
-          "flex size-5 shrink-0 items-center justify-center rounded-full border-2 text-[12px] leading-none font-semibold",
+          "flex size-5 shrink-0 items-center justify-center rounded-full border-2 text-meta leading-none font-semibold",
           tone.ring,
           tone.fill,
           tone.text,
@@ -77,14 +77,14 @@ function StageNode({ stage, compact }: { stage: PipelineStage; compact: boolean 
       <span
         className={[
           "mt-1 w-full text-center",
-          compact ? "truncate text-[11px]" : "text-[12px] leading-tight",
+          compact ? "truncate text-meta" : "text-ui leading-tight",
           stage.state === "pending" || stage.state === "skipped" ? "text-[color:var(--color-faint)]" : "text-[color:var(--color-ink)]",
         ].join(" ")}
       >
         {displayLabel}
       </span>
       {!compact && (
-        <span className="h-4 w-full truncate text-center text-[11px] tabular-nums text-[color:var(--color-faint)]">
+        <span className="h-4 w-full truncate text-center text-meta tabular-nums text-[color:var(--color-faint)]">
           {stage.state === "active" ? "进行中" : formatSeconds(stage.duration_seconds)}
         </span>
       )}
@@ -159,22 +159,22 @@ function LogRow({ entry, index }: { entry: ActivityLogEntry; index: number }) {
       )}
       data-testid={`log-row-${index}`}
     >
-      <span className="w-[58px] shrink-0 pt-0.5 text-[12px] text-[color:var(--color-faint)]">{meta.label}</span>
+      <span className="w-[58px] shrink-0 pt-0.5 text-meta text-[color:var(--color-faint)]">{meta.label}</span>
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-1.5">
           <span
             className={cn(
-              "min-w-0 flex-1 whitespace-pre-wrap break-words text-[12px] leading-5",
-              meta.mono ? "font-mono text-[12px] text-[color:var(--color-muted)]" : "text-[color:var(--color-ink)]",
+              "min-w-0 flex-1 whitespace-pre-wrap break-words text-ui leading-5",
+              meta.mono ? "font-mono text-meta text-[color:var(--color-muted)]" : "text-[color:var(--color-ink)]",
               entry.item_type === "reasoning" && "text-[color:var(--color-muted)]",
             )}
           >
             {entry.text || "（空）"}
           </span>
           {running && (
-            <span className="bl-caret shrink-0 text-[12px] text-[color:var(--color-accent-deep)]">进行中</span>
+            <span className="bl-caret shrink-0 text-meta text-[color:var(--color-accent-deep)]">进行中</span>
           )}
-          {failedExit && <span className="shrink-0 text-[12px] text-rose-600 dark:text-rose-300">exit {entry.exit_code}</span>}
+          {failedExit && <span className="shrink-0 text-meta text-[color:var(--color-danger)]">exit {entry.exit_code}</span>}
         </div>
       </div>
     </li>
@@ -212,14 +212,14 @@ export function ActivityFeed({ activity }: { activity: PipelineActivity | null |
     counts.web_search ? `搜索 ${counts.web_search}` : "",
   ].filter(Boolean);
   return (
-    <div className="rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)]">
+    <div className="bl-card">
       <div className="flex flex-wrap items-center gap-2 border-b border-[color:var(--color-edge)] px-3 py-2">
-        <span className="text-[12px] font-medium text-[color:var(--color-ink)]">
+        <span className="text-ui font-medium text-[color:var(--color-ink)]">
           {sourceLabel ? `${sourceLabel}日志` : "执行日志"}
         </span>
         <span
           className={cn(
-            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] ring-1 ring-inset",
+            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-meta ring-1 ring-inset",
             running
               ? "bg-[color:var(--color-accent-tint)] text-[color:var(--color-accent-deep)] ring-[color:var(--color-accent-deep)]/30"
               : "text-[color:var(--color-faint)] ring-[color:var(--color-edge-2)]",
@@ -229,11 +229,11 @@ export function ActivityFeed({ activity }: { activity: PipelineActivity | null |
           {running ? <span className="size-1.5 rounded-full bg-current bl-pulse" /> : <span className="size-1.5 rounded-full bg-current opacity-50" />}
           {running ? "实时" : "已结束"}
         </span>
-        {parts.length > 0 && <span className="text-[12px] tabular-nums text-[color:var(--color-faint)]">{parts.join(" · ")}</span>}
-        {activity?.log_truncated && <span className="text-[12px] text-[color:var(--color-faint)]">只显示最近 200 条</span>}
+        {parts.length > 0 && <span className="text-meta tabular-nums text-[color:var(--color-faint)]">{parts.join(" · ")}</span>}
+        {activity?.log_truncated && <span className="text-meta text-[color:var(--color-faint)]">只显示最近 200 条</span>}
       </div>
       {entries.length === 0 ? (
-        <p className="px-3 py-3 text-[12px] text-[color:var(--color-muted)]">执行会话建立后，这里会实时出现运行过的命令、改动和回复。</p>
+        <p className="px-3 py-3 text-ui text-[color:var(--color-muted)]">执行会话建立后，这里会实时出现运行过的命令、改动和回复。</p>
       ) : (
         <ul ref={listRef} onScroll={onScroll} className="max-h-[360px] overflow-y-auto px-3 py-0.5">
           {entries.map((entry, index) => (

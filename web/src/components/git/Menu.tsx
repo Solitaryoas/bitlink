@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 
+import { motion, useReducedMotion } from "framer-motion";
+
 import { cn } from "../../lib/utils";
 import { GitIcon, type GitIconName } from "./icons";
 
@@ -40,7 +42,7 @@ export function menuAnchor(event: ReactMouseEvent, items: MenuEntry[]): MenuAnch
   const rect = event.currentTarget.getBoundingClientRect();
   const width = 232;
   const rows = items.reduce(
-    (total, item) => total + (item.type === "separator" ? 9 : 30),
+    (total, item) => total + (item.type === "separator" ? 9 : 32),
     10,
   );
   const height = Math.min(rows, window.innerHeight - 24);
@@ -61,14 +63,14 @@ function MenuList({
 }) {
   const [openKey, setOpenKey] = useState<string | null>(initialOpenKey ?? null);
   return (
-    <div role="menu" className="py-1">
+    <div role="menu" className="p-1">
       {items.map((item, index) => {
         if (item.type === "separator") {
-          return <div key={`sep-${index}`} className="my-1 h-px bg-[color:var(--color-edge)]" />;
+          return <div key={`sep-${index}`} className="mx-1 my-1 h-px bg-[color:var(--color-edge)]" />;
         }
         const active = openKey === item.key;
         return (
-          <div key={item.key} className="relative px-1">
+          <div key={item.key} className="relative">
             <button
               type="button"
               role="menuitem"
@@ -86,11 +88,11 @@ function MenuList({
                 onClose();
               }}
               className={cn(
-                "flex h-[28px] w-full items-center gap-2 rounded-[5px] px-2 text-left text-[12px] transition-colors",
+                "flex h-8 w-full items-center gap-2 rounded-[6px] px-2 text-left text-ui transition-colors",
                 item.disabled
                   ? "cursor-default text-[color:var(--color-faint)] opacity-55"
                   : item.danger
-                    ? "text-rose-600 hover:bg-rose-500/10 dark:text-rose-300"
+                    ? "text-[color:var(--color-danger)] hover:bg-[color:var(--color-danger-tint)]"
                     : "text-[color:var(--color-ink)] hover:bg-[color:var(--color-hover)]",
                 active && !item.disabled && "bg-[color:var(--color-hover)]",
               )}
@@ -98,7 +100,7 @@ function MenuList({
               {item.icon && <GitIcon name={item.icon} className="size-3.5 text-[color:var(--color-faint)]" />}
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
               {item.hint && (
-                <span className="shrink-0 font-mono text-[10px] text-[color:var(--color-faint)]">
+                <span className="shrink-0 font-mono text-micro text-[color:var(--color-faint)]">
                   {item.hint}
                 </span>
               )}
@@ -106,7 +108,7 @@ function MenuList({
             </button>
 
             {item.children && active && (
-              <div className="absolute right-full top-0 z-10 -mr-1 w-[190px] rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] py-1 shadow-[0_12px_34px_rgba(20,20,19,0.16)]">
+              <div className="bl-popover absolute right-full top-0 z-10 -mr-1 w-[190px] overflow-hidden rounded-[10px]">
                 <MenuList items={item.children} onClose={onClose} />
               </div>
             )}
@@ -136,16 +138,20 @@ export function ContextMenu({
     () => ({ left: anchor.x, top: anchor.y, width: 232 }),
     [anchor.x, anchor.y],
   );
+  const reduce = useReducedMotion();
 
   return createPortal(
     <div className="fixed inset-0 z-[70]" onMouseDown={onClose}>
-      <div
-        className="absolute rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] shadow-[0_12px_34px_rgba(20,20,19,0.16),0_2px_8px_rgba(20,20,19,0.08)]"
+      <motion.div
+        className="bl-popover absolute overflow-hidden rounded-[10px]"
         style={style}
+        initial={reduce ? false : { opacity: 0, y: -4, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.12, ease: "easeOut" }}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <MenuList items={anchor.items} onClose={onClose} />
-      </div>
+      </motion.div>
     </div>,
     document.body,
   );

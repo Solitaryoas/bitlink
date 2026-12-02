@@ -211,9 +211,9 @@ export function TodoMenu({
         aria-expanded={open}
         title="待办"
         className={cn(
-          "relative inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] px-1.5 text-[12px] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]",
+          "relative inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-ui transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]",
           open
-            ? "bg-[color:var(--color-hover)] text-[color:var(--color-ink)]"
+            ? "bg-[color:var(--color-accent-tint)] font-medium text-[color:var(--color-accent-deep)]"
             : "text-[color:var(--color-muted)]",
         )}
       >
@@ -225,7 +225,7 @@ export function TodoMenu({
           {openCount > 0 && (
             <span
               aria-hidden
-              className="absolute -right-1.5 -top-1.5 min-w-[14px] rounded-full bg-[color:var(--color-accent)] px-1 text-center text-[9px] font-medium leading-[14px] text-[color:var(--color-accent-ink)]"
+              className="absolute -right-1.5 -top-1.5 min-w-[14px] rounded-full bg-[color:var(--color-accent)] px-1 text-center text-micro font-medium leading-[14px] text-[color:var(--color-accent-ink)]"
             >
               {openCount > 99 ? "99+" : openCount}
             </span>
@@ -240,7 +240,7 @@ export function TodoMenu({
           role="dialog"
           aria-label="待办"
           style={{ left: pos.x, top: pos.y }}
-          className="bl-fade-in fixed z-50 flex w-[340px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] shadow-[0_16px_40px_rgba(20,20,19,0.22)]"
+          className="bl-popover bl-fade-in fixed z-50 flex w-[340px] max-w-[calc(100vw-16px)] flex-col overflow-hidden"
         >
           {/* 拖动条：按住移动，双击回到默认位置 */}
           <div
@@ -252,8 +252,8 @@ export function TodoMenu({
             title="拖动移动，双击复位"
             className="flex h-10 shrink-0 cursor-grab select-none items-center gap-2 border-b border-[color:var(--color-edge)] px-3 active:cursor-grabbing"
           >
-            <span className="text-[12px] font-medium text-[color:var(--color-ink)]">待办</span>
-            <span className="text-[11px] tabular-nums text-[color:var(--color-faint)]">
+            <span className="text-ui font-medium text-[color:var(--color-ink)]">待办</span>
+            <span className="text-meta tabular-nums text-[color:var(--color-faint)]">
               {openCount} 条未完成 · 共 {todos.length} 条
             </span>
             <div className="ml-auto flex shrink-0 items-center gap-0.5">
@@ -294,7 +294,7 @@ export function TodoMenu({
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label="关闭待办窗口"
-                className="grid size-6 place-items-center rounded-[4px] text-[16px] leading-none text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
+                className="grid size-6 place-items-center rounded-[8px] text-lg leading-none text-[color:var(--color-faint)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
               >
                 ×
               </button>
@@ -315,16 +315,16 @@ export function TodoMenu({
               placeholder={project ? "添加一条现实中的待办，回车保存" : "先选择项目"}
               disabled={!project || busy}
               aria-label="新增待办"
-              className="h-7 w-full rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 text-[12px] text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)] focus:border-[color:var(--color-accent)]/50 disabled:opacity-60"
+              className="h-7 w-full rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 text-ui text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)] focus:border-[color:var(--color-accent)]/50 disabled:opacity-60"
             />
             {(notice || error) && (
-              <p className="mt-1 text-[11px] text-rose-500">{notice || error}</p>
+              <p className="mt-1 text-meta text-[color:var(--color-danger)]">{notice || error}</p>
             )}
           </div>
 
           <div className="max-h-[320px] min-h-[120px] overflow-y-auto px-2 py-1.5">
             {todos.length === 0 ? (
-              <p className="px-2 py-6 text-center text-[12px] text-[color:var(--color-faint)]">
+              <p className="px-2 py-6 text-center text-ui text-[color:var(--color-faint)]">
                 还没有待办。想到什么先记下来，之后可以交给 AI 去做。
               </p>
             ) : (
@@ -353,7 +353,7 @@ export function TodoMenu({
                     </button>
                     <span
                       className={cn(
-                        "min-w-0 flex-1 truncate text-[12px]",
+                        "min-w-0 flex-1 truncate text-ui",
                         todo.done
                           ? "text-[color:var(--color-faint)] line-through"
                           : "text-[color:var(--color-ink)]",
@@ -378,7 +378,7 @@ export function TodoMenu({
                       onClick={() => void act(todo, "delete")}
                       aria-label={`删除待办：${todo.title}`}
                       title="删除"
-                      className="grid size-5 shrink-0 place-items-center rounded-[4px] text-[color:var(--color-faint)] opacity-0 transition-opacity hover:bg-[color:var(--color-panel)] hover:text-rose-500 focus-visible:opacity-100 group-hover:opacity-100"
+                      className="grid size-5 shrink-0 place-items-center rounded-[4px] text-[color:var(--color-faint)] opacity-0 transition-opacity hover:bg-[color:var(--color-panel)] hover:text-[color:var(--color-danger)] focus-visible:opacity-100 group-hover:opacity-100"
                     >
                       <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
                         <path d="M6 6l12 12M18 6 6 18" />
@@ -391,7 +391,7 @@ export function TodoMenu({
           </div>
 
           <div className="border-t border-[color:var(--color-edge)] px-3 py-1.5">
-            <p className="text-[11px] text-[color:var(--color-faint)]">
+            <p className="text-meta text-[color:var(--color-faint)]">
               拖动标题移动 · 双击复位 · 星标开 AI 管家 · 每条待办可单独开 AI 会话
             </p>
           </div>

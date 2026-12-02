@@ -40,7 +40,7 @@ export function ActionBar({
 
   if (actions.length === 0) {
     return (
-      <p className="text-[12px] text-[color:var(--color-muted)]/70">
+      <p className="text-meta text-[color:var(--color-faint)]">
         {status === "done" || status === "cancelled"
           ? "这个状态没有可执行的人工动作"
           : "当前状态没有可用动作"}
@@ -59,8 +59,8 @@ export function ActionBar({
   };
 
   return (
-    <section className="rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-3">
-      <div className="flex flex-wrap items-center gap-2">
+    <section className="group rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-3 shadow-card">
+      <div className="flex flex-wrap items-center gap-2 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
         {actions.map((action) => {
           if (action === "approve") {
             return (
@@ -106,7 +106,7 @@ export function ActionBar({
             </Button>
           );
         })}
-        {done && <span className="text-[12px] text-emerald-700 dark:text-emerald-300">已提交：{LABELS[done]}</span>}
+        {done && <span className="text-meta text-[color:var(--color-success)]">已提交：{LABELS[done]}</span>}
       </div>
 
       {rejecting && (
@@ -116,7 +116,7 @@ export function ActionBar({
             onChange={(event) => setReason(event.target.value)}
             rows={2}
             placeholder="打回原因（会写进事件，供慢环回流）"
-            className="w-full resize-y rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-surface)] px-2 py-1.5 text-[12px] outline-none focus:border-[color:var(--color-accent)]"
+            className="w-full resize-y rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-surface)] px-2 py-1.5 text-ui text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)] focus:border-[color:var(--color-accent-strong)]"
           />
           <div className="flex items-center gap-2">
             <Button
@@ -134,9 +134,9 @@ export function ActionBar({
       )}
 
       {confirmCancel && (
-        <p className="mt-2 text-[12px] text-amber-700 dark:text-amber-300">再点一次「确认取消？」，取消后不可恢复</p>
+        <p className="mt-2 text-meta text-[color:var(--color-warning)]">再点一次「确认取消？」，取消后不可恢复</p>
       )}
-      {error && <p className="mt-2 text-[12px] text-rose-600 dark:text-rose-300">{error}</p>}
+      {error && <p className="mt-2 text-meta text-[color:var(--color-danger)]">{error}</p>}
     </section>
   );
 }

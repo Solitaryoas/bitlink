@@ -1,5 +1,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 
+import { motion, useReducedMotion } from "framer-motion";
+
 import { cn } from "../lib/utils";
 import type { ProjectEntry } from "../lib/api";
 import { Button } from "./ui/button";
@@ -792,7 +794,7 @@ export function Chat({
 
   if (!project) {
     return (
-      <div className="grid flex-1 place-items-center text-[13px] text-[color:var(--color-muted)]">
+      <div className="grid flex-1 place-items-center text-ui text-[color:var(--color-muted)]">
         没有可展示的项目
       </div>
     );
@@ -805,11 +807,11 @@ export function Chat({
   const composer = (
     <div className="mx-auto w-full max-w-[760px]">
       {notice && (
-        <div className="px-1 pb-2 text-[12px] text-rose-600 dark:text-rose-300">{notice}</div>
+        <div className="px-1 pb-2 text-meta text-[color:var(--color-danger)]">{notice}</div>
       )}
       {queue.length > 0 && (
-        <div className="mb-2 flex items-center gap-1.5 px-1 text-[12px] text-[color:var(--color-faint)]">
-          <span className="size-1.5 rounded-full bg-amber-500" />
+        <div className="mb-2 flex items-center gap-1.5 px-1 text-meta text-[color:var(--color-faint)]">
+          <span className="size-1.5 rounded-full bg-[color:var(--color-warning)]" />
           队列中 {queue.length} 条，当前回答完成后依次发送
         </div>
       )}
@@ -821,7 +823,7 @@ export function Chat({
             {attachments.map((att) => (
               <span
                 key={att.path}
-                className="inline-flex items-center gap-1.5 rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] px-2 py-1 text-[12px] text-[color:var(--color-muted)]"
+                className="inline-flex items-center gap-1.5 rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] px-2 py-1 text-meta text-[color:var(--color-muted)]"
               >
                 <span className="max-w-[180px] truncate">{att.name}</span>
                 <button
@@ -847,7 +849,7 @@ export function Chat({
           placeholder={busy
             ? (activeMode === "dispatch" ? "正在拆解任务卡…可继续输入，加入队列等待派发" : "正在回答…可继续输入，加入队列等待发送")
             : (mode === "dispatch" ? "描述要拆成任务卡的需求，Enter 派发，Shift+Enter 换行" : "输入消息，Enter 发送，Shift+Enter 换行")}
-          className="block max-h-[200px] min-h-[60px] w-full resize-none bg-transparent px-4 pb-2 pt-4 text-[14px] leading-6 text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)]"
+          className="block max-h-[200px] min-h-[60px] w-full resize-none bg-transparent px-4 pb-2 pt-4 text-body leading-relaxed text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)]"
         />
 
         {/* 底部托盘：附件 · 模式 · 模型 · 权限 …… 目录 …… 停止 / 发送 */}
@@ -879,7 +881,7 @@ export function Chat({
                 onClick={() => setMode(item)}
                 aria-pressed={mode === item}
                 className={cn(
-                  "rounded-full px-2.5 py-1 text-[12px] transition-colors",
+                  "rounded-full px-2.5 py-1 text-meta transition-colors",
                   mode === item
                     ? "bg-[color:var(--color-panel)] font-medium text-[color:var(--color-ink)] shadow-[0_0_0_0.5px_var(--color-edge)]"
                     : "text-[color:var(--color-muted)] hover:text-[color:var(--color-ink)]",
@@ -892,12 +894,12 @@ export function Chat({
 
           {mode === "chat" && (
             <>
-              <label className="inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-[12px] text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)]">
+              <label className="inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-meta text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)]">
                 <select
                   aria-label="模型"
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
-                  className="max-w-[160px] cursor-pointer bg-transparent text-[12px] text-[color:var(--color-ink)] outline-none"
+                  className="max-w-[160px] cursor-pointer bg-transparent text-meta text-[color:var(--color-ink)] outline-none"
                 >
                   {(options?.models ?? (model ? [{ id: model, label: model, default: true }] : [])).map((m) => (
                     <option key={m.id} value={m.id}>
@@ -907,12 +909,12 @@ export function Chat({
                 </select>
               </label>
 
-              <label className="inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-[12px] text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)]">
+              <label className="inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-meta text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)]">
                 <select
                   aria-label="权限模式"
                   value={permission}
                   onChange={(e) => setPermission(e.target.value)}
-                  className="cursor-pointer bg-transparent text-[12px] text-[color:var(--color-ink)] outline-none"
+                  className="cursor-pointer bg-transparent text-meta text-[color:var(--color-ink)] outline-none"
                 >
                   {(options?.permission_modes ?? ["read-only", "workspace-write", "danger-full-access"]).map((m) => (
                     <option key={m} value={m}>
@@ -926,7 +928,7 @@ export function Chat({
 
           {/* 当前目录（只读展示，就是选中的项目仓库） */}
           <span
-            className="ml-1 hidden min-w-0 flex-1 items-center gap-1 truncate px-1 font-mono text-[12px] text-[color:var(--color-faint)] sm:inline-flex"
+            className="ml-1 hidden min-w-0 flex-1 items-center gap-1 truncate px-1 font-mono text-meta text-[color:var(--color-faint)] sm:inline-flex"
             title={cwd || project.path}
           >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
@@ -943,7 +945,7 @@ export function Chat({
               </Button>
             )}
             {busy && activeMode === "dispatch" && (
-              <span className="text-[12px] text-[color:var(--color-faint)]">拆解中…</span>
+              <span className="text-meta text-[color:var(--color-faint)]">拆解中…</span>
             )}
             {/* 主按钮走 pill（STYLE.md「Shapes」：CTA 用 pill） */}
             <Button
@@ -958,7 +960,7 @@ export function Chat({
         </div>
 
         {mode === "dispatch" && (
-          <div className="border-t-[0.5px] border-[color:var(--color-edge)] px-4 py-2 text-[12px] text-[color:var(--color-faint)]">
+          <div className="border-t-[0.5px] border-[color:var(--color-edge)] px-4 py-2 text-meta text-[color:var(--color-faint)]">
             只建任务卡，不会自动执行；需要另开 bitlink worker
           </div>
         )}
@@ -975,8 +977,8 @@ export function Chat({
             <div className="grid size-10 place-items-center rounded-[12px] bg-[color:var(--color-accent)] text-[17px] font-bold text-[color:var(--color-accent-ink)]">
               B
             </div>
-            <h1 className="bl-serif m-0 text-[30px] leading-tight text-[color:var(--color-ink)]">{greeting}</h1>
-            <p className="m-0 max-w-[420px] text-[14px] leading-6 text-[color:var(--color-muted)]">
+            <h1 className="bl-serif m-0 text-display text-[color:var(--color-ink)]">{greeting}</h1>
+            <p className="m-0 max-w-[420px] text-body leading-relaxed text-[color:var(--color-muted)]">
               对着 <span className="font-medium text-[color:var(--color-ink)]">{project.name}</span> 聊点什么，agent 会在这个项目目录里读文件、跑命令。
             </p>
             <div className="flex max-w-[560px] flex-wrap justify-center gap-2">
@@ -991,7 +993,7 @@ export function Chat({
                     setDraft(text);
                     textareaRef.current?.focus();
                   }}
-                  className="rounded-full border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-3 py-1.5 text-[12px] text-[color:var(--color-muted)] transition-colors hover:border-[color:var(--color-edge-2)] hover:text-[color:var(--color-ink)]"
+                  className="rounded-full border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-3 py-1.5 text-meta text-[color:var(--color-muted)] transition-colors hover:border-[color:var(--color-edge-2)] hover:text-[color:var(--color-ink)]"
                 >
                   {text}
                 </button>
@@ -1037,7 +1039,7 @@ export function Chat({
             }
             lastTopRef.current = top;
           }}
-          className="bl-transcript h-full overflow-y-auto px-4 pb-[calc(var(--bl-composer-fade-h)+24px)] pt-6"
+          className="bl-transcript bl-scroll-fade h-full overflow-y-auto px-4 pb-[calc(var(--bl-composer-fade-h)+24px)] pt-6"
         >
           <div className="mx-auto flex max-w-[760px] flex-col gap-7">
             {messages.map((msg, index) => (
@@ -1057,7 +1059,7 @@ export function Chat({
               setShowJump(false);
               pumpScroll();
             }}
-            className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-3 py-1.5 text-[12px] text-[color:var(--color-muted)] shadow-[0_2px_10px_rgba(20,20,19,0.10)] transition-colors hover:text-[color:var(--color-ink)]"
+            className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-3 py-1.5 text-meta text-[color:var(--color-muted)] shadow-card transition-colors hover:text-[color:var(--color-ink)]"
           >
             ↓ 回到最新
           </button>
@@ -1076,18 +1078,18 @@ export function Chat({
 function DispatchCardList({ cards }: { cards: DispatchCard[] }) {
   return (
     <div className="flex flex-col gap-1.5 rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-2.5">
-      <div className="text-[12px] font-medium text-[color:var(--color-muted)]">
+      <div className="text-meta font-medium text-[color:var(--color-muted)]">
         本次派发 {cards.length} 张任务卡
       </div>
       {cards.map((card) => (
         <div key={card.id} className="rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2.5 py-2">
           <div className="flex items-start justify-between gap-2">
-            <span className="text-[12px] font-medium leading-5 text-[color:var(--color-ink)]">{card.title}</span>
-            <span className="shrink-0 rounded-full bg-[color:var(--color-panel-2)] px-2 py-0.5 text-[11px] text-[color:var(--color-muted)]">
+            <span className="text-ui font-medium leading-5 text-[color:var(--color-ink)]">{card.title}</span>
+            <span className="shrink-0 rounded-full bg-[color:var(--color-panel-2)] px-2 py-0.5 text-micro text-[color:var(--color-muted)]">
               {CARD_STATUS_LABEL[card.status] ?? card.status}
             </span>
           </div>
-          <div className="mt-0.5 font-mono text-[11px] text-[color:var(--color-faint)]">
+          <div className="mt-0.5 font-mono text-micro text-[color:var(--color-faint)]">
             {card.id.slice(0, 10)}
             {card.blocked_by && card.blocked_by.length > 0
               ? ` · 依赖 ${card.blocked_by.map((id) => id.slice(0, 8)).join(", ")}`
@@ -1099,6 +1101,9 @@ function DispatchCardList({ cards }: { cards: DispatchCard[] }) {
   );
 }
 
+// 消息进场缓动：与 index.css 的 --bl-ease-out 保持一致
+const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
+
 // memo：流式期间只有正在生成的那条消息对象换新，其余消息行整行跳过重渲染
 const MessageRow = memo(function MessageRow({
   msg,
@@ -1107,32 +1112,41 @@ const MessageRow = memo(function MessageRow({
   msg: ChatMessage;
   onRetry?: (msg: ChatMessage) => void;
 }) {
+  const reduce = useReducedMotion();
+  const entrance = reduce
+    ? { initial: false as const }
+    : {
+        initial: { opacity: 0, y: 12 },
+        animate: { opacity: 1, y: 0 },
+        transition: { duration: 0.3, ease: EASE_OUT },
+      };
+
   if (msg.role === "user") {
     return (
-      <div className="bl-enter flex flex-col items-end gap-1.5">
+      <motion.div {...entrance} className="flex flex-col items-end gap-1.5">
         {msg.attachments && msg.attachments.length > 0 && (
           <div className="flex flex-wrap justify-end gap-1">
             {msg.attachments.map((name) => (
               <span
                 key={name}
-                className="rounded-full border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2.5 py-0.5 text-[12px] text-[color:var(--color-muted)]"
+                className="rounded-full border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2.5 py-0.5 text-meta text-[color:var(--color-muted)]"
               >
                 {name}
               </span>
             ))}
           </div>
         )}
-        {/* 读者气泡：Claude 卡的暖灰 bubble，右上角收小做「指向」；助手消息不套气泡（STYLE.md「Palette」） */}
-        <div className="max-w-[78%] whitespace-pre-wrap break-words rounded-[16px] rounded-tr-[6px] bg-[color:var(--color-bubble)] px-3.5 py-2.5 text-[14px] leading-6 text-[color:var(--color-ink)]">
+        {/* 读者气泡：Claude 卡的暖灰 bubble，18px 圆角，右对齐收窄 */}
+        <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-[18px] bg-[color:var(--color-bubble)] px-4 py-2.5 text-body leading-relaxed text-[color:var(--color-ink)]">
           {msg.text}
         </div>
         {msg.queued && (
-          <div className="flex items-center gap-1 text-[12px] text-[color:var(--color-faint)]">
+          <div className="flex items-center gap-1 text-meta text-[color:var(--color-faint)]">
             <span className="size-1.5 rounded-full bg-[color:var(--color-faint)]" />
             排队中
           </div>
         )}
-      </div>
+      </motion.div>
     );
   }
 
@@ -1140,7 +1154,7 @@ const MessageRow = memo(function MessageRow({
   const waiting = !msg.text && !msg.done && !msg.cards?.length && !msg.thinking;
 
   return (
-    <div className="bl-enter flex flex-col gap-3">
+    <motion.div {...entrance} className="group flex flex-col gap-3">
       {msg.thinking && (
         <ThinkingBlock
           text={msg.thinking}
@@ -1149,42 +1163,42 @@ const MessageRow = memo(function MessageRow({
       )}
       {msg.tools.length > 0 && <ProcessGroup tools={msg.tools} />}
       {msg.text && (
-        <div className="bl-fade-in text-[14px] leading-[1.75] text-[color:var(--color-ink)]">
+        <div className="bl-fade-in text-body leading-relaxed text-[color:var(--color-ink)]">
           <Markdown text={msg.text} />
           {!msg.done && <span className="bl-caret" aria-hidden />}
         </div>
       )}
       {msg.cards && msg.cards.length > 0 && <DispatchCardList cards={msg.cards} />}
       {msg.text && msg.done && (
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
           <CopyButton text={msg.text} label="复制回复" />
           {msg.at !== undefined && (
-            <span className="text-[12px] text-[color:var(--color-faint)]">{formatClock(msg.at)}</span>
+            <span className="text-meta text-[color:var(--color-faint)]">{formatClock(msg.at)}</span>
           )}
         </div>
       )}
       {waiting && <WaitingLine since={msg.at} />}
       {msg.cancelled && (
-        <div className="text-[12px] text-[color:var(--color-muted)]">已停止生成</div>
+        <div className="text-meta text-[color:var(--color-muted)]">已停止生成</div>
       )}
       {msg.interrupted && (
-        <div className="text-[12px] text-[color:var(--color-muted)]">页面刷新，输出未完整接收</div>
+        <div className="text-meta text-[color:var(--color-muted)]">页面刷新，输出未完整接收</div>
       )}
       {msg.error && (
-        <div className="flex items-start gap-3 rounded-[8px] border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[12px] text-rose-600 dark:text-rose-300">
+        <div className="flex items-start gap-3 rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-danger-tint)] px-3 py-2 text-meta text-[color:var(--color-danger)]">
           <span className="min-w-0 flex-1 break-words">{msg.error}</span>
           {onRetry && (
             <button
               type="button"
               onClick={() => onRetry(msg)}
-              className="shrink-0 rounded-[6px] border border-rose-500/30 bg-[color:var(--color-panel)] px-2 py-1 text-[12px] text-rose-600 transition-colors hover:bg-rose-500/10 dark:text-rose-300"
+              className="shrink-0 rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 py-1 text-meta text-[color:var(--color-danger)] transition-colors hover:bg-[color:var(--color-hover)]"
             >
               重试
             </button>
           )}
         </div>
       )}
-    </div>
+    </motion.div>
   );
 });
 
@@ -1208,7 +1222,7 @@ function TurnClock({ since }: { since: number }) {
   const mm = String(Math.floor(total / 60)).padStart(2, "0");
   const ss = String(total % 60).padStart(2, "0");
   return (
-    <span className="font-mono text-[12px] tabular-nums text-[color:var(--color-faint)]">
+    <span className="font-mono text-meta tabular-nums text-[color:var(--color-faint)]">
       {mm}:{ss}
     </span>
   );
@@ -1219,7 +1233,7 @@ function TurnClock({ since }: { since: number }) {
  */
 function WaitingLine({ since }: { since?: number }) {
   return (
-    <div className="flex h-6 items-center gap-2 text-[12px]">
+    <div className="flex h-6 items-center gap-2 text-meta">
       <span className="bl-dots" aria-hidden>
         <span />
         <span />
@@ -1246,7 +1260,7 @@ const ThinkingBlock = memo(function ThinkingBlock({ text, live }: { text: string
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
-        className="-mx-1 flex h-6 items-center gap-2 rounded-[6px] px-1 text-left text-[12px] text-[color:var(--color-muted)] transition-colors hover:text-[color:var(--color-ink)]"
+        className="-mx-1 flex h-6 items-center gap-2 rounded-[6px] px-1 text-left text-meta text-[color:var(--color-muted)] transition-colors hover:text-[color:var(--color-ink)]"
       >
         {live ? (
           <span className="bl-dots" aria-hidden>
@@ -1273,7 +1287,7 @@ const ThinkingBlock = memo(function ThinkingBlock({ text, live }: { text: string
       </button>
       <div className="bl-collapse" data-open={open}>
         <div className="bl-collapse-inner">
-          <div className="border-l-2 border-[color:var(--color-edge)] pl-3 text-[13px] leading-[1.7] whitespace-pre-wrap break-words text-[color:var(--color-muted)]">
+          <div className="border-l-2 border-[color:var(--color-edge-2)] pl-3 text-ui leading-relaxed whitespace-pre-wrap break-words text-[color:var(--color-muted)]">
             {text}
           </div>
         </div>
@@ -1317,7 +1331,7 @@ const ProcessGroup = memo(function ProcessGroup({ tools }: { tools: ToolCard[] }
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
-        className="-mx-1 flex h-6 items-center gap-2 rounded-[6px] px-1 text-left text-[12px] text-[color:var(--color-muted)] transition-colors hover:text-[color:var(--color-ink)]"
+        className="-mx-1 flex h-6 items-center gap-2 rounded-[6px] px-1 text-left text-meta text-[color:var(--color-muted)] transition-colors hover:text-[color:var(--color-ink)]"
       >
         {running > 0 ? (
           <span className="bl-dots" aria-hidden>
@@ -1326,7 +1340,7 @@ const ProcessGroup = memo(function ProcessGroup({ tools }: { tools: ToolCard[] }
             <span />
           </span>
         ) : failed > 0 ? (
-          <span className="size-1.5 rounded-full bg-rose-500" />
+          <span className="size-1.5 rounded-full bg-[color:var(--color-danger)]" />
         ) : null}
         <span className={cn(running > 0 && "bl-shimmer-text")}>{header}</span>
         <svg
@@ -1364,7 +1378,7 @@ const ToolRow = memo(function ToolRow({ tool, first }: { tool: ToolCard; first: 
     tool.status === "running"
       ? "bg-[color:var(--color-accent)] animate-pulse"
       : tool.status === "error"
-        ? "bg-rose-500"
+        ? "bg-[color:var(--color-danger)]"
         : "bg-transparent";
   const verb =
     tool.status === "running"
@@ -1390,7 +1404,7 @@ const ToolRow = memo(function ToolRow({ tool, first }: { tool: ToolCard; first: 
         >
           <span className={cn("size-1.5 shrink-0 rounded-full", dot)} />
           {/* 文案：动词 + 工具与目的；chevron 跟在文字后同色，展开时转向下 */}
-          <span className="shrink-0 text-[13px] text-[color:var(--color-ink)]">
+          <span className="shrink-0 text-ui text-[color:var(--color-ink)]">
             {verb} {toolTitle(tool.tool)}
           </span>
           <svg
@@ -1406,7 +1420,7 @@ const ToolRow = memo(function ToolRow({ tool, first }: { tool: ToolCard; first: 
             <path d="m9 6 6 6-6 6" />
           </svg>
           {summary && (
-            <code className="min-w-0 flex-1 truncate font-mono text-[12px] text-[color:var(--color-faint)]">
+            <code className="min-w-0 flex-1 truncate font-mono text-meta text-[color:var(--color-faint)]">
               {summary}
             </code>
           )}
@@ -1416,7 +1430,7 @@ const ToolRow = memo(function ToolRow({ tool, first }: { tool: ToolCard; first: 
           <div className="bl-collapse-inner">
             <div className="px-3 pb-3">
               {summary && (
-                <pre className="mb-1.5 overflow-x-auto whitespace-pre-wrap break-words rounded-[6px] bg-[color:var(--color-hover)] p-2 font-mono text-[12px] leading-5 text-[color:var(--color-muted)]">
+                <pre className="mb-1.5 overflow-x-auto whitespace-pre-wrap break-words rounded-[6px] bg-[color:var(--color-hover)] p-2 font-mono text-meta leading-5 text-[color:var(--color-muted)]">
                   {summary}
                 </pre>
               )}
@@ -1427,7 +1441,7 @@ const ToolRow = memo(function ToolRow({ tool, first }: { tool: ToolCard; first: 
                       type="button"
                       onClick={() => setShowFull((value) => !value)}
                       aria-expanded={showFull}
-                      className="text-[12px] text-[color:var(--color-muted)] transition-colors hover:text-[color:var(--color-ink)]"
+                      className="text-meta text-[color:var(--color-muted)] transition-colors hover:text-[color:var(--color-ink)]"
                     >
                       {showFull ? "收起输出" : "展开全部输出"}
                     </button>

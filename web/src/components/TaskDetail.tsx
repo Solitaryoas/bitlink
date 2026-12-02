@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 
 import type { Attempt, ProjectEntry, ReportEvidence, Task, TaskEvent, TaskLiveSnapshot } from "../lib/api";
 import { useTaskDetail, useTaskDiff, useTaskEvents, useTaskLive, useTaskReport } from "../lib/api";
@@ -110,7 +111,7 @@ function payloadSummary(payload: unknown): string {
 function AttemptRow({ attempt }: { attempt: Attempt }) {
   const staticGate = attempt.review_mode === "static";
   return (
-    <li className="rounded-[10px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-3">
+    <li className="bl-card p-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <Badge tone="neutral">#{attempt.attempt_no}</Badge>
@@ -122,12 +123,12 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
           )}
           {staticGate && <Badge tone="violet">静态闸门</Badge>}
         </div>
-        <span className="text-[12px] text-[color:var(--color-faint)]">
+        <span className="text-ui text-[color:var(--color-faint)]">
           {formatDuration(attempt.started_at, attempt.ended_at)}
         </span>
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px]">
+      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-ui">
         <Badge tone="neutral">分 {scoreText(attempt.review_score)}</Badge>
         <Badge tone={attempt.review_category ? "amber" : "neutral"}>
           归因 {attempt.review_category || "—"}
@@ -146,16 +147,16 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
       </div>
 
       {attempt.report_summary && (
-        <p className="mt-2 text-[12px] leading-5 text-[color:var(--color-muted)]">
+        <p className="mt-2 text-ui leading-5 text-[color:var(--color-muted)]">
           {attempt.report_summary}
         </p>
       )}
       {attempt.review_reason && (
-        <p className="mt-1.5 border-l-2 border-[color:var(--color-edge)] pl-2 text-[12px] leading-5 text-[color:var(--color-muted)]">
+        <p className="mt-1.5 border-l-2 border-[color:var(--color-edge)] pl-2 text-ui leading-5 text-[color:var(--color-muted)]">
           {attempt.review_reason}
         </p>
       )}
-      <div className="mt-2 text-[12px] text-[color:var(--color-faint)]">
+      <div className="mt-2 text-ui text-[color:var(--color-faint)]">
         {formatTime(attempt.started_at)} → {formatTime(attempt.ended_at)}
       </div>
     </li>
@@ -166,18 +167,18 @@ function EventRow({ event }: { event: TaskEvent }) {
   const summary = payloadSummary(event.payload);
   return (
     <li className="flex gap-2 border-b border-[color:var(--color-edge)]/60 py-2 last:border-b-0">
-      <span className="shrink-0 pt-0.5 text-[12px] tabular-nums text-[color:var(--color-faint)]">
+      <span className="shrink-0 pt-0.5 text-ui tabular-nums text-[color:var(--color-faint)]">
         {formatTime(event.at)}
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge tone={actorTone(event.actor)}>{event.actor}</Badge>
-          <span className="text-[12px] font-medium text-[color:var(--color-ink)]">
+          <span className="text-ui font-medium text-[color:var(--color-ink)]">
             {eventLabel(event.type)}
           </span>
         </div>
         {summary && (
-          <p className="mt-1 whitespace-pre-wrap break-words text-[12px] leading-5 text-[color:var(--color-muted)]">
+          <p className="mt-1 whitespace-pre-wrap break-words text-ui leading-5 text-[color:var(--color-muted)]">
             {summary}
           </p>
         )}      </div>
@@ -198,7 +199,7 @@ function liveInterval(snapshot: TaskLiveSnapshot): number {
 function LiveIndicator({ state }: { state: "idle" | "live" | "offline" }) {
   if (state === "offline") {
     return (
-      <span className="text-[12px] text-amber-700 dark:text-amber-300" data-testid="detail-live" data-state="offline">
+      <span className="text-ui text-[color:var(--color-warning)]" data-testid="detail-live" data-state="offline">
         实时更新不可用
       </span>
     );
@@ -206,7 +207,7 @@ function LiveIndicator({ state }: { state: "idle" | "live" | "offline" }) {
   if (state !== "live") return null;
   return (
     <span
-      className="inline-flex items-center gap-1.5 text-[12px] text-[color:var(--color-muted)]"
+      className="inline-flex items-center gap-1.5 text-ui text-[color:var(--color-muted)]"
       data-testid="detail-live"
       data-state="live"
     >
@@ -261,9 +262,9 @@ function acceptanceItems(raw?: string | null): string[] {
 const MAX_DIFF_LINES = 2000;
 
 const DIFF_LINE_CLASS = {
-  added: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-200",
-  removed: "bg-rose-500/10 text-rose-800 dark:text-rose-200",
-  hunk: "bg-sky-500/5 text-sky-700 dark:text-sky-300",
+  added: "bg-[color:var(--color-success-tint)] text-[color:var(--color-success)]",
+  removed: "bg-[color:var(--color-danger-tint)] text-[color:var(--color-danger)]",
+  hunk: "bg-[color:var(--color-info-tint)] text-[color:var(--color-info)]",
   file: "font-semibold text-[color:var(--color-ink)]",
   meta: "text-[color:var(--color-muted)]",
 };
@@ -398,7 +399,7 @@ function DiffView({
   };
 
   return (
-    <div className="max-h-[520px] overflow-auto rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-code-bg)] font-mono text-[12px] leading-5">
+    <div className="max-h-[520px] overflow-auto rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-code-bg)] font-mono text-ui leading-5">
       {shown.map((line) => {
         const tone =
           line.kind === "add"
@@ -425,7 +426,7 @@ function DiffView({
                   setDraft("");
                 }}
                 aria-label={`在 ${line.label ?? `diff 第 ${line.index + 1} 行`} 添加评论`}
-                className="shrink-0 px-1 text-[12px] text-[color:var(--color-faint)] opacity-40 transition-opacity hover:text-[color:var(--color-accent-deep)] hover:opacity-100"
+                className="shrink-0 px-1 text-ui text-[color:var(--color-faint)] opacity-40 transition-opacity hover:text-[color:var(--color-accent-deep)] hover:opacity-100"
               >
                 ＋
               </button>
@@ -434,7 +435,7 @@ function DiffView({
             {lineComments.map((comment) => (
               <div
                 key={comment.id}
-                className="mx-2 mb-1 ml-11 rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 py-1.5 font-sans text-[12px] leading-5"
+                className="mx-2 mb-1 ml-11 rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 py-1.5 font-sans text-ui leading-5"
               >
                 <div className="flex items-start gap-2">
                   <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[color:var(--color-ink)]">
@@ -444,7 +445,7 @@ function DiffView({
                     type="button"
                     onClick={() => onRemoveComment(comment.id)}
                     aria-label="删除评论"
-                    className="shrink-0 text-[color:var(--color-faint)] hover:text-rose-600"
+                    className="shrink-0 text-[color:var(--color-faint)] hover:text-[color:var(--color-danger)]"
                   >
                     ×
                   </button>
@@ -460,9 +461,9 @@ function DiffView({
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
                   placeholder={`对 ${line.label ?? `diff 第 ${line.index + 1} 行`} 评论`}
-                  className="w-full resize-y rounded-[4px] border border-[color:var(--color-edge)] bg-[color:var(--color-surface)] px-2 py-1 text-[12px] text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)]"
+                  className="w-full resize-y rounded-[4px] border border-[color:var(--color-edge)] bg-[color:var(--color-surface)] px-2 py-1 text-ui text-[color:var(--color-ink)] outline-none placeholder:text-[color:var(--color-faint)]"
                 />
-                <div className="mt-1 flex justify-end gap-2 text-[12px]">
+                <div className="mt-1 flex justify-end gap-2 text-ui">
                   <button
                     type="button"
                     onClick={() => {
@@ -488,7 +489,7 @@ function DiffView({
         );
       })}
       {lines.length > MAX_DIFF_LINES && (
-        <div className="border-t border-[color:var(--color-edge)] px-2 py-1 font-sans text-[12px] text-[color:var(--color-faint)]">
+        <div className="border-t border-[color:var(--color-edge)] px-2 py-1 font-sans text-ui text-[color:var(--color-faint)]">
           只显示前 {MAX_DIFF_LINES} 行，完整内容可复制。
         </div>
       )}
@@ -639,15 +640,15 @@ function ReviewPanel({
   return (
     <div className={layoutClass}>
       {showTree && (
-        <aside className="min-w-0 rounded-[10px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-2">
-          <div className="px-1 pb-1 text-[11px] font-medium uppercase tracking-wide text-[color:var(--color-faint)]">
+        <aside className="bl-card min-w-0 p-2">
+          <div className="px-1 pb-1 text-meta font-medium uppercase tracking-wide text-[color:var(--color-faint)]">
             文件 {files.length}
           </div>
           <button
             type="button"
             onClick={() => setSelectedFile(null)}
             className={[
-              "w-full rounded-[4px] px-1.5 py-1 text-left text-[12px]",
+              "w-full rounded-[4px] px-1.5 py-1 text-left text-ui",
               selectedFile === null
                 ? "bg-[color:var(--color-hover)] text-[color:var(--color-ink)]"
                 : "text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)]",
@@ -662,15 +663,15 @@ function ReviewPanel({
                   type="button"
                   onClick={() => setSelectedFile(file.path)}
                   className={[
-                    "w-full rounded-[4px] px-1.5 py-1 text-left text-[12px]",
+                    "w-full rounded-[4px] px-1.5 py-1 text-left text-ui",
                     selectedFile === file.path
                       ? "bg-[color:var(--color-hover)] text-[color:var(--color-ink)]"
                       : "text-[color:var(--color-muted)] hover:bg-[color:var(--color-hover)]",
                   ].join(" ")}
                 >
                   <span className="block truncate" title={file.path}>{file.path}</span>
-                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400">+{file.additions}</span>{" "}
-                  <span className="text-[10px] text-rose-600 dark:text-rose-400">-{file.deletions}</span>
+                  <span className="text-micro text-[color:var(--color-success)]">+{file.additions}</span>{" "}
+                  <span className="text-micro text-[color:var(--color-danger)]">-{file.deletions}</span>
                 </button>
               </li>
             ))}
@@ -680,13 +681,13 @@ function ReviewPanel({
 
       <section className="min-w-0 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-[13px] font-medium text-[color:var(--color-ink)]">改动 diff</h3>
+          <h3 className="text-title font-medium text-[color:var(--color-ink)]">改动 diff</h3>
           {attempts.length > 0 && (
             <select
               aria-label="选择尝试"
               value={attemptNo ?? ""}
               onChange={(event) => setAttemptNo(Number(event.target.value))}
-              className="h-7 rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 text-[12px] text-[color:var(--color-ink)] outline-none"
+              className="h-7 rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 text-ui text-[color:var(--color-ink)] outline-none"
             >
               {attempts.map((item) => (
                 <option key={item.attempt_no} value={item.attempt_no}>
@@ -700,7 +701,7 @@ function ReviewPanel({
               aria-label="选择 diff 文件"
               value={selectedFile ?? ""}
               onChange={(event) => setSelectedFile(event.target.value || null)}
-              className="h-7 max-w-[180px] rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 text-[12px] text-[color:var(--color-ink)] outline-none"
+              className="h-7 max-w-[180px] rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-2 text-ui text-[color:var(--color-ink)] outline-none"
             >
               <option value="">全部文件（{files.length}）</option>
               {files.map((file) => (
@@ -710,7 +711,7 @@ function ReviewPanel({
           )}
           <div className="ml-auto flex items-center gap-2">
             {comments.length > 0 && (
-              <span className="text-[12px] text-[color:var(--color-faint)]">
+              <span className="text-ui text-[color:var(--color-faint)]">
                 {comments.length} 条评论
               </span>
             )}
@@ -720,18 +721,18 @@ function ReviewPanel({
         </div>
 
         {attempts.length === 0 && (
-          <p className="rounded-[8px] bg-[color:var(--color-panel-2)] px-3 py-2 text-[12px] text-[color:var(--color-muted)]">
+          <p className="rounded-[8px] bg-[color:var(--color-panel-2)] px-3 py-2 text-ui text-[color:var(--color-muted)]">
             还没有尝试记录。
           </p>
         )}
-        {loading && <p className="text-[12px] text-[color:var(--color-muted)]">读取 diff…</p>}
+        {loading && <p className="text-ui text-[color:var(--color-muted)]">读取 diff…</p>}
         {error && (
-          <p className="rounded-[8px] bg-rose-500/10 px-3 py-2 text-[12px] text-rose-600 dark:text-rose-300">
+          <p className="rounded-[8px] bg-[color:var(--color-danger-tint)] px-3 py-2 text-ui text-[color:var(--color-danger)]">
             {error}
           </p>
         )}
         {!loading && !error && data && !data.available && attempts.length > 0 && (
-          <p className="rounded-[8px] bg-[color:var(--color-panel-2)] px-3 py-2 text-[12px] leading-5 text-[color:var(--color-muted)]">
+          <p className="rounded-[8px] bg-[color:var(--color-panel-2)] px-3 py-2 text-ui leading-5 text-[color:var(--color-muted)]">
             本轮还没有 diff.patch。执行结束进入复审后，worker 会把改动落盘到这里。
           </p>
         )}
@@ -746,12 +747,12 @@ function ReviewPanel({
           />
         )}
         {data?.truncated && (
-          <p className="text-[12px] text-amber-700 dark:text-amber-300">
+          <p className="text-ui text-[color:var(--color-warning)]">
             diff 超过 512KB，已截断显示。
           </p>
         )}
         {data?.base_commit && (
-          <p className="text-[11px] text-[color:var(--color-faint)]">
+          <p className="text-meta text-[color:var(--color-faint)]">
             base <code className="bl-inline-code">{data.base_commit.slice(0, 8)}</code>
             {data.commit_sha ? (
               <>
@@ -764,15 +765,15 @@ function ReviewPanel({
       </section>
 
       <aside className="space-y-3">
-        <section className="rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-3">
+        <section className="bl-card p-3">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-[13px] font-medium text-[color:var(--color-ink)]">验收标准</h3>
-            <span className="text-[12px] tabular-nums text-[color:var(--color-faint)]">
+            <h3 className="text-title font-medium text-[color:var(--color-ink)]">验收标准</h3>
+            <span className="text-ui tabular-nums text-[color:var(--color-faint)]">
               {checked.size}/{criteria.length} 已核对
             </span>
           </div>
           {criteria.length === 0 ? (
-            <p className="mt-2 text-[12px] text-[color:var(--color-muted)]">没有可解析的验收条目。</p>
+            <p className="mt-2 text-ui text-[color:var(--color-muted)]">没有可解析的验收条目。</p>
           ) : (
             <ul className="mt-2 space-y-2">
               {criteria.map((item, index) => {
@@ -780,7 +781,7 @@ function ReviewPanel({
                 return (
                   <li key={`${index}-${item}`}>
                     <div className="flex items-start gap-2">
-                      <label className="flex min-w-0 flex-1 items-start gap-2 text-[12px] leading-5 text-[color:var(--color-muted)]">
+                      <label className="flex min-w-0 flex-1 items-start gap-2 text-ui leading-5 text-[color:var(--color-muted)]">
                         <input
                           type="checkbox"
                           checked={checked.has(index)}
@@ -798,34 +799,34 @@ function ReviewPanel({
               })}
             </ul>
           )}
-          <p className="mt-2 text-[11px] text-[color:var(--color-faint)]">
+          <p className="mt-2 text-meta text-[color:var(--color-faint)]">
             证据为命令自动匹配，仅供参考；勾选仅本地核对，不写回任务。
           </p>
         </section>
 
-        <section className="space-y-2 rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-3">
+        <section className="space-y-2 bl-card p-3">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-[13px] font-medium text-[color:var(--color-ink)]">执行证据</h3>
-            <span className="text-[12px] tabular-nums text-[color:var(--color-faint)]">
+            <h3 className="text-title font-medium text-[color:var(--color-ink)]">执行证据</h3>
+            <span className="text-ui tabular-nums text-[color:var(--color-faint)]">
               {report.data?.evidence.length ?? 0} 条
             </span>
           </div>
-          {report.loading && <p className="text-[12px] text-[color:var(--color-muted)]">读取报告…</p>}
+          {report.loading && <p className="text-ui text-[color:var(--color-muted)]">读取报告…</p>}
           {report.error && (
-            <p className="text-[12px] text-rose-600 dark:text-rose-300">{report.error}</p>
+            <p className="text-ui text-[color:var(--color-danger)]">{report.error}</p>
           )}
           {!report.loading && !report.error && report.data && !report.data.available && (
-            <p className="text-[12px] leading-5 text-[color:var(--color-muted)]">
+            <p className="text-ui leading-5 text-[color:var(--color-muted)]">
               {reportUnavailableText(report.data.error)}
             </p>
           )}
           {report.data?.available && (
             <>
               {report.data.summary && (
-                <p className="text-[12px] leading-5 text-[color:var(--color-muted)]">{report.data.summary}</p>
+                <p className="text-ui leading-5 text-[color:var(--color-muted)]">{report.data.summary}</p>
               )}
               {report.data.evidence.length === 0 ? (
-                <p className="text-[12px] text-[color:var(--color-muted)]">报告里没有 evidence。</p>
+                <p className="text-ui text-[color:var(--color-muted)]">报告里没有 evidence。</p>
               ) : (
                 report.data.evidence.map((item, index) => {
                   const exitCode = inferredExitCode(item);
@@ -835,7 +836,7 @@ function ReviewPanel({
                       className="rounded-[6px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-2"
                     >
                       <div className="flex items-start gap-2">
-                        <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-[11px] text-[color:var(--color-ink)]">
+                        <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-meta text-[color:var(--color-ink)]">
                           {item.command || "文本证据"}
                         </code>
                         <Badge tone={exitCode === 0 ? "green" : exitCode === null ? "neutral" : "red"}>
@@ -847,7 +848,7 @@ function ReviewPanel({
                         </Badge>
                       </div>
                       {item.output_digest && (
-                        <p className="mt-1 line-clamp-3 break-words text-[11px] leading-4 text-[color:var(--color-muted)]">
+                        <p className="mt-1 line-clamp-3 break-words text-meta leading-4 text-[color:var(--color-muted)]">
                           {item.output_digest}
                         </p>
                       )}
@@ -858,7 +859,7 @@ function ReviewPanel({
               {!report.data.evidence.some(
                 (item) => Boolean(`${item.command} ${item.output_digest}`.trim()) && inferredExitCode(item) !== null,
               ) && (
-                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                <p className="text-meta text-[color:var(--color-warning)]">
                   没有可复核证据（缺命令或退出码）。
                 </p>
               )}
@@ -867,8 +868,8 @@ function ReviewPanel({
         </section>
 
         {selected && (
-          <section className="space-y-2 rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] p-3">
-            <h3 className="text-[13px] font-medium text-[color:var(--color-ink)]">
+          <section className="space-y-2 bl-card p-3">
+            <h3 className="text-title font-medium text-[color:var(--color-ink)]">
               第 {selected.attempt_no} 次复审
             </h3>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -880,19 +881,19 @@ function ReviewPanel({
               {selected.review_mode === "static" && <Badge tone="violet">静态闸门</Badge>}
             </div>
             {selected.report_summary && (
-              <p className="text-[12px] leading-5 text-[color:var(--color-muted)]">
+              <p className="text-ui leading-5 text-[color:var(--color-muted)]">
                 {selected.report_summary}
               </p>
             )}
             {selected.review_reason && (
-              <p className="border-l-2 border-[color:var(--color-edge)] pl-2 text-[12px] leading-5 text-[color:var(--color-muted)]">
+              <p className="border-l-2 border-[color:var(--color-edge)] pl-2 text-ui leading-5 text-[color:var(--color-muted)]">
                 {selected.review_reason}
               </p>
             )}
           </section>
         )}
 
-        <p className="text-[11px] leading-5 text-[color:var(--color-faint)]">
+        <p className="text-meta leading-5 text-[color:var(--color-faint)]">
           通过 / 打回 / 重试在右侧「动作」栏完成；打回时会自动带入行内评论。
         </p>
       </aside>
@@ -931,6 +932,7 @@ export function TaskDetail({
     return Math.min(760, Math.max(560, Math.round(window.innerWidth * 0.52)));
   });
   const [resizing, setResizing] = useState(false);
+  const reduce = useReducedMotion();
   const compact = panelWidth < 900;
 
   useEffect(() => {
@@ -995,7 +997,7 @@ export function TaskDetail({
 
   if (!project || !taskId) {
     return (
-      <div className="flex h-full flex-1 items-center justify-center text-[13px] text-[color:var(--color-muted)]">
+      <div className="flex h-full flex-1 items-center justify-center text-title text-[color:var(--color-muted)]">
         从看板选一张卡
       </div>
     );
@@ -1003,9 +1005,12 @@ export function TaskDetail({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-40">
-      <div
+      <motion.div
         style={{ "--detail-width": `${panelWidth}px` } as CSSProperties}
-        className="pointer-events-auto absolute inset-0 flex min-h-0 flex-col overflow-y-auto border-[color:var(--color-edge)] bg-[color:var(--color-surface)] shadow-[0_0_32px_rgba(20,20,19,0.18)] lg:bottom-0 lg:left-auto lg:right-0 lg:top-10 lg:w-[var(--detail-width)] lg:border-l"
+        initial={reduce ? false : { opacity: 0, x: 32 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        className="pointer-events-auto absolute inset-0 flex min-h-0 flex-col overflow-y-auto border-[color:var(--color-edge)] bg-[color:var(--color-surface)] shadow-popover lg:bottom-0 lg:left-auto lg:right-0 lg:top-10 lg:w-[var(--detail-width)] lg:border-l"
       >
         <div
           role="separator"
@@ -1021,7 +1026,7 @@ export function TaskDetail({
           <div className={`flex min-w-0 flex-col ${compact ? "" : "lg:flex-1 lg:overflow-y-auto"}`}>
         <div className="border-b border-[color:var(--color-edge)] px-5 py-3">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-[color:var(--color-muted)]">
+            <div className="flex min-w-0 items-center gap-1.5 text-ui text-[color:var(--color-muted)]">
               <span className="truncate">{project.name}</span>
               <span className="text-[color:var(--color-faint)]">/</span>
               <code className="shrink-0 text-[color:var(--color-muted)]">{taskId.slice(0, 10)}</code>
@@ -1034,12 +1039,12 @@ export function TaskDetail({
             </div>
           </div>
 
-          <h1 className="mt-2 text-[24px] leading-8 font-semibold text-[color:var(--color-ink)]">
+          <h1 className="mt-2 text-heading leading-8 font-semibold text-[color:var(--color-ink)]">
             {task ? task.title : "读取中…"}
           </h1>
 
           {task && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px]">
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-ui">
               {meta && <Badge tone={meta.tone}>{meta.label}</Badge>}
               <Badge tone="neutral">
                 尝试 {task.attempt_count}/{task.max_attempts}
@@ -1052,13 +1057,13 @@ export function TaskDetail({
           {/* 流水线：这张卡从排队到提交走到哪一步 */}
           {task && (
             <div
-              className="mt-3 rounded-[12px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-4 pt-3 pb-2.5"
+              className="bl-card mt-3 px-4 pt-3 pb-2.5"
               data-testid="task-pipeline"
             >
               <PipelineFlow pipeline={pipeline} />
               {(focusStage || finishedAll) && (
                 <p
-                  className="mt-1.5 truncate border-t border-[color:var(--color-edge)]/60 pt-1.5 text-[12px] text-[color:var(--color-muted)]"
+                  className="mt-1.5 truncate border-t border-[color:var(--color-edge)]/60 pt-1.5 text-ui text-[color:var(--color-muted)]"
                   data-testid="pipeline-headline"
                   title={headline}
                 >
@@ -1066,7 +1071,7 @@ export function TaskDetail({
                   {focusStage && (
                     <span className="ml-1.5 font-medium text-[color:var(--color-ink)]">{focusStage.label}</span>
                   )}
-                  {headline && <span className="ml-1.5">{headline}</span>}
+                  {headline && <span className={`ml-1.5 ${currentStage ? "bl-caret" : ""}`}>{headline}</span>}
                 </p>
               )}
             </div>
@@ -1074,9 +1079,9 @@ export function TaskDetail({
         </div>
 
         <div className="flex-1 space-y-4 px-5 py-4">
-          {loading && <p className="text-[12px] text-[color:var(--color-muted)]">读取中…</p>}
+          {loading && <p className="text-ui text-[color:var(--color-muted)]">读取中…</p>}
           {error && (
-            <p className="rounded-[8px] bg-rose-500/10 px-3 py-2 text-[12px] text-rose-600 dark:text-rose-300">
+            <p className="rounded-[8px] bg-[color:var(--color-danger-tint)] px-3 py-2 text-ui text-[color:var(--color-danger)]">
               {error}
             </p>
           )}
@@ -1085,8 +1090,8 @@ export function TaskDetail({
             <>
               {task.description && (
                 <section>
-                  <h3 className="mb-1 text-[12px] font-medium text-[color:var(--color-muted)]">描述</h3>
-                  <p className="whitespace-pre-wrap text-[14px] leading-6 text-[color:var(--color-ink)]">
+                  <h3 className="mb-1 text-ui font-medium text-[color:var(--color-muted)]">描述</h3>
+                  <p className="whitespace-pre-wrap text-body leading-6 text-[color:var(--color-ink)]">
                     {task.description}
                   </p>
                 </section>
@@ -1094,8 +1099,8 @@ export function TaskDetail({
 
               {task.acceptance && (
                 <section>
-                  <h3 className="mb-1 text-[12px] font-medium text-[color:var(--color-muted)]">验收标准</h3>
-                  <pre className="overflow-x-auto rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-2.5 text-[12px] leading-5 whitespace-pre-wrap text-[color:var(--color-ink)]">
+                  <h3 className="mb-1 text-ui font-medium text-[color:var(--color-muted)]">验收标准</h3>
+                  <pre className="overflow-x-auto rounded-[8px] border border-[color:var(--color-edge)] bg-[color:var(--color-panel-2)] p-2.5 text-ui leading-5 whitespace-pre-wrap text-[color:var(--color-ink)]">
                     {task.acceptance}
                   </pre>
                 </section>
@@ -1104,7 +1109,7 @@ export function TaskDetail({
               {task.block_reason && (
                 <p
                   title={task.block_reason}
-                  className="rounded-[8px] bg-amber-500/12 px-3 py-2 text-[12px] text-amber-700 dark:text-amber-300"
+                  className="rounded-[8px] bg-[color:var(--color-warning-tint)] px-3 py-2 text-ui text-[color:var(--color-warning)]"
                 >
                   {formatBlockReason(task.block_reason)}
                 </p>
@@ -1126,7 +1131,7 @@ export function TaskDetail({
                       type="button"
                       onClick={() => setTab(key)}
                       className={[
-                        "-mb-px border-b-2 px-3 py-2 text-[14px] font-medium transition-colors",
+                        "-mb-px border-b-2 px-3 py-2 text-body font-medium transition-colors",
                         active
                           ? "border-[color:var(--color-accent)] text-[color:var(--color-ink)]"
                           : "border-transparent text-[color:var(--color-muted)] hover:text-[color:var(--color-ink)]",
@@ -1146,17 +1151,17 @@ export function TaskDetail({
                   )}
 
                   <section>
-                    <h3 className="mb-1 text-[12px] font-medium text-[color:var(--color-muted)]">状态变化</h3>
+                    <h3 className="mb-1 text-ui font-medium text-[color:var(--color-muted)]">状态变化</h3>
                     {eventsLoading && (
-                      <p className="text-[12px] text-[color:var(--color-muted)]">读取动态…</p>
+                      <p className="text-ui text-[color:var(--color-muted)]">读取动态…</p>
                     )}
                     {eventsError && (
-                      <p className="rounded-[8px] bg-rose-500/10 px-3 py-2 text-[12px] text-rose-600 dark:text-rose-300">
+                      <p className="rounded-[8px] bg-[color:var(--color-danger-tint)] px-3 py-2 text-ui text-[color:var(--color-danger)]">
                         {eventsError}
                       </p>
                     )}
                     {!eventsLoading && !eventsError && events.length === 0 && (
-                      <p className="text-[12px] text-[color:var(--color-muted)]">还没有动态</p>
+                      <p className="text-ui text-[color:var(--color-muted)]">还没有动态</p>
                     )}
                     {events.length > 0 && (
                       <ul>
@@ -1182,7 +1187,7 @@ export function TaskDetail({
               {tab === "attempts" && (
                 <section>
                   {attempts.length === 0 ? (
-                    <p className="text-[12px] text-[color:var(--color-muted)]">还没有尝试</p>
+                    <p className="text-ui text-[color:var(--color-muted)]">还没有尝试</p>
                   ) : (
                     <ul className="space-y-2">
                       {attempts.map((attempt) => (
@@ -1201,31 +1206,31 @@ export function TaskDetail({
       {task && (
         <aside className={`flex w-full shrink-0 flex-col gap-4 border-t border-[color:var(--color-edge)] bg-[color:var(--color-panel)] px-4 py-4 ${compact ? "" : "lg:w-[300px] lg:overflow-y-auto lg:border-l lg:border-t-0"}`}>
           <section className="space-y-2">
-            <h3 className="text-[16px] font-semibold text-[color:var(--color-ink)]">属性</h3>
-            <div className="flex items-center justify-between text-[12px]">
+            <h3 className="text-title font-semibold text-[color:var(--color-ink)]">属性</h3>
+            <div className="flex items-center justify-between text-ui">
               <span className="text-[color:var(--color-muted)]">状态</span>
               {meta && <Badge tone={meta.tone}>{meta.label}</Badge>}
             </div>
-            <div className="flex items-center justify-between text-[12px]">
+            <div className="flex items-center justify-between text-ui">
               <span className="text-[color:var(--color-muted)]">处理人</span>
               <span className="text-[color:var(--color-ink)]">本机 worker</span>
             </div>
-            <div className="flex items-center justify-between text-[12px]">
+            <div className="flex items-center justify-between text-ui">
               <span className="text-[color:var(--color-muted)]">优先级</span>
               <span className="text-[color:var(--color-ink)]">{task.priority ?? "—"}</span>
             </div>
           </section>
 
           <section>
-            <h3 className="mb-1.5 text-[12px] font-medium text-[color:var(--color-muted)]">依赖</h3>
+            <h3 className="mb-1.5 text-ui font-medium text-[color:var(--color-muted)]">依赖</h3>
             {dependencies.length === 0 ? (
-              <p className="text-[12px] text-[color:var(--color-faint)]">无</p>
+              <p className="text-ui text-[color:var(--color-faint)]">无</p>
             ) : (
               <div className="flex flex-wrap gap-1.5">
                 {dependencies.map((id) => (
                   <code
                     key={id}
-                    className="rounded-[4px] bg-[color:var(--color-hover)] px-1.5 py-0.5 text-[12px]"
+                    className="rounded-[4px] bg-[color:var(--color-hover)] px-1.5 py-0.5 text-ui"
                   >
                     {id.slice(0, 10)}
                   </code>
@@ -1235,14 +1240,14 @@ export function TaskDetail({
           </section>
 
           {task.commit_sha && (
-            <section className="flex items-center justify-between text-[12px]">
+            <section className="flex items-center justify-between text-ui">
               <span className="text-[color:var(--color-muted)]">提交</span>
               <code className="text-[color:var(--color-ink)]">{task.commit_sha.slice(0, 12)}</code>
             </section>
           )}
 
           <section>
-            <h3 className="mb-1.5 text-[12px] font-medium text-[color:var(--color-muted)]">动作</h3>
+            <h3 className="mb-1.5 text-ui font-medium text-[color:var(--color-muted)]">动作</h3>
             <ActionBar
               project={project}
               task={task}
@@ -1253,7 +1258,7 @@ export function TaskDetail({
         </aside>
       )}
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }
