@@ -57,6 +57,7 @@ describe("TopBar", () => {
       ["看板", "board"],
       ["收件箱", "inbox"],
       ["统计", "stats"],
+      ["地图", "map"],
       ["仓库", "repos"],
       ["MCP", "mcp"],
       ["设置", "settings"],

@@ -7,6 +7,16 @@ import type { ProjectEntry } from "../lib/api";
 import { Button } from "./ui/button";
 import { CopyButton } from "./ui/copy-button";
 import { Markdown } from "./Markdown";
+import {
+  loadStoredChat,
+  saveStoredChat,
+  type ChatMessage,
+  type DispatchCard,
+  type QueuedTurn,
+  type ToolCard,
+  type ToolStatus,
+  type UploadedAttachment,
+} from "./chatStorage";
 
 /**
  * 对话页：把 `POST /api/chat` 的 SSE 事件流渲染成"消息气泡 + 工具卡片"。
@@ -19,65 +29,10 @@ import { Markdown } from "./Markdown";
  * 用 fetch + ReadableStream 读 SSE（EventSource 只能 GET，这里要 POST 带消息体）。
  */
 
-type ToolStatus = "running" | "completed" | "error" | "cancelled" | "interrupted";
-
-interface ToolCard {
-  callId: string;
-  tool: string;
-  input: unknown;
-  status: ToolStatus;
-  result?: string;
-}
-
-interface DispatchCard {
-  id: string;
-  title: string;
-  status: string;
-  priority?: number;
-  blocked_by?: string[];
-}
-
-interface ChatMessage {
-  id: string;
-  role: "user" | "assistant";
-  text: string;
-  tools: ToolCard[];
-  cards?: DispatchCard[];
-  error?: string;
-  cancelled?: boolean;
-  interrupted?: boolean;
-  done: boolean;
-  attachments?: string[]; // 用户消息附带的文件名（仅展示）
-  attachmentPaths?: string[]; // 用户消息附件的绝对路径，重试时复用
-  queued?: boolean; // 用户消息已入队、等待当前回答完成
-  at?: number; // 本轮开始时间戳，给等待行的回合时钟用
-  thinking?: string; // dsh 的 thinking 事件（模型的推理草稿），与正文分开折叠展示
-  mode?: "chat" | "dispatch"; // 产生这条回复时的模式，重试沿用它
-  model?: string; // 产生这条回复时的模型，重试沿用它
-  permission?: string; // 产生这条回复时的权限模式，重试沿用它
-}
-
-/** 一轮待发送的消息：发送时就冻结当时的模式/模型/权限/附件，避免被后续切换污染。 */
-interface QueuedTurn {
-  turnId: string;
-  userMessageId: string;
-  text: string;
-  mode: "chat" | "dispatch";
-  model: string;
-  permission: string;
-  attachments: string[];
-  attachmentNames: string[];
-}
-
 interface ChatOptions {
   models: { id: string; label: string; default: boolean }[];
   permission_modes: string[];
   default_permission_mode: string;
-}
-
-interface UploadedAttachment {
-  path: string; // 服务端绝对路径
-  name: string;
 }
 
 const PERMISSION_LABEL: Record<string, string> = {
@@ -147,22 +102,7 @@ function nextId() {
   return `m${Date.now()}-${seq}`;
 }
 
-const CHAT_STORAGE_PREFIX = "bitlink.chat.v1:";
 const TURN_STORAGE_PREFIX = "bitlink.turn.v1:";
-const MAX_STORED_MESSAGES = 100;
-const MAX_STORED_RESULT_CHARS = 4000;
-
-interface StoredChat {
-  messages: ChatMessage[];
-  draft: string;
-  attachments: UploadedAttachment[];
-  queue: QueuedTurn[];
-}
-
-function chatStorageKey(project: ProjectEntry | null, conversationId = "") {
-  if (!project) return "";
-  return `${CHAT_STORAGE_PREFIX}${project.data_dir}${conversationId ? `:${conversationId}` : ""}`;
-}
 
 function turnStorageKey(project: ProjectEntry | null, conversationId = "") {
   if (!project) return "";
@@ -202,72 +142,6 @@ function forgetActiveTurn(project: ProjectEntry | null, turnId?: string, convers
   }
 }
 
-/** 历史记录只用于恢复显示，单个工具输出不无限占配额。 */
-function compactForStorage(messages: ChatMessage[]): ChatMessage[] {
-  return messages.slice(-MAX_STORED_MESSAGES).map((msg) => ({
-    ...msg,
-    tools: msg.tools.map((tool) => (
-      tool.result && tool.result.length > MAX_STORED_RESULT_CHARS
-        ? { ...tool, result: `${tool.result.slice(0, MAX_STORED_RESULT_CHARS)}\n…（历史记录已截断）` }
-        : tool
-    )),
-  }));
-}
-
-/** 本地记录只用于恢复显示；刷新前未完成的流必须标成中断，不能伪装成功或已停止。 */
-function loadStoredChat(project: ProjectEntry | null, conversationId = ""): StoredChat {
-  const empty: StoredChat = { messages: [], draft: "", attachments: [], queue: [] };
-  const key = chatStorageKey(project, conversationId);
-  if (!key) return empty;
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return empty;
-    const parsed = JSON.parse(raw) as Partial<StoredChat>;
-    const messages = (Array.isArray(parsed.messages) ? parsed.messages : [])
-      .filter((msg): msg is ChatMessage => Boolean(
-        msg && (msg.role === "user" || msg.role === "assistant")
-        && typeof msg.id === "string" && typeof msg.text === "string" && Array.isArray(msg.tools),
-      ))
-      .slice(-MAX_STORED_MESSAGES)
-      .map((msg) => {
-        const interrupted = msg.role === "assistant" && (!msg.done || msg.interrupted === true);
-        return {
-          ...msg,
-          done: msg.role === "user" ? true : msg.done || interrupted,
-          interrupted,
-          tools: msg.tools.map((tool) =>
-            interrupted && tool.status === "running" ? { ...tool, status: "interrupted" as ToolStatus } : tool,
-          ),
-        };
-      });
-    const attachments = (Array.isArray(parsed.attachments) ? parsed.attachments : [])
-      .filter((att): att is UploadedAttachment => Boolean(
-        att && typeof att.path === "string" && typeof att.name === "string",
-      ));
-    const messageIds = new Set(messages.map((msg) => msg.id));
-    const queue = (Array.isArray(parsed.queue) ? parsed.queue : [])
-      .filter((item): item is QueuedTurn => Boolean(
-        item && typeof item.turnId === "string" && typeof item.userMessageId === "string"
-        && typeof item.text === "string" && Array.isArray(item.attachments)
-        && Array.isArray(item.attachmentNames) && messageIds.has(item.userMessageId),
-      ))
-      .map((item) => ({
-        ...item,
-        mode: item.mode === "dispatch" ? "dispatch" as const : "chat" as const,
-        model: typeof item.model === "string" ? item.model : "",
-        permission: typeof item.permission === "string" ? item.permission : "workspace-write",
-      }));
-    return {
-      messages,
-      draft: typeof parsed.draft === "string" ? parsed.draft : "",
-      attachments,
-      queue,
-    };
-  } catch {
-    return empty;
-  }
-}
-
 export function Chat({
   project,
   conversationId = "",
@@ -286,6 +160,10 @@ export function Chat({
   // 一个组件实例对应一个指挥会话：App/ChatWorkspace 以 (项目, 会话) 作为 key。
   const [initial] = useState(() => loadStoredChat(project, conversationId));
   const [messages, setMessages] = useState<ChatMessage[]>(initial.messages);
+  // 分支会话的上下文摘要只在首轮注入一次；ref 保证连点发送也不会重复带上。
+  const seedRef = useRef(initial.contextSeed ?? "");
+  const [contextSeed, setContextSeed] = useState(seedRef.current);
+  const updatedTimerRef = useRef<number | null>(null);
   const [draft, setDraft] = useState(
     () =>
       initial.draft ||
@@ -361,20 +239,35 @@ export function Chat({
   }, [project?.data_dir, conversationId, cwd]);
 
   useEffect(() => {
-    const key = chatStorageKey(project, conversationId);
-    if (!key) return;
-    try {
-      window.localStorage.setItem(key, JSON.stringify({
-        version: 1,
-        messages: compactForStorage(messages),
-        draft,
-        attachments,
-        queue,
-      }));
-    } catch {
-      // 隐私模式或配额不足时仍允许对话，只是不承诺刷新后恢复。
+    saveStoredChat(project, conversationId, { messages, draft, attachments, queue, contextSeed });
+    // 同标签页不会触发 storage 事件；用节流自定义事件通知会话地图刷新。
+    if (updatedTimerRef.current == null) {
+      updatedTimerRef.current = window.setTimeout(() => {
+        updatedTimerRef.current = null;
+        try {
+          window.dispatchEvent(new CustomEvent("bitlink:chat-updated", {
+            detail: { dataDir: project?.data_dir, conversationId },
+          }));
+        } catch {
+          /* 没有监听者时忽略 */
+        }
+      }, 120);
     }
-  }, [project, conversationId, messages, draft, attachments, queue, busy]);
+  }, [project, conversationId, messages, draft, attachments, queue, contextSeed, busy]);
+
+  // 会话地图的「引用追问」把完整草稿写进 localStorage 后派发此事件；
+  // 已挂载的 Chat 直接整值覆盖，不追加，天然幂等。
+  useEffect(() => {
+    const onDraft = (event: Event) => {
+      const detail = (event as CustomEvent<{ dataDir?: string; conversationId?: string; draft?: string }>).detail;
+      if (!project || !detail) return;
+      if (detail.dataDir !== project.data_dir) return;
+      if ((detail.conversationId ?? "") !== conversationId) return;
+      if (typeof detail.draft === "string") setDraft(detail.draft);
+    };
+    window.addEventListener("bitlink:chat-draft", onDraft);
+    return () => window.removeEventListener("bitlink:chat-draft", onDraft);
+  }, [project?.data_dir, conversationId]);
 
   useEffect(() => {
     const onPageHide = () => {
@@ -520,7 +413,7 @@ export function Chat({
         body: JSON.stringify({
           project: project.data_dir,
           turn_id: item.turnId,
-          text: item.text,
+          text: item.context ? `${item.context}\n\n${item.text}` : item.text,
           mode: item.mode,
           model: item.model || undefined,
           permission_mode: item.permission || undefined,
@@ -609,6 +502,11 @@ export function Chat({
     const userMessageId = nextId();
     const sentAttachments = attachments.map((a) => a.path);
     const sentNames = attachments.map((a) => a.name);
+    const seed = seedRef.current.trim();
+    if (seed) {
+      seedRef.current = "";
+      setContextSeed("");
+    }
     const item: QueuedTurn = {
       turnId: nextId(),
       userMessageId,
@@ -618,6 +516,7 @@ export function Chat({
       permission,
       attachments: sentAttachments,
       attachmentNames: sentNames,
+      context: seed || undefined,
     };
     const shouldQueue = busyRef.current || queueRef.current.length > 0;
     setMessages((prev) => [
@@ -631,6 +530,7 @@ export function Chat({
         attachments: sentNames,
         attachmentPaths: sentAttachments,
         queued: shouldQueue,
+        context: seed || undefined,
       },
     ]);
     setAttachments([]);
@@ -654,6 +554,7 @@ export function Chat({
       permission: failed.permission ?? permission,
       attachments: user.attachmentPaths ?? [],
       attachmentNames: user.attachments ?? [],
+      context: user.context,
     };
     setNotice("");
     setMessages((prev) => prev.filter((msg) => msg.id !== failed.id));
@@ -806,6 +707,12 @@ export function Chat({
   // composer 在空态与对话态各挂一次位置，内容只写一份
   const composer = (
     <div className="mx-auto w-full max-w-[760px]">
+      {contextSeed && (
+        <div className="mb-2 flex items-start gap-1.5 rounded-[10px] border border-[color:var(--color-edge)] bg-[color:var(--color-accent-tint)] px-3 py-2 text-meta leading-5 text-[color:var(--color-accent-deep)]">
+          <span className="mt-[4px] size-1.5 shrink-0 rounded-full bg-[color:var(--color-accent)]" />
+          <span>本会话由历史分支创建；首条消息会附带分支点前的对话摘要，之后不再重复携带。</span>
+        </div>
+      )}
       {notice && (
         <div className="px-1 pb-2 text-meta text-[color:var(--color-danger)]">{notice}</div>
       )}
@@ -1140,6 +1047,12 @@ const MessageRow = memo(function MessageRow({
         <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-[18px] bg-[color:var(--color-bubble)] px-4 py-2.5 text-body leading-relaxed text-[color:var(--color-ink)]">
           {msg.text}
         </div>
+        {msg.context && (
+          <div className="flex items-center gap-1 text-meta text-[color:var(--color-accent-deep)]">
+            <span className="size-1.5 rounded-full bg-[color:var(--color-accent)]" />
+            含分支摘要
+          </div>
+        )}
         {msg.queued && (
           <div className="flex items-center gap-1 text-meta text-[color:var(--color-faint)]">
             <span className="size-1.5 rounded-full bg-[color:var(--color-faint)]" />

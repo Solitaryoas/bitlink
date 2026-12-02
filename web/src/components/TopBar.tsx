@@ -12,7 +12,7 @@ import { Button } from "./ui/button";
  * 看板即对话模块的工作区视图，会话明细已并入统计；
  * 右侧保留仓库、MCP、设置等跨视图入口与左右侧栏开关。
  */
-export type NavView = "board" | "inbox" | "stats" | "settings" | "repos" | "mcp";
+export type NavView = "board" | "inbox" | "stats" | "map" | "settings" | "repos" | "mcp";
 export interface TopBarProps {
   view: NavView;
   project: ProjectEntry | null;
@@ -75,6 +75,18 @@ const MAIN_NAV: Entry[] = [
         <rect x="6" y="11" width="3" height="7" rx="1" />
         <rect x="11" y="6" width="3" height="12" rx="1" />
         <rect x="16" y="8" width="3" height="10" rx="1" />
+      </svg>
+    ),
+  },
+  {
+    view: "map",
+    label: "地图",
+    icon: (
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <circle cx="6" cy="6" r="2.4" />
+        <circle cx="18" cy="6" r="2.4" />
+        <circle cx="12" cy="18" r="2.4" />
+        <path d="M8.1 7.5 10.4 15.8M15.9 7.5 13.6 15.8" />
       </svg>
     ),
   },

@@ -592,6 +592,17 @@ input:focus-visible,
   box-shadow: var(--bl-shadow-composer-focus);
 }
 
+/* 会话地图：世界层里的点阵背景，随平移缩放一起变化 */
+.bl-map-canvas {
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--bl-text-3) 30%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 24px 24px;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bl-pulse,
   .bl-dot-running,

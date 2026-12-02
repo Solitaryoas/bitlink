@@ -8,6 +8,8 @@ export interface ConversationMeta {
   pinned?: boolean;
   /** 归档：从常规列表收起，仍可打开、重命名或移出归档。 */
   archived?: boolean;
+  /** 分支来源：父会话 + 父会话中的轮次节点 id（user 消息锚点）。 */
+  branchFrom?: { conversationId: string; turnId: string; at: number };
 }
 
 const CONVS_PREFIX = "bitlink.convs.v1:";

@@ -183,6 +183,14 @@ describe("App 工作区状态", () => {
     expect(window.location.search).toContain("view=repos");
   });
 
+  it("顶栏地图入口进入会话地图，隐藏右侧面板并持久化 view", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "地图" }));
+    expect(screen.getByTestId("session-map")).toBeTruthy();
+    expect(window.location.search).toContain("view=map");
+    expect(screen.queryByTestId("right-sidebar")).toBeNull();
+  });
+
   it("顶栏可以收起左侧栏并记住选择", () => {
     render(<App />);
     expect(screen.getByText("BitLink")).toBeTruthy();

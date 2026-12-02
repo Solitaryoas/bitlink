@@ -4,7 +4,8 @@ import { useBoard, useSessions, type ConnectionState, type ProjectEntry, type St
 import { Chat } from "./components/Chat";
 import { ChatWorkspace } from "./components/ChatWorkspace";
 import { WorkspaceBoard } from "./components/WorkspaceBoard";
-import { loadConversations } from "./components/conversations";
+import { loadConversations, saveConversations } from "./components/conversations";
+import { SessionMap } from "./components/map/SessionMap";
 import { McpPage } from "./components/McpPage";
 import { ReposPage } from "./components/ReposPage";
 import {
@@ -33,7 +34,7 @@ import {
 const STORAGE_KEY = "bitlink.project";
 const VIEW_STORAGE_KEY = "bitlink.view";
 const LEFT_STORAGE_KEY = "bitlink.sidebar.left";
-const VALID_VIEWS: NavView[] = ["board", "inbox", "stats", "settings", "repos", "mcp"];
+const VALID_VIEWS: NavView[] = ["board", "inbox", "stats", "map", "settings", "repos", "mcp"];
 
 type ChatTarget =
   | { kind: "project"; projectPath: string }
@@ -425,6 +426,23 @@ export default function App() {
     setChatTarget({ kind: "project", projectPath });
   };
 
+  /** 会话地图点「打开对话」：只打开调度会话面板，不切走当前视图。 */
+  const openConversationPanel = (projectPath: string, conversationId: string) => {
+    const target = projects.find((item) => item.path === projectPath);
+    if (target) {
+      setActivePath(projectPath);
+      const { list } = loadConversations(target);
+      if (list.some((item) => item.id === conversationId)) {
+        saveConversations(target, list, conversationId);
+        window.dispatchEvent(new Event("bitlink:conversations"));
+      }
+    }
+    setSelectedTaskId(null);
+    setMobileSidebarOpen(false);
+    setRightDrawerOpen(false);
+    setChatTarget({ kind: "project", projectPath });
+  };
+
   /** 会话页点执行会话：切到所属项目并打开任务详情。 */
   const openSessionTask = (projectPath: string, taskId: string) => {
     if (projects.some((item) => item.path === projectPath)) setActivePath(projectPath);
@@ -592,7 +610,7 @@ export default function App() {
         rightOpen={rightOpen}
         onToggleRight={() => setRightOpen((open) => !open)}
         onOpenRightDrawer={() => setRightDrawerOpen(true)}
-        showRightToggle
+        showRightToggle={view !== "map"}
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -661,6 +679,16 @@ export default function App() {
                   />
                 </div>
               ))}
+            {view === "map" && (showPlaceholder
+              ? <WorkspacePlaceholder state={state} onRetry={reconnect} />
+              : (
+                <SessionMap
+                  project={project}
+                  onOpenConversation={openConversationPanel}
+                  onToast={showToast}
+                />
+              ))}
+
             {view === "settings" && (showPlaceholder
               ? <WorkspacePlaceholder state={state} onRetry={reconnect} />
               : <SettingsPage project={project} />)}
@@ -672,7 +700,7 @@ export default function App() {
           </div>
 
           {/* 右侧上下文面板在所有页面常驻：宽度、开关与选中 tab 都持久化。 */}
-          {!showPlaceholder && rightOpen && (
+          {!showPlaceholder && rightOpen && view !== "map" && (
             <aside className="hidden shrink-0 lg:flex" style={{ width: rightWidth }}>
               <RightSidebar
                 project={project}
@@ -687,7 +715,7 @@ export default function App() {
       </div>
 
       {/* 窄屏右侧面板抽屉：桌面常驻，lg 以下由顶栏按钮按需打开。 */}
-      {project && rightDrawerOpen && (
+      {project && rightDrawerOpen && view !== "map" && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <button
             type="button"
