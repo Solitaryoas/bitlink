@@ -93,6 +93,12 @@ def _todo_payload(todo):
     return payload
 
 
+def _is_git_dir(path):
+    """目录本身是否是 git 仓库（worktree 的 .git 是文件，不是目录）。"""
+    marker = os.path.join(path, ".git")
+    return os.path.isdir(marker) or os.path.isfile(marker)
+
+
 def _is_loopback(address):
     """回环地址判定：只有同机客户端才允许不带 token 写。"""
     if not address:
@@ -204,6 +210,8 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 )
             if path == "/api/board":
                 return self._send(200, self._board_snapshot())
+            if path == "/api/fs":
+                return self._list_dirs()
             if path == "/api/todos":
                 return self._todos()
             if path == "/api/mcp":
@@ -791,6 +799,113 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                         return project
             return None
 
+        def _list_dirs(self):
+            """目录浏览器：只允许本机访问，返回当前目录的直接子目录。"""
+            if not _is_loopback(self.client_address):
+                return self._send(
+                    403, {"error": "fs.forbidden", "detail": "目录浏览只允许本机访问"}
+                )
+            query = parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
+            wanted = (query.get("path") or [""])[0].strip()
+            if not wanted:
+                entries = []
+                if os.name == "nt":
+                    import string
+
+                    for letter in string.ascii_uppercase:
+                        root = "%s:\\" % letter
+                        if os.path.isdir(root):
+                            entries.append({"name": root, "path": root, "is_git": False})
+                else:
+                    entries.append({"name": "/", "path": "/", "is_git": False})
+                return self._send(200, {"path": "", "parent": None, "entries": entries})
+
+            target = os.path.abspath(os.path.expanduser(wanted))
+            if not os.path.isdir(target):
+                return self._send(
+                    400, {"error": "fs.not_directory", "detail": "目录不存在：%s" % target}
+                )
+            entries = []
+            try:
+                names = sorted(os.listdir(target), key=str.lower)
+            except OSError as exc:
+                return self._send(400, {"error": "fs.unreadable", "detail": str(exc)})
+            for name in names:
+                full = os.path.join(target, name)
+                if not os.path.isdir(full):
+                    continue
+                entries.append(
+                    {
+                        "name": name,
+                        "path": full,
+                        "is_git": _is_git_dir(full),
+                    }
+                )
+                if len(entries) >= 500:
+                    break
+            parent = os.path.dirname(target.rstrip("\\/")) or None
+            return self._send(
+                200,
+                {
+                    "path": target,
+                    "parent": parent,
+                    "is_git": _is_git_dir(target),
+                    "entries": entries,
+                },
+            )
+
+        def _create_project(self):
+            """看板里直接添加工作区：校验 git 仓库并写项目元信息，等价 bitlink init。"""
+            allowed, reason = self._write_allowed()
+            if not allowed:
+                return self._send(403, {"error": "write.forbidden", "detail": reason})
+            try:
+                payload = self._read_body()
+            except ValueError as exc:
+                return self._send(400, {"error": str(exc)})
+            wanted = (payload.get("path") or "").strip()
+            if not wanted:
+                return self._send(400, {"error": "path.required", "detail": "缺少仓库路径"})
+            target = os.path.abspath(os.path.expanduser(wanted))
+            if not os.path.isdir(target):
+                return self._send(
+                    400, {"error": "path.invalid", "detail": "目录不存在：%s" % target}
+                )
+            try:
+                project_root = config_module.git_toplevel(target)
+                base_ref = config_module.git_head(project_root)
+            except config_module.ConfigError as exc:
+                return self._send(
+                    400, {"error": "project.not_git", "detail": str(exc)}
+                )
+
+            normalized = os.path.normcase(os.path.realpath(project_root))
+            for project in hub_module.scan_projects():
+                if os.path.normcase(os.path.realpath(project["path"])) == normalized:
+                    return self._send(200, {"project": {**project, "created": False}})
+
+            data_dir = config_module.default_data_dir(project_root)
+            os.makedirs(data_dir, exist_ok=True)
+            repo = db_module.Repository(db_module.connect(data_dir))
+            try:
+                db_module.migrate(repo.conn)
+                repo.set_meta("project_root", project_root)
+                repo.set_meta("base_ref", base_ref)
+            finally:
+                repo.close()
+
+            project = {
+                "path": project_root,
+                "name": os.path.basename(project_root.rstrip("\\/")),
+                "data_dir": data_dir,
+            }
+            try:
+                # 立刻重算快照，浏览器不用等下一次轮询才看到新项目。
+                self._watcher.refresh()
+            except Exception:  # noqa: BLE001 - 刷新失败不影响初始化结果
+                pass
+            return self._send(200, {"project": {**project, "created": True}})
+
         def _stream_events(self):
             """SSE：先推当前快照，之后每次变更推一份新快照。"""
             watcher = self._watcher
@@ -1249,6 +1364,8 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 return self._todo_action(todo_id)
             if path == "/api/todos":
                 return self._create_todo()
+            if path == "/api/projects":
+                return self._create_project()
             if path == "/api/chat":
                 return self._chat()
             if path == "/api/chat/fork":

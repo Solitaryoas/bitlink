@@ -58,6 +58,7 @@ export function Sidebar({
   onOpenWorkspace,
   onOpenTask,
   onAddHint,
+  onAddWorkspace,
   onAddTask,
 }: {
   projects: ProjectEntry[];
@@ -67,6 +68,8 @@ export function Sidebar({
   onOpenWorkspace: (project: ProjectEntry, task: Task) => void;
   onOpenTask: (project: ProjectEntry, taskId: string) => void;
   onAddHint: () => void;
+  /** 有值时顶栏加号直接打开「添加工作区」弹窗，不再只提示命令。 */
+  onAddWorkspace?: () => void;
   onAddTask?: (project: ProjectEntry) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -130,9 +133,9 @@ export function Sidebar({
         <span className="text-lg font-semibold tracking-tight text-[color:var(--color-ink)]">BitLink</span>
         <button
           type="button"
-          onClick={onAddHint}
-          title="新建项目"
-          aria-label="新建项目"
+          onClick={() => (onAddWorkspace ?? onAddHint)()}
+          title="添加工作区"
+          aria-label="添加工作区"
           className="grid size-7 place-items-center rounded-full text-[color:var(--color-muted)] transition-colors hover:bg-[color:var(--color-hover)] hover:text-[color:var(--color-ink)]"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">

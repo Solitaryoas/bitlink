@@ -8,6 +8,7 @@ import { loadConversations, saveConversations } from "./components/conversations
 import { SessionMap } from "./components/map/SessionMap";
 import { McpPage } from "./components/McpPage";
 import { ReposPage } from "./components/ReposPage";
+import { AddWorkspaceDialog, type AddedProject } from "./components/AddWorkspaceDialog";
 import {
   RightSidebar,
   readRightOpen,
@@ -287,6 +288,7 @@ export default function App() {
   const [rightOpen, setRightOpen] = useState(() => readRightOpen());
   const [rightWidth, setRightWidth] = useState(() => readRightWidth());
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
+  const [addWorkspaceOpen, setAddWorkspaceOpen] = useState(false);
   // `?task=` 支持直接打开某张卡：分享一条链接就能让人看到同一次失败
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(
     () => new URLSearchParams(window.location.search).get("task"),
@@ -525,8 +527,18 @@ export default function App() {
   };
 
   const addHint = () => {
-    // 加号是占位：worker 侧没有创建项目 API，不做一个假的新建流程。
+    // 兜底：没有接入弹窗时仍然提示命令行方式。
     showToast("项目由命令行初始化：在目标仓库运行 bitlink init，刷新后即出现在侧栏。");
+  };
+
+  const workspaceAdded = (added: AddedProject) => {
+    showToast(
+      added.created === false
+        ? `工作区 ${added.name} 已在列表中`
+        : `已添加工作区 ${added.name}`,
+    );
+    selectProject(added.path);
+    reconnect();
   };
 
   const openProjectChat = (item: ProjectEntry) => {
@@ -629,6 +641,7 @@ export default function App() {
               onOpenWorkspace={openWorkspaceChat}
               onOpenTask={openWorkspaceTask}
               onAddHint={addHint}
+              onAddWorkspace={() => setAddWorkspaceOpen(true)}
               onAddTask={openProjectChat}
             />
           </div>
@@ -879,10 +892,18 @@ export default function App() {
               onOpenWorkspace={openWorkspaceChat}
               onOpenTask={openWorkspaceTask}
               onAddHint={addHint}
+              onAddWorkspace={() => setAddWorkspaceOpen(true)}
               onAddTask={openProjectChat}
             />
           </div>
         </div>
+      )}
+
+      {addWorkspaceOpen && (
+        <AddWorkspaceDialog
+          onClose={() => setAddWorkspaceOpen(false)}
+          onAdded={workspaceAdded}
+        />
       )}
 
       {toast && (

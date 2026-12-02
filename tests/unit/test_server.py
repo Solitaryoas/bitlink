@@ -67,6 +67,53 @@ class ServerTest(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_list_dirs_and_create_project(self):
+        repo = os.path.join(self.home, "demo-repo")
+        os.makedirs(repo)
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        with open(os.path.join(repo, "README.md"), "w", encoding="utf-8") as handle:
+            handle.write("demo\n")
+        env = {
+            **os.environ,
+            "GIT_AUTHOR_NAME": "test",
+            "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "test",
+            "GIT_COMMITTER_EMAIL": "test@example.com",
+        }
+        subprocess.run(["git", "add", "-A"], cwd=repo, check=True, env=env)
+        subprocess.run(["git", "commit", "-qm", "init"], cwd=repo, check=True, env=env)
+
+        status, payload = self.request("GET", "/api/fs?path=" + quote(self.home))
+        self.assertEqual(status, 200)
+        entry = next((item for item in payload["entries"] if item["name"] == "demo-repo"), None)
+        self.assertIsNotNone(entry)
+        self.assertTrue(entry["is_git"])
+
+        status, payload = self.request("POST", "/api/projects", {"path": repo})
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["project"]["created"])
+        self.assertEqual(
+            os.path.normcase(os.path.realpath(payload["project"]["path"])),
+            os.path.normcase(os.path.realpath(repo)),
+        )
+        self.assertTrue(
+            any(
+                os.path.normcase(os.path.realpath(item["path"]))
+                == os.path.normcase(os.path.realpath(repo))
+                for item in hub.scan_projects()
+            )
+        )
+
+        status, payload = self.request("POST", "/api/projects", {"path": repo})
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["project"]["created"])
+
+        plain = os.path.join(self.home, "plain-dir")
+        os.makedirs(plain)
+        status, payload = self.request("POST", "/api/projects", {"path": plain})
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"], "project.not_git")
+
     def test_say_is_persisted_then_processed(self):
         status, payload = self.request("POST", "/say", {"text": "解释一下项目结构"})
         self.assertEqual(status, 202)
