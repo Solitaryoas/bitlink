@@ -557,6 +557,22 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertEqual(payload["error"], "git.path_forbidden")
 
+    def test_git_events_stream_pushes_version(self):
+        repo, _ = self._running_project()
+        subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+        query = "/api/git/events?project=%s" % quote(repo, safe="")
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.request("GET", query)
+            response = conn.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertIn("text/event-stream", response.getheader("Content-Type") or "")
+            chunk = response.read1(64).decode("utf-8")
+            self.assertIn("event: git", chunk)
+            self.assertIn("version", chunk)
+        finally:
+            conn.close()
+
     def test_unexpected_store_error_returns_500_json(self):
         with mock.patch.object(
             self.store, "list_messages", side_effect=sqlite3.OperationalError("database is locked")

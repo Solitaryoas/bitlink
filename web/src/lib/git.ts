@@ -167,14 +167,21 @@ async function readJson<T>(response: Response): Promise<T> {
   return payload as T;
 }
 
-/** 右栏 Changes / Git 共用的工作区状态；轮询保持改动与分支新鲜。 */
+/** 右栏 Changes / Git 共用的工作区状态。
+ *
+ * 平时不轮询：后端用文件监听（watchdog）盯住工作区与 .git，有变化就通过
+ * `/api/git/events` 推一个版本号，这里收到后重拉一次。EventSource 不可用或
+ * 连接被判死（服务端没有该端点）时退回 intervalMs 轮询。
+ */
 export function useGitStatus(
   project: ProjectEntry | null,
   path: string | null,
   intervalMs = 5000,
+  lite = false,
 ) {
   const [data, setData] = useState<GitStatusPayload | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -185,9 +192,21 @@ export function useGitStatus(
       return;
     }
     let alive = true;
-    let timer: number | undefined;
+    let debounce: number | undefined;
+    let pollTimer: number | undefined;
+    let pollTick: (() => void) | null = null;
+    let source: EventSource | null = null;
+    // 手动刷新时让第一次请求带 refresh=1 绕过服务端缓存，之后照常走缓存。
+    let pendingForce = refreshKey > 0;
+
     const pull = () => {
+      if (!alive) return;
       const params = new URLSearchParams({ project: project.data_dir, path });
+      if (lite) params.set("lite", "1");
+      if (pendingForce) {
+        params.set("refresh", "1");
+        pendingForce = false;
+      }
       setLoading(true);
       fetch(`/api/git?${params.toString()}`)
         .then(readJson<GitStatusPayload>)
@@ -202,18 +221,57 @@ export function useGitStatus(
         .finally(() => {
           if (!alive) return;
           setLoading(false);
-          timer = window.setTimeout(pull, intervalMs);
+          setRefreshing(false);
         });
     };
+
+    // 一批文件写入会产生多个事件，合并成一次请求。
+    const schedule = () => {
+      if (debounce != null) window.clearTimeout(debounce);
+      debounce = window.setTimeout(pull, 120);
+    };
+
+    const startPolling = () => {
+      if (pollTimer != null) return;
+      pollTick = () => {
+        if (!alive) return;
+        pull();
+        pollTimer = window.setTimeout(pollTick as () => void, intervalMs);
+      };
+      pollTimer = window.setTimeout(pollTick, intervalMs);
+    };
+
     pull();
+
+    const params = new URLSearchParams({ project: project.data_dir, path });
+    if (typeof EventSource !== "undefined") {
+      try {
+        source = new EventSource(`/api/git/events?${params.toString()}`);
+        source.onmessage = () => schedule();
+        source.onerror = () => {
+          // readyState=CLOSED 说明服务端不认这条流（老版本或端点缺失），退回轮询。
+          if (source && source.readyState === EventSource.CLOSED) startPolling();
+        };
+      } catch {
+        startPolling();
+      }
+    } else {
+      startPolling();
+    }
+
     return () => {
       alive = false;
-      if (timer) window.clearTimeout(timer);
+      if (debounce != null) window.clearTimeout(debounce);
+      if (pollTimer != null) window.clearTimeout(pollTimer);
+      source?.close();
     };
-  }, [project?.data_dir, path, intervalMs, refreshKey]);
+  }, [project?.data_dir, path, intervalMs, refreshKey, lite]);
 
-  const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
-  return { data, loading, error, refresh };
+  const refresh = useCallback(() => {
+    setRefreshing(true);
+    setRefreshKey((value) => value + 1);
+  }, []);
+  return { data, loading, error, refresh, refreshing };
 }
 
 /** 单文件 diff：点开某个改动文件时才取，避免首屏拉整份 patch。 */

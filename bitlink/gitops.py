@@ -464,6 +464,8 @@ def run_action(path, action, payload=None):
         lock.release()
 
     try:
+        # 写操作自己改了工作区，监听要等去抖才转发，这里先主动失效缓存。
+        gitinfo_module.invalidate(root)
         snapshot = gitinfo_module.status(root)
     except gitinfo_module.GitInfoError:
         snapshot = None

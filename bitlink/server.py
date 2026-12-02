@@ -14,6 +14,7 @@ from bitlink import config as config_module
 from bitlink import db as db_module
 from bitlink import gitinfo as gitinfo_module
 from bitlink import gitops as gitops_module
+from bitlink import gitwatch as gitwatch_module
 from bitlink import hub as hub_module
 from bitlink import live as live_module
 from bitlink import mcp as mcp_module
@@ -217,6 +218,8 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 return self._send_git_diff()
             if path == "/api/git/log":
                 return self._send_git_log()
+            if path == "/api/git/events":
+                return self._stream_git_events()
             if path == "/api/git/commit/diff":
                 return self._send_git_commit_diff()
             if path == "/api/git/commit":
@@ -579,8 +582,14 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
             target = self._git_target(params, project)
             if target is None:
                 return self._send(403, {"error": "git.path_forbidden", "detail": "只能读取项目或其 worktree"})
+            lite = (params.get("lite") or [""])[0].lower() in ("1", "true", "yes")
+            if (params.get("refresh") or [""])[0].lower() in ("1", "true", "yes"):
+                # 手动刷新要绕过缓存：index 事件被忽略，外部暂存等改动靠这里兜底。
+                gitinfo_module.invalidate(target)
+            # 先挂上文件监听：status 只有在被监听时才走缓存。
+            gitwatch_module.ensure(target)
             try:
-                payload = gitinfo_module.status(target)
+                payload = gitinfo_module.status(target, lite=lite)
             except gitinfo_module.GitInfoError as exc:
                 return self._send(400, {"error": exc.reason, "detail": str(exc)})
             return self._send(200, payload)
@@ -808,6 +817,50 @@ def make_handler(store, watcher=None, web_root=None, auth_token=None):
                 pass
             finally:
                 watcher.unsubscribe(channel)
+
+        def _stream_git_events(self):
+            """SSE：工作区有文件变化时推一个版本号，前端据此重拉快照。
+
+            连上先推当前版本，避免客户端在连接建立前漏掉一次变更。
+            """
+            query = self.path.split("?", 1)[1] if "?" in self.path else ""
+            params = parse_qs(query)
+            project = self._find_project((params.get("project") or [""])[0])
+            if project is None:
+                return self._send(400, {"error": "project.required", "detail": "缺少或无法识别 project 参数"})
+            target = self._git_target(params, project)
+            if target is None:
+                return self._send(403, {"error": "git.path_forbidden", "detail": "只能读取项目或其 worktree"})
+
+            gitwatch_module.ensure(target)
+            root = os.path.realpath(target)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            channel = gitwatch_module.WATCHER.subscribe(root)
+            try:
+                self.wfile.write(
+                    ("event: git\ndata: %s\n\n" % json.dumps({"version": gitwatch_module.version(root)})).encode("utf-8")
+                )
+                self.wfile.flush()
+                while True:
+                    try:
+                        version = channel.get(timeout=SSE_HEARTBEAT_SECONDS)
+                    except queue.Empty:
+                        self.wfile.write(b": keep-alive\n\n")
+                        self.wfile.flush()
+                        continue
+                    self.wfile.write(
+                        ("event: git\ndata: %s\n\n" % json.dumps({"version": version})).encode("utf-8")
+                    )
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            finally:
+                gitwatch_module.WATCHER.unsubscribe(root, channel)
 
         def _serve_static(self, path):
             """把 `web/dist` 当静态站点；没构建时返回 False，让调用方回 404 JSON。"""
@@ -1176,4 +1229,5 @@ def serve(store, router, host="127.0.0.1", port=8788, web_root=None, auth_token=
     finally:
         server.worker.stop()
         server.watcher.stop()
+        gitwatch_module.stop()
         server.server_close()
